@@ -6,7 +6,7 @@ Scope: local implementation and validation across M0–M5 of docs/agent-ops-impl
 
 - M0: inspect repository and native versions; establish Python/TypeScript tooling and lockfiles, canonical JSON Schemas, synthetic fixtures, compatibility evidence and architecture decisions. Validate both runtimes against the same contract.
 - M1: implement bounded, fail-open capture; durable SQLite outbox and emergency spool; leased/retrying HTTP delivery; TypeScript local API and Worker entrypoint; real PostgreSQL migrations and transactional idempotent ingestion; versioned NUMERIC cost evaluations; CLI cost/usage reports. Exercise capture through HTTP to PostgreSQL and report with synthetic fixtures, including replay, conflicts, missing usage and missing prices.
-- M2: hook probe, preview/backup/owned-group install/uninstall and Windows owner-account scheduler lifecycle implemented. Tests use isolated homes and inspect scheduler scripts without installing real tasks. Native callback mapping, trust, cross-layer hook deduplication and scheduled execution smoke remain unverified. No daily collect command.
+- M2: hook probe, preview/backup/owned-group install/uninstall and Windows owner-account scheduler lifecycle implemented. Synthetic tests use isolated homes without installing real tasks. Live CLI and user-driven VS Code smoke checks passed capture and automatic central delivery using already-installed hooks/trust and scheduler. Cross-layer hook deduplication, live retries and restart/logon behavior remain open. No daily collect command.
 - M3: local/Worker API, device/report/admin credentials and rotation, registry reports and opt-in isolated Neon HTTP conformance harness implemented. Cloud provisioning, runtime role review, secret upload, deployment and two-device staging run remain gates.
 - M4: offline catalog, profiles, core/stack rules, four skills, strict manifest, pinned commit lock, content snapshots, dry-run/adoption, managed sections, drift protection, owned cleanup and rollback implemented and tested.
 - M5: expense ledger, transactional idempotent imports, audited bounded repricing, timezone soft budgets, notification deduplication, quality reports, paginated event export, full JSONL snapshot and SQLite backup implemented. PostgreSQL dump/restore and 100k synthetic report validation passed locally. Capture startup was optimized from p95 713.9 ms to 193.3 ms for 30 isolated synthetic subprocesses using the shared schema; native/cloud performance acceptance remains open.
@@ -35,3 +35,13 @@ PostModelRequest callback against an isolated loopback synthetic Responses serve
 The observed attempt usage shape now maps input/cache/output/reasoning; malformed
 and unsupported usage stays unknown. Native capture-to-outbox regression passes.
 Live-provider accounting, persistent trust and VS Code/scheduler acceptance remain open.
+
+2026-11-08 live recheck: installed CLI 0.164.0-alpha.11.1 completed one real
+gpt-6.1-sol request with ordinary existing hook trust and no bypass. Exactly one
+automatic callback matched CLI input/cache/output usage and reached the central
+event export unchanged through the existing scheduler, without manual collect or
+sync. A fresh user-driven VS Code request also produced exactly one completed
+automatic callback with input 24545 and output 11; its event was acknowledged and
+read back unchanged from the central export after the next scheduled task run.
+No hook/task configuration was changed. Restart/logon and full native acceptance
+remain open. See docs/compatibility.md.

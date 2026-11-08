@@ -1,5 +1,9 @@
 # Validation evidence
 
+The [live CLI and VS Code verification](#live-cli-and-vs-code-verification-2026-11-08)
+supersedes earlier native-readiness statements below. It reused existing hooks,
+trust and scheduling; this verification installed or changed none of them.
+
 ## M2–M5 local implementation and lockfile repair (2026-11-08)
 
 Current evidence supersedes older pending-work lists below. All database tests use
@@ -197,3 +201,52 @@ other platforms use creationflags=0. Synthetic tests cover Windows and Linux
 On Windows, `uv run mypy --platform linux`, `uv run mypy --platform win32` and
 `uv run ruff check` passed. `uv run pytest -m "not e2e"`: 102 passed, 1 skipped,
 1 deselected. No direct Ubuntu runtime or E2E run was performed for this fix.
+
+## Isolated capture recheck (2026-11-08)
+
+- `uv run pytest -m 'not e2e' -q`: 102 passed, 1 skipped, 1 deselected.
+- `uv run ruff check src tests`: passed; `uv run mypy`: passed (14 source files).
+- Repeated the installed native CLI probe with a fresh temporary Codex home,
+  invocation-only test hook trust and a loopback synthetic Responses server.
+  External proxy traffic was directed to an unavailable loopback port; no user
+  credentials or configuration were used. CLI exit 0 and fresh PostModelRequest
+  callback matched all six usage fields: input 12000, cached input 8000,
+  cache-write input 0, output 2500, reasoning output 1000, total 14500.
+- No global hooks/tasks installed. Live-provider accounting, VS Code callbacks,
+  persistent hook trust and actual scheduled execution remain unverified.
+
+## Live CLI and VS Code verification (2026-11-08)
+
+- Ran installed Codex CLI 0.164.0-alpha.11.1 with existing authentication and
+  configuration, `exec --ephemeral --json --sandbox read-only`, and a fixed
+  harmless request forbidding tools and edits. No hook trust bypass was used.
+  Probe code retained only usage/status summaries, not prompts, responses,
+  credentials, raw logs or personal paths in telemetry or committed evidence.
+- CLI exited 0. Its session had exactly one completed PostModelRequest event:
+  model gpt-6.1-sol, input 21375, cached input 0, output 10, reasoning output 0.
+  Input/cache/output matched the CLI turn usage. This single attempt does not
+  validate live retry accounting or a nonzero reasoning/cache subset.
+- The existing global receiver and owner-account scheduled task were already
+  configured. No installation, trust changes, task changes or manual sync occurred.
+  Read-only scheduler inspection reported Ready, LastTaskResult=0, with a recent
+  scheduled run. The exact CLI event became acknowledged locally and matched the
+  central event export as parsed JSON.
+- Initial sandboxed CLI startup and scheduler inspection hit access restrictions;
+  reran the same scoped checks with approved elevated execution. No provider
+  request completed during the restricted startup attempts.
+- Confirmed the running VS Code extension app-server uses the bundled
+  0.164.0-alpha.11.1 executable. Native source metadata alone is insufficient:
+  Desktop sessions also use source=vscode; the extension is distinguished by
+  originator=codex_vscode. Read only session attribution metadata, not transcripts.
+- The user then sent the fixed harmless request in a new VS Code Codex chat.
+  Native metadata identified a fresh originator=codex_vscode session, version
+  0.164.0-alpha.11.1. Exactly one completed request was captured automatically:
+  gpt-6.1-sol, input 24545, output 11, cached input 0, reasoning output 0. No
+  collect command, trust bypass or configuration change was used. After the next
+  existing scheduled run, the event was acknowledged locally and matched the
+  central event export as parsed JSON. No manual sync was invoked. The Computer
+  Use skill forbids automating the Codex extension UI, so the user performed the
+  UI request. The scheduled run at 15:50:28 UTC reported LastTaskResult=0.
+- Repeated local checks after the live smoke: 102 passed, 1 skipped, 1 E2E
+  deselected; Ruff and mypy passed. Scheduler restart/logon, live retries and
+  broader native acceptance remain open.

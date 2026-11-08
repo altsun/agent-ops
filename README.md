@@ -9,9 +9,12 @@ reports aggregate PostgreSQL data. Production uses a Cloudflare Worker and Neon
 HTTP adapter, with the same SQL used by the local TCP adapter.
 
 **Release status:** local synthetic pipeline tested; production not deployed.
-Native hook token mapping, hook trust on CLI/VS Code and Windows scheduler are
-open M2 gates. The native receiver preserves unknown usage instead of guessing
-fields. This is not a claim that automatic native token collection is ready.
+Live Codex CLI and user-driven VS Code requests passed automatic hook capture and
+central delivery using existing hook trust and scheduler configuration. CLI token
+counts also matched its reported turn usage. Scheduler restart/logon behavior and
+live retries remain open M2 checks.
+The native receiver preserves unknown usage instead of guessing fields. This
+version-specific evidence is not a claim of full native support.
 There is no daily `collect` workflow. See [compatibility](docs/compatibility.md)
 and [test evidence](docs/validation.md).
 
