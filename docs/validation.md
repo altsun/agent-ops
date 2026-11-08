@@ -188,3 +188,12 @@ Tests cover status variants, zero/partial/missing/invalid counts, sanitization a
 native entrypoint-to-SQLite durability. Python non-E2E suite: 87 passed, 1 skipped,
 1 deselected; targeted capture suite: 41 passed. Ruff and mypy passed. Live-provider accounting,
 VS Code callbacks, persistent trust and automatic scheduler execution remain gates.
+
+## Cross-platform background launcher (2026-11-08)
+
+Guarded the Windows-only CREATE_NO_WINDOW flag with a sys.platform branch;
+other platforms use creationflags=0. Synthetic tests cover Windows and Linux
+(with the Windows constant absent), preserving arguments, quiet output and exit codes.
+On Windows, `uv run mypy --platform linux`, `uv run mypy --platform win32` and
+`uv run ruff check` passed. `uv run pytest -m "not e2e"`: 102 passed, 1 skipped,
+1 deselected. No direct Ubuntu runtime or E2E run was performed for this fix.
