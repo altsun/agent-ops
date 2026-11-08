@@ -1,0 +1,23 @@
+default_permissions = "repo-secrets"
+
+[windows]
+# Require a backend that enforces denied reads; fail if MXC is unavailable.
+sandbox = "mxc"
+
+[permissions.repo-secrets]
+extends = ":workspace"
+
+[permissions.repo-secrets.filesystem]
+# Windows snapshots glob matches at process startup; deeper paths need a higher limit.
+glob_scan_max_depth = 32
+
+[permissions.repo-secrets.filesystem.":workspace_roots"]
+"**/.env" = "deny"
+"**/.env.*" = "deny"
+"**/*.env" = "deny"
+"**/credentials" = "deny"
+"**/credentials.*" = "deny"
+"**/credentials-*" = "deny"
+"**/credentials_*" = "deny"
+"**/.credentials" = "deny"
+"**/.credentials.*" = "deny"

@@ -250,3 +250,29 @@ On Windows, `uv run mypy --platform linux`, `uv run mypy --platform win32` and
 - Repeated local checks after the live smoke: 102 passed, 1 skipped, 1 E2E
   deselected; Ruff and mypy passed. Scheduler restart/logon, live retries and
   broader native acceptance remain open.
+
+## Repository secret-read permissions (2026-11-08)
+
+- Codex CLI 0.167.0: `python scripts/check-codex-permissions.py` passed outside
+  the enclosing Codex sandbox with the repository's MXC permission configuration.
+  The test copies the configuration into a trusted temporary workspace, isolates
+  user configuration/environment and invokes only `codex sandbox`, with no model
+  calls, agent hooks, production telemetry or network requests.
+- Baseline `:workspace`: all 19 synthetic sensitive files and two ordinary files
+  were readable; an ordinary write succeeded. Protected `repo-secrets`: all 19
+  sensitive files raised PermissionError, both ordinary files remained readable
+  and an ordinary write still succeeded. Cases cover root/nested `.env`, `.env.*`,
+  `*.env`, credentials filename variants and credential directory descendants.
+- The original `no home dir` occurred when launching the native sandbox inside
+  the enclosing restricted executor; changing child home variables alone did not
+  fix it. Running outside that executor resolved startup. The next failure showed
+  the unelevated backend cannot enforce denied reads, so project configuration now
+  explicitly selects MXC. Rechecking inside the enclosing executor still fails
+  with MXC unavailable; this is an executor limitation, not evidence of enforcement.
+- The native sandbox CLI requires an explicit `-P`; the test selects the profile
+  named by the copied project's `default_permissions`. It does not verify that an
+  already-open desktop chat reloaded the config. Project trust, legacy sandbox
+  overrides, non-command surfaces, glob startup snapshots and depth limits remain
+  relevant; see README and the official
+  [permission](https://learn.chatgpt.com/docs/permissions) and
+  [Windows sandbox](https://learn.chatgpt.com/docs/windows/windows-sandbox) docs.

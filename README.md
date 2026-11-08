@@ -19,6 +19,24 @@ There is no daily `collect` workflow. See [compatibility](docs/compatibility.md)
 and [test evidence](docs/validation.md).
 
 Requires Python 3.12+, uv, Node 22.12+, npm and Docker (local PostgreSQL tests).
+
+The repository's trusted-project `.codex/config.toml` selects `repo-secrets`, which
+denies `.env`, `.env.*`, `*.env` and the listed `credentials` / `.credentials`
+filename variants, including matching directories. On Windows it requires MXC;
+the legacy unelevated backend cannot enforce denied reads. Restart Codex to load
+the configuration. Legacy `sandbox_mode` settings or `--sandbox` override permission
+profiles; do not combine them. These rules govern sandboxed commands, not external
+connectors or approved commands run outside the sandbox. Glob matches are captured
+at process startup, to a maximum depth of 32; start a new process after creating
+matching files. Credentials with unrelated filenames are not covered.
+
+Run `python scripts/check-codex-permissions.py` from a normal terminal outside any
+nested Codex sandbox. It uses an isolated user configuration and a temporary copy
+of the repository's permission rules, reads only synthetic fixtures, and verifies
+baseline access, denied reads and ordinary read/write controls without network or
+agent hooks. A nested executor may fail with `no home dir` or MXC unavailable;
+that startup failure is not a passing security check.
+
 To run the local API against your production Neon database without Docker, follow
 [local Neon production setup](docs/local-neon-production.md). It uses a separate
 ignored env file and OS-keyring device tokens, independent of E2E fixtures.
