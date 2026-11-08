@@ -11,6 +11,15 @@ from agentops.settings import Settings
 runner = CliRunner()
 
 
+def test_production_loopback_requires_explicit_opt_in(tmp_path, monkeypatch):
+    monkeypatch.setenv("AGENTOPS_DATA_DIR", str(tmp_path / "isolated"))
+    args = ["setup", "--api-url", "http://127.0.0.1:8787"]
+    assert runner.invoke(cli.app, args).exit_code != 0
+    assert runner.invoke(cli.app, [*args, "--allow-loopback-http"]).exit_code == 0
+    assert runner.invoke(cli.app, ["setup", "--api-url", "http://public.example",
+                                   "--allow-loopback-http"]).exit_code != 0
+
+
 def test_setup_retains_device_and_installs_nothing(tmp_path, monkeypatch):
     root = tmp_path / "data"
     monkeypatch.setenv("AGENTOPS_DATA_DIR", str(root))

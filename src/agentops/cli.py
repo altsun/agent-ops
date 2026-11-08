@@ -23,14 +23,15 @@ app.add_typer(telemetry, name="telemetry")
 
 @app.command()
 def setup(api_url: Annotated[str, typer.Option("--api-url")],
-          environment: str = "production") -> None:
+          environment: str = "production", allow_loopback_http: bool = False) -> None:
     """Initialize one installation. Does not install hooks/tasks or upload data."""
     root = data_root()
     path = root / "config.json"
     device = load_settings(root).device_id if path.exists() else str(uuid4())
     settings = Settings(device_id=device, api_url=api_url, environment=environment)  # type: ignore[arg-type]
-    if settings.environment == "production" and not api_url.startswith("https://"):
-        raise typer.BadParameter("production requires HTTPS")
+    if (settings.environment == "production" and not api_url.startswith("https://")
+            and not allow_loopback_http):
+        raise typer.BadParameter("production requires HTTPS or explicit --allow-loopback-http")
     Outbox(root).initialize()
     save_settings(root, settings)
     typer.echo(json.dumps({"device_id": device, "hooks": "not_installed",

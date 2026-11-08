@@ -16,6 +16,9 @@ There is no daily `collect` workflow. See [compatibility](docs/compatibility.md)
 and [test evidence](docs/validation.md).
 
 Requires Python 3.12+, uv, Node 22.12+, npm and Docker (local PostgreSQL tests).
+To run the local API against your production Neon database without Docker, follow
+[local Neon production setup](docs/local-neon-production.md). It uses a separate
+ignored env file and OS-keyring device tokens, independent of E2E fixtures.
 Desktop installations ultimately need only Python. Development commands below
 work in PowerShell; POSIX users can replace environment assignments with `export`.
 

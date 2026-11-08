@@ -68,3 +68,15 @@ No capture latency benchmark, cloud readiness or production deployment is claime
 M0 foundation and M1 local synthetic vertical slice are delivered. The full MVP
 and native automatic usage collection are **not** marked complete. Next milestone:
 M2 versioned native payload verification and reviewed automatic hook/scheduler setup.
+# Local API to production Neon configuration (2026-11-08)
+
+Added a separate ignored production env file workflow, verified-TLS/non-test Neon
+startup guard, OS-keyring device token provisioning and explicit CLI loopback opt-in.
+Python Ruff and mypy passed; Python non-E2E suite: 40 passed, 1 deselected.
+TypeScript Vitest: 18 passed, 11 database tests skipped (no database configured).
+Schema generation, TypeScript `tsc --noEmit`, and esbuild Worker bundle passed
+using repository-local Node 22.23.4. The npm build wrapper could not run because
+this sandbox resolves its nested npm to an inaccessible user installation; its
+three constituent build steps passed when invoked directly. No Neon credentials
+were supplied, so no live connection, production migration, or E2E was performed.
+Native capture, scheduling, pricing import and cloud release gates remain open.

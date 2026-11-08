@@ -14,7 +14,9 @@
     "test:integration": "npm run schemas:build && vitest run services/api/tests/database.test.ts",
     "test:e2e": "npm run schemas:build && tsx scripts/run-e2e.ts",
     "db:migrate:local": "tsx scripts/migrate.ts",
-    "api:dev": "tsx services/api/src/local.ts"
+    "api:dev": "tsx services/api/src/local.ts",
+    "api:local:prod": "node --env-file=.env.production.local --import tsx scripts/local-production.ts",
+    "db:migrate:prod": "node --env-file=.env.production.local --import tsx scripts/local-production.ts migrate"
   },
   "dependencies": {
     "@neondatabase/serverless": "0.10.4",
