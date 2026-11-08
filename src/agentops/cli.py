@@ -19,6 +19,187 @@ from agentops.transport import sync_once
 app = typer.Typer(no_args_is_help=True, pretty_exceptions_show_locals=False)
 telemetry = typer.Typer(no_args_is_help=True)
 app.add_typer(telemetry, name="telemetry")
+config = typer.Typer(no_args_is_help=True)
+app.add_typer(config, name="config")
+hooks = typer.Typer(no_args_is_help=True)
+scheduler = typer.Typer(no_args_is_help=True)
+app.add_typer(hooks, name="hooks")
+app.add_typer(scheduler, name="scheduler")
+pricing = typer.Typer(no_args_is_help=True)
+expenses = typer.Typer(no_args_is_help=True)
+budget = typer.Typer(no_args_is_help=True)
+app.add_typer(pricing, name="pricing")
+app.add_typer(expenses, name="expenses")
+app.add_typer(budget, name="budget")
+
+
+def admin_import(kind: str, path: Path, dry_run: bool) -> None:
+    from agentops.management import import_file
+    try:
+        typer.echo(json.dumps(import_file(kind, path, dry_run)))
+    except (ValueError, OSError, httpx.HTTPError):
+        raise typer.BadParameter("Import failed; check schema, admin key and API status") from None
+
+
+@pricing.command("import")
+def pricing_import(path: Path, dry_run: bool = True) -> None:
+    admin_import("pricing", path, dry_run)
+
+
+@expenses.command("import")
+def expenses_import(path: Path, dry_run: bool = True) -> None:
+    admin_import("expenses", path, dry_run)
+
+
+@budget.command("import")
+def budget_import(path: Path, dry_run: bool = True) -> None:
+    admin_import("budgets", path, dry_run)
+
+
+@budget.command("status")
+def budget_status() -> None:
+    from agentops.management import read_report
+    typer.echo(json.dumps(read_report("/v1/budgets/status")))
+
+
+@expenses.command("report")
+def expenses_report(start: Annotated[str, typer.Option("--from")],
+                    end: Annotated[str, typer.Option("--to")]) -> None:
+    from agentops.management import read_report
+    typer.echo(json.dumps(read_report("/v1/expenses", {"from": start, "to": end})))
+
+
+@app.command("quality")
+def quality_report() -> None:
+    from agentops.management import read_report
+    typer.echo(json.dumps({"central": read_report("/v1/quality"),
+                           "local": Outbox(data_root()).status(), "native": "unverified"}))
+
+
+@app.command("export")
+def export_command(output: Path, start: Annotated[str, typer.Option("--from")],
+                   end: Annotated[str, typer.Option("--to")]) -> None:
+    """Export canonical JSONL with original IDs and print its checksum."""
+    from agentops.management import export_events
+    typer.echo(json.dumps(export_events(output, start, end)))
+
+
+@telemetry.command("backup")
+def telemetry_backup(output: Path) -> None:
+    from agentops.management import backup_local
+    backup_local(output)
+    typer.echo(json.dumps({"backup": "created"}))
+
+
+@pricing.command("reprice")
+def pricing_reprice(path: Path, dry_run: bool = True) -> None:
+    """Submit an explicit, schema-validated operation; retain its ID on retry."""
+    from agentops.contract import validator
+    if path.stat().st_size > 16384:
+        raise typer.BadParameter("request_too_large")
+    body = json.loads(path.read_text(encoding="utf-8"))
+    if not validator("reprice-request").is_valid(body):
+        raise typer.BadParameter("invalid_reprice_request")
+    if dry_run:
+        typer.echo(json.dumps({"valid": True, "dry_run": True}))
+        return
+    settings = load_settings(data_root())
+    with httpx.Client(timeout=60, follow_redirects=False) as client:
+        response = client.post(settings.api_url + "/v1/costs/reprice", json=body,
+                               headers={"Authorization": f"Bearer {token(settings, 'admin')}"})
+        if response.status_code != 200:
+            raise typer.BadParameter(f"reprice_http_{response.status_code}")
+        typer.echo(json.dumps(response.json()))
+
+
+@hooks.command("probe")
+def hooks_probe(executable: Path) -> None:
+    from agentops.install_plan import probe
+    typer.echo(json.dumps(probe(executable)))
+
+
+@hooks.command("install")
+def hooks_install(codex_home: Path, receiver: Path, dry_run: bool = True) -> None:
+    """Preview by default. --no-dry-run explicitly installs into the selected home."""
+    from agentops.install_plan import configure_hooks
+    typer.echo(json.dumps(configure_hooks(codex_home, receiver, dry_run=dry_run)))
+
+
+@hooks.command("uninstall")
+def hooks_uninstall(codex_home: Path, dry_run: bool = True) -> None:
+    from agentops.install_plan import configure_hooks
+    typer.echo(json.dumps(configure_hooks(codex_home, uninstall=True, dry_run=dry_run)))
+
+
+@hooks.command("plan")
+def hooks_plan(existing: Path, receiver: Path, output: Path) -> None:
+    """Generate a merged hooks.json candidate; does not install or trust hooks."""
+    from agentops.install_plan import hook_plan, write_plan
+    write_plan(output, json.dumps(hook_plan(existing, receiver), indent=2) + "\n")
+    typer.echo("Candidate written. Review compatibility and /hooks trust before installation.")
+
+
+@scheduler.command("plan")
+def scheduler_plan(executable: Path, output: Path) -> None:
+    """Generate owner-account Task Scheduler XML; no task registration."""
+    from agentops.install_plan import scheduler_xml, write_plan
+    write_plan(output, scheduler_xml(executable))
+    typer.echo("Task XML written. Registration requires permission and owner-account review.")
+
+
+@scheduler.command("install")
+def scheduler_install(executable: Path, dry_run: bool = True) -> None:
+    from agentops.scheduler import manage_task
+    settings = load_settings(data_root())
+    typer.echo(json.dumps(manage_task("install", settings.device_id, executable, dry_run=dry_run)))
+
+
+@scheduler.command("status")
+def scheduler_status() -> None:
+    from agentops.scheduler import manage_task
+    settings = load_settings(data_root())
+    typer.echo(json.dumps(manage_task("status", settings.device_id, dry_run=False)))
+
+
+@scheduler.command("uninstall")
+def scheduler_uninstall(dry_run: bool = True) -> None:
+    from agentops.scheduler import manage_task
+    settings = load_settings(data_root())
+    typer.echo(json.dumps(manage_task("uninstall", settings.device_id, dry_run=dry_run)))
+
+
+@config.command("sync")
+@app.command("sync")
+def config_sync(catalog: Path, project: Path = Path("."), dry_run: bool = True,
+                adopt: bool = False, allow_dirty: bool = False, update: bool = False) -> None:
+    """Resolve a trusted local checkout; preview by default, --no-dry-run applies."""
+    from agentops.catalog import distribute, resolve
+    try:
+        resolved = resolve(catalog, project, allow_dirty=allow_dirty, update=update)
+        typer.echo(distribute(project, resolved, dry_run=dry_run, adopt=adopt))
+        typer.echo(json.dumps({"config_revision": resolved["config_revision"],
+                               "dry_run": dry_run}))
+    except (ValueError, OSError) as error:
+        raise typer.BadParameter(str(error)) from None
+
+
+@config.command("status")
+def configuration_status(project: Path = Path(".")) -> None:
+    from agentops.catalog import config_status
+    typer.echo(json.dumps(config_status(project)))
+
+
+@config.command("rollback")
+def config_rollback(revision: str, project: Path = Path("."), dry_run: bool = True) -> None:
+    """Restore an owned snapshot, preserving manual text and rejecting drift."""
+    from agentops.catalog import distribute, safe_path
+    if not re.fullmatch(r"sha256:[a-f0-9]{64}", revision):
+        raise typer.BadParameter("invalid_revision")
+    snapshot = safe_path(project.resolve(), f".agentops/snapshots/{revision[7:]}.json")
+    resolved = json.loads(snapshot.read_text(encoding="utf-8"))
+    if resolved.get("config_revision") != revision:
+        raise typer.BadParameter("snapshot_revision_mismatch")
+    typer.echo(distribute(project, resolved, dry_run=dry_run))
 
 
 @app.command()
@@ -39,17 +220,28 @@ def setup(api_url: Annotated[str, typer.Option("--api-url")],
 
 
 @app.command()
-def init(slug: str = "project", billing_mode: str = "unknown") -> None:
+def init(slug: str = "project", billing_mode: str = "unknown",
+         profile: str | None = None, catalog_ref: str | None = None) -> None:
     """Register current project identity once; clone retains this UUID."""
     if billing_mode not in ("api_metered", "chatgpt_subscription", "unknown"):
         raise typer.BadParameter("invalid billing mode")
     if not re.fullmatch(r"[A-Za-z0-9_.:/+@-]{1,128}", slug):
         raise typer.BadParameter("slug must be a bounded metadata identifier without spaces")
     path = Path.cwd() / ".agentops.yaml"
+    manifest: dict[str, Any] = {
+        "schema_version": 1, "project": {"id": str(uuid4()), "slug": slug},
+        "telemetry": {"enabled": True, "billing_mode": billing_mode,
+                      "billing_mode_source": "user_config"}}
+    if profile is not None:
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", profile):
+            raise typer.BadParameter("invalid_profile")
+        manifest["catalog"] = {"profile": profile}
+        if catalog_ref is not None:
+            manifest["catalog"]["ref"] = catalog_ref
+    elif catalog_ref is not None:
+        raise typer.BadParameter("catalog_ref_requires_profile")
     with path.open("x", encoding="utf-8") as stream:
-        yaml.safe_dump({"schema_version": 1, "project": {"id": str(uuid4()), "slug": slug},
-                        "telemetry": {"enabled": True, "billing_mode": billing_mode,
-                                      "billing_mode_source": "user_config"}}, stream)
+        yaml.safe_dump(manifest, stream)
 
 
 @app.command()

@@ -30,3 +30,13 @@ def test_local_registry_reuses_keyring_tokens_without_printing_secrets(tmp_path,
     assert registry[1]["scopes"] == ["reports:read"]
     script["main"]()
     assert capsys.readouterr().out == first
+    script["main"](include_admin=True)
+    registry = json.loads(capsys.readouterr().out)
+    assert len(credentials) == 3
+    assert registry[2]["scopes"] == ["admin:write"]
+    assert registry[2]["device_id"] is None
+    old_upload = credentials[f"{device}:upload"]
+    script["main"](include_admin=True, rotate="upload")
+    output = capsys.readouterr().out
+    assert credentials[f"{device}:upload"] != old_upload
+    assert all(secret not in output for secret in credentials.values())

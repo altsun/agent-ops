@@ -1,6 +1,7 @@
 """Minimal fail-open hook entrypoint: bounded stdin, sanitization, local durability only."""
 
 import json
+import re
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -9,8 +10,9 @@ from uuid import uuid4
 
 import yaml
 
+from agentops.capture_settings import load_settings
 from agentops.contract import validate_event
-from agentops.settings import data_root, load_settings
+from agentops.paths import data_root
 from agentops.storage import Outbox
 
 MAX_INPUT = 1024 * 1024
@@ -35,6 +37,22 @@ def project_at(cwd: Path) -> dict[str, Any]:
     raise ValueError("project_unregistered")
 
 
+def revision_at(cwd: Path) -> str | None:
+    """A distributed revision is metadata, never proof the agent used its skills."""
+    for parent in [cwd, *cwd.parents]:
+        if (parent / ".agentops.yaml").is_file():
+            lock = parent / ".agentops.lock.json"
+            if lock.is_symlink() or not lock.is_file() or lock.stat().st_size > 65536:
+                return None
+            try:
+                value = json.loads(lock.read_text(encoding="utf-8")).get("config_revision")
+                return value if isinstance(value, str) and re.fullmatch(
+                    r"sha256:[a-f0-9]{64}", value) else None
+            except (ValueError, OSError, AttributeError):
+                return None
+    return None
+
+
 def normalize_native(raw: dict[str, Any], device_id: str) -> dict[str, Any]:
     kind = KINDS.get(raw.get("hook_event_name", ""))
     if kind is None:
@@ -57,7 +75,8 @@ def normalize_native(raw: dict[str, Any], device_id: str) -> dict[str, Any]:
         "occurred_at": stamp, "captured_at": stamp, "time_source": "capture_clock",
         # Official docs establish nullable attempt usage but do not specify its inner fields.
         # Never guess a native token mapping. M2 gate needs versioned real sanitized fixture.
-        "usage": None, "config_revision": None, "task_id": None,
+        "usage": None, "config_revision": revision_at(Path(raw.get("cwd", ".")).resolve()),
+        "task_id": None,
     }
     validate_event(event)
     return event

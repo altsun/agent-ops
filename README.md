@@ -1,6 +1,6 @@
 # agent-ops
 
-M0/M1 implementation of [the specification](docs/agent-ops-implementation-spec.md):
+Local implementation of [the specification](docs/agent-ops-implementation-spec.md):
 Python capture → durable SQLite/spool → leased HTTP delivery → TypeScript API →
 PostgreSQL → versioned decimal cost evaluation → CLI JSON/CSV report.
 
@@ -87,7 +87,15 @@ requests and do not resolve credentials. Cost date ranges are half-open; CLI
 defaults to the current calendar month in `Asia/Ho_Chi_Minh`, converted to UTC.
 Amounts and aggregate tokens are strings. `known_amount` is only the priced
 portion; null is never silently converted to zero. API-equivalent is a reference
-estimate, not subscription expense. Actual expenses and budgets are M5 work.
+estimate, not subscription expense. Actual expenses and budgets have separate
+administrative imports and reports; they are never inferred from token usage.
+
+Rules/skills distribution is available through `agentops sync <trusted-checkout>`
+and `agentops config status/rollback`; preview is the default. See
+[configuration](docs/configuration.md) for profiles, pinned revisions and adoption,
+[administration](docs/administration.md) for pricing/expenses/budgets, repricing,
+credentials and backup/restore, and [native installation](docs/native-installation.md)
+for hook/scheduler commands and remaining release gates.
 
 Do not install the receiver globally yet: review [remaining milestones](IMPLEMENTATION_PLAN.md).
 See [operations](docs/operations.md), [security](docs/security.md), and

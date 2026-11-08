@@ -1,0 +1,26 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version", "budgets"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "budgets": {"type": "array", "minItems": 1, "maxItems": 100, "items": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "version", "metric", "scope", "currency", "period", "timezone", "amount", "notify_at_percent"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z0-9_-]{1,64}$"},
+        "version": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+        "metric": {"enum": ["api_estimate", "api_equivalent", "actual_expense"]},
+        "scope": {"oneOf": [
+          {"type": "object", "additionalProperties": false, "required": ["type"], "properties": {"type": {"const": "global"}}},
+          {"type": "object", "additionalProperties": false, "required": ["type", "project_id"], "properties": {"type": {"const": "project"}, "project_id": {"type": "string", "format": "uuid"}}}
+        ]},
+        "currency": {"type": "string", "pattern": "^[A-Z]{3}$"},
+        "period": {"const": "calendar_month"},
+        "timezone": {"type": "string", "minLength": 1, "maxLength": 64},
+        "amount": {"type": "string", "pattern": "^(0|[1-9][0-9]{0,25})(\\.[0-9]{1,12})?$"},
+        "notify_at_percent": {"type": "array", "minItems": 1, "maxItems": 10, "uniqueItems": true, "items": {"type": "integer", "minimum": 1, "maximum": 100}}
+      }
+    }}
+  }
+}

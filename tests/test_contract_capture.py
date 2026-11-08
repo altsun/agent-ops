@@ -88,6 +88,29 @@ def test_entrypoint_fail_open_bounded_and_test_mode_gate(tmp_path, event):
 
 def test_capture_has_no_network_stack():
     result = subprocess.run([sys.executable, "-c", "import agentops.capture,sys; "
+                             "from agentops.contract import capture_validator; "
+                             "capture_validator(); "
                              "assert 'httpx' not in sys.modules; "
+                             "assert 'pydantic' not in sys.modules; "
+                             "assert 'jsonschema' not in sys.modules; "
                              "assert 'agentops.cli' not in sys.modules"], capture_output=True)
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("field,value", [
+    ("project_id", "bad"), ("device_id", "a" * 32),
+    ("event_id", "1a90db91-0fb0-4908-8b29-57238bfeb714\n"),
+    ("occurred_at", "2026-02-30T00:00:00Z"),
+    ("occurred_at", "2026-11-08T06:43:00+07:00"),
+    ("schema_version", True), ("model", None), ("usage", None),
+])
+def test_capture_validator_matches_reference_schema(event, field, value):
+    from agentops.contract import capture_validator, validator
+    event[field] = value
+    reference_valid = validator("telemetry-event").is_valid(event)
+    try:
+        capture_validator()(event)
+        fast_valid = True
+    except Exception:
+        fast_valid = False
+    assert fast_valid == reference_valid

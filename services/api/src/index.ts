@@ -1,6 +1,7 @@
 import eventValidator from './validation/telemetry-event.cjs';
 import requestValidator from './validation/ingest-request.cjs';
 import {costReport, neonDatabase, type Database, type Group, type Row} from './database.js';
+import {managementReads, managementRead, managementWrites, managementWrite} from './management.js';
 
 export interface Key {hash: string; device_id: string|null; scopes: string[]; revoked: boolean}
 export interface Env {DATABASE_URL: string; TOKEN_REGISTRY: string;
@@ -66,6 +67,21 @@ export function createHandler(database?: Database) {
       if(!key) return json({code:'unauthorized'},401);
       // Lazy initialization: no DB construction/query for health, invalid auth or invalid input.
       const db=(): Database=>database??neonDatabase(env.DATABASE_URL);
+      if(request.method==='POST' && managementWrites.includes(url.pathname)) {
+        if(!key.scopes.includes('admin:write')) return json({code:'forbidden'},403);
+        if(url.search) return json({code:'invalid_query'},400);
+        if(request.headers.get('content-type')?.split(';')[0]?.trim()!=='application/json')
+          return json({code:'content_type'},415);
+        const body=await boundedBody(request);
+        if(body===null) return json({code:'body_too_large'},413);
+        let parsed: unknown;
+        try {parsed=JSON.parse(body);} catch {return json({code:'invalid_json'},400);}
+        return await managementWrite(url.pathname,parsed,db,env.ENVIRONMENT==='test');
+      }
+      if(request.method==='GET' && managementReads.includes(url.pathname)) {
+        if(!key.scopes.includes('reports:read')) return json({code:'forbidden'},403);
+        return await managementRead(url,db);
+      }
       if(request.method==='POST' && url.pathname==='/v1/events/batch') {
         if(!key.scopes.includes('events:write') || !key.device_id)
           return json({code:'forbidden'},403);
@@ -137,7 +153,19 @@ export function createHandler(database?: Database) {
           note:'API-equivalent is a reference estimate, not subscription expense.',rows});
       }
       return json({code:'not_found'},404);
-    } catch {
+    } catch (error) {
+      const message=error instanceof Error?error.message:'';
+      const sqlCode=error && typeof error==='object' && 'code' in error?error.code:null;
+      if(managementWrites.includes(url.pathname)) {
+        if(sqlCode==='23505'||sqlCode==='23P01') return json({code:'data_conflict'},409);
+        if(sqlCode==='23514'||sqlCode==='22007'||sqlCode==='22008'||sqlCode==='22003')
+          return json({code:'invalid_import_values'},400);
+      }
+      if(['import_id_conflict','operation_id_conflict','budget_version_must_increase']
+        .some(code=>message===code)) return json({code:message},409);
+      if(['example_price_forbidden','refund_reference_required','positive_budget_required',
+        'invalid_timezone','expense_project_allocation_unsupported','estimate_currency_must_be_usd',
+        'reprice_scope_too_large'].some(code=>message===code)) return json({code:message},400);
       // Never return/log SQL errors, envelopes, connection strings or authorization headers.
       return json({code:'service_unavailable'},503);
     }

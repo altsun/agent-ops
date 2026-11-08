@@ -1,0 +1,117 @@
+# Administration and recovery
+
+All commands below are explicit operations. Import commands preview and validate
+locally by default; `--no-dry-run` sends them to the API. Capture never imports this
+code or uses the network. Never seed synthetic fixtures into production.
+
+## Credentials and cloud gates
+
+`python scripts/local_registry.py --include-admin` creates/reuses separate upload,
+report and admin secrets in the OS keyring and prints only hashes for the registry.
+The admin token has `admin:write`; upload and report tokens cannot import or reprice.
+The admin keyring username is `<device-id>:admin`; `AGENTOPS_ADMIN_TOKEN` is an
+explicit process-local override. Do not put these secrets in committed files.
+
+Use `--rotate upload|report|admin` explicitly to replace that local token. Update the
+server registry deliberately: replace the old entry or set it `revoked:true`.
+The script prints entries for this installation only: merge them with other devices
+rather than overwriting a multi-device registry. Rotation can interrupt delivery
+until server configuration is updated; it never deletes local pending events.
+
+`GET /v1/projects` and `/v1/devices` require report scope. These registry lists are
+bounded to 1000 entries. Cloud provisioning, secret uploads, production migrations,
+deployment and an actual two-device run remain owner-operated release gates.
+
+After authorization, use a separate Neon `_test` database with migrations applied:
+
+```powershell
+$env:ENVIRONMENT = 'test'
+$env:ALLOW_NEON_CONFORMANCE = '1'
+# Set DATABASE_URL locally; do not paste credentials into a report.
+npm run test:neon
+```
+
+This test uses Neon HTTP and retains clearly synthetic identities in the isolated
+test database. It checks commit/replay/conflict and never runs on a production DB.
+It has not been run against Neon in this change.
+
+## Pricing, expenses, repricing and budgets
+
+```powershell
+uv run agentops pricing import ./verified-prices.yaml
+uv run agentops pricing import ./verified-prices.yaml --no-dry-run
+uv run agentops expenses import ./expenses.json
+uv run agentops expenses report --from 2026-11-01T00:00:00Z --to 2026-12-01T00:00:00Z
+uv run agentops budget import ./budgets.yaml
+uv run agentops budget status
+uv run agentops quality
+uv run agentops pricing reprice ./reprice-operation.json
+```
+
+Import bodies use `schema_version: 1` and an array named `prices`, `expenses` or
+`budgets`. See the matching `schemas/*-import.v1.schema.json`. Unknown properties,
+numeric JSON monetary amounts and arbitrary notes are rejected. Monetary values
+are decimal strings, calculated in PostgreSQL NUMERIC. Source URLs cannot contain
+credentials. Example prices are accepted only in `ENVIRONMENT=test`; verified
+pricing still requires an operator to verify provenance and model applicability.
+
+Imports are transactional and retry-safe by price UUID, expense identity
+`external_id + source + account_alias`, or budget ID/version. Different payloads
+under the same identity conflict. Budget changes require increasing versions.
+Refund/credit amounts may be negative only with a matching original expense in
+the same account/source/currency. Expenses are separate from token-based estimates;
+currencies are never combined. Expense reporting groups by payment time.
+
+Repricing uses `schemas/reprice-request.v1.schema.json`: stable `operation_id`,
+RFC 3339 `from`/`to`, nullable `project_id`. Retries must keep the same operation ID
+and request. It appends cost revisions without editing usage, atomically updates
+the current view, and is capped at 366 days and 10,000 events per operation. Reports
+use current evaluations. Previous evaluations remain in database backups.
+
+Budgets evaluate the calendar month in their timezone. Estimates are USD; actual
+expenses preserve currency. Project allocation of actual subscription expenses is
+unsupported. An exceeded known amount is reported as exceeded; missing usage or
+no known amount is incomplete. Notification thresholds are idempotent by budget
+version/month/threshold. Evaluation happens on a budget status request, with no
+cloud cron. Nothing blocks Codex or changes its model. Coverage concerns received
+events only, never a claim that all native requests were captured.
+
+## Backup and restore
+
+```powershell
+uv run agentops telemetry backup ./outbox-backup.db
+uv run agentops export --output ./events.jsonl --from 2026-11-01T00:00:00Z --to 2026-12-01T00:00:00Z
+npm run db:backup -- ./database.jsonl
+```
+
+Local backup uses the SQLite Backup API. It contains canonical events and local
+queue state, not credentials, and refuses existing output files. JSONL event export
+uses bounded pages, a fixed receipt cutoff and original event IDs, and prints a
+SHA-256 checksum. It is a portable received-event export, not a transactionally
+frozen snapshot across HTTP pages under concurrent ingestion.
+
+`db:backup` reads DATABASE_URL explicitly and exports all application tables plus
+migration checksums in one repeatable-read read-only transaction. It streams rows
+and returns monetary decimals as strings. It includes no token registry or DB
+connection string. This archive is for portability/inspection; automatic generic
+JSONL restore is not provided. Use PostgreSQL's tested dump format for full restore:
+
+```powershell
+# Use libpq's supported local credential mechanism; do not put secrets in argv.
+pg_dump --format=custom --file=agentops.dump --dbname=agentops
+Get-FileHash agentops.dump -Algorithm SHA256
+createdb agentops_restore_test
+pg_restore --exit-on-error --dbname=agentops_restore_test agentops.dump
+```
+
+Restore into a new isolated database and verify counts, canonical event IDs,
+migration checksums and decimal values before directing a client to it. Do not
+overwrite a valued database or reset production. Event replay through the existing
+ingestion contract retains IDs and deduplicates; use the bound device token for
+each device. Full dumps include price/evaluation history, ledger, budgets and
+notifications. Database backups are not cluster-role backups or HA/PITR.
+
+An opt-in load check (`npm run test:performance`) requires `ENVIRONMENT=test`,
+`ALLOW_PERFORMANCE_TEST=1` and a local database ending in `_perf_test`. It resets
+only that dedicated database's test fixtures, ingests 100,000 synthetic requests
+and verifies the PostgreSQL report. It is not a cloud performance promise.

@@ -11,16 +11,21 @@ import keyring
 from agentops.settings import data_root, load_settings
 
 
-def main() -> None:
+def main(include_admin: bool = False, rotate: str | None = None) -> None:
     settings = load_settings(data_root())
     entries = []
-    for purpose, scopes in (
+    purposes = [
         ("upload", ["events:write", "projects:register"]),
         ("report", ["reports:read"]),
-    ):
+    ]
+    if include_admin:
+        purposes.append(("admin", ["admin:write"]))
+    if rotate is not None and rotate not in {purpose for purpose, _ in purposes}:
+        raise ValueError("rotation_purpose_not_enabled")
+    for purpose, scopes in purposes:
         username = f"{settings.device_id}:{purpose}"
         value = keyring.get_password("agentops", username)
-        if not value:
+        if not value or purpose == rotate:
             value = secrets.token_urlsafe(32)
             keyring.set_password("agentops", username, value)
         entries.append({"hash": hashlib.sha256(value.encode()).hexdigest(),
@@ -30,4 +35,9 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--include-admin", action="store_true")
+    parser.add_argument("--rotate", choices=["upload", "report", "admin"])
+    args = parser.parse_args()
+    main(include_admin=args.include_admin, rotate=args.rotate)

@@ -4,13 +4,9 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlparse
 
-from platformdirs import user_data_path
 from pydantic import BaseModel, ConfigDict, field_validator
 
-
-def data_root() -> Path:
-    override = os.environ.get("AGENTOPS_DATA_DIR")
-    return Path(override) if override else user_data_path("agentops", appauthor=False)
+from agentops.paths import data_root as data_root
 
 
 class Settings(BaseModel):

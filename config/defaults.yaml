@@ -1,0 +1,4 @@
+rules:
+  include: [core/coding, core/security, core/git]
+skills:
+  include: [implement-feature, fix-bug, code-review, write-tests]

@@ -1,15 +1,15 @@
 # Implementation plan
 
-Scope: M0 and M1 of docs/agent-ops-implementation-spec.md. Native installation and production deployment are not authorized.
+Scope: local implementation and validation across M0–M5 of docs/agent-ops-implementation-spec.md. Native installation and production deployment are not authorized. External acceptance gates remain explicit.
 
 ## Milestones
 
 - M0: inspect repository and native versions; establish Python/TypeScript tooling and lockfiles, canonical JSON Schemas, synthetic fixtures, compatibility evidence and architecture decisions. Validate both runtimes against the same contract.
 - M1: implement bounded, fail-open capture; durable SQLite outbox and emergency spool; leased/retrying HTTP delivery; TypeScript local API and Worker entrypoint; real PostgreSQL migrations and transactional idempotent ingestion; versioned NUMERIC cost evaluations; CLI cost/usage reports. Exercise capture through HTTP to PostgreSQL and report with synthetic fixtures, including replay, conflicts, missing usage and missing prices.
-- M2 (later): native payload mapping verified on each Codex surface, reviewed hook installation, Windows scheduled task installation and diagnostics. Preserve automatic collection architecture; no daily collect command.
-- M3 (later): authorized Neon/Worker staging and production provisioning, device registry administration and multi-machine conformance on Neon HTTP.
-- M4 (later): catalog distribution, manifest/lock, managed sections and drift protection.
-- M5 (later): expense ledger, audited repricing, budgets, exports/restores and performance hardening.
+- M2: hook probe, preview/backup/owned-group install/uninstall and Windows owner-account scheduler lifecycle implemented. Tests use isolated homes and inspect scheduler scripts without installing real tasks. Native callback mapping, trust, cross-layer hook deduplication and scheduled execution smoke remain unverified. No daily collect command.
+- M3: local/Worker API, device/report/admin credentials and rotation, registry reports and opt-in isolated Neon HTTP conformance harness implemented. Cloud provisioning, runtime role review, secret upload, deployment and two-device staging run remain gates.
+- M4: offline catalog, profiles, core/stack rules, four skills, strict manifest, pinned commit lock, content snapshots, dry-run/adoption, managed sections, drift protection, owned cleanup and rollback implemented and tested.
+- M5: expense ledger, transactional idempotent imports, audited bounded repricing, timezone soft budgets, notification deduplication, quality reports, paginated event export, full JSONL snapshot and SQLite backup implemented. PostgreSQL dump/restore and 100k synthetic report validation passed locally. Capture startup was optimized from p95 713.9 ms to 193.3 ms for 30 isolated synthetic subprocesses using the shared schema; native/cloud performance acceptance remains open.
 
 ## Validation and release gates
 
@@ -22,7 +22,10 @@ No existing AGENTS.md was found in the repository or inspected parent directorie
 M0 foundation and M1 local synthetic vertical slice implemented and tested. See
 docs/validation.md for executed checks, file groups, results and limitations.
 M0 native surface verification remains unverified; it is not a supported-integration
-claim. M2–M5 are pending. Cost remains in the working M1 pipeline, with no manual
-daily collection replacement or fabricated subscription expense.
+claim. M2/M3 have local implementations with native/cloud acceptance gates; M4 is
+implemented locally; M5 administration/recovery and synthetic capture startup have
+executed local evidence. Native/cloud acceptance remains open; the full MVP is not accepted.
+Cost remains in the working pipeline, with no manual daily collection replacement
+or fabricated subscription expense.
 
 Cloud credentials, actual native hook callbacks/trust, VS Code smoke test, global scheduler/hook installation and production deployment remain explicit release gates. A parser passing synthetic tests does not prove native compatibility.

@@ -1,0 +1,254 @@
+"""Offline catalog resolution and ownership-checked configuration distribution."""
+
+import difflib
+import hashlib
+import json
+import os
+import re
+import subprocess
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+import yaml
+
+from agentops.contract import validator
+
+BEGIN = "<!-- agentops:begin -->"
+END = "<!-- agentops:end -->"
+LOCK = ".agentops.lock.json"
+IDENTIFIER = re.compile(r"[a-z0-9][a-z0-9_-]*(?:/[a-z0-9][a-z0-9_-]*)*\Z")
+
+
+def fingerprint(value: Any) -> str:
+    payload = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return "sha256:" + hashlib.sha256(payload.encode()).hexdigest()
+
+
+def safe_path(root: Path, relative: str) -> Path:
+    part = Path(relative)
+    if part.is_absolute() or ".." in part.parts or ":" in relative or "\\" in relative:
+        raise ValueError("unsafe_path")
+    target = root / part
+    for parent in [target, *target.parents]:
+        if parent == root.parent:
+            break
+        if parent.is_symlink() or (hasattr(parent, "is_junction") and parent.is_junction()):
+            raise ValueError("symlink_or_junction")
+    if not target.resolve().is_relative_to(root.resolve()):
+        raise ValueError("path_escape")
+    return target
+
+
+def read_yaml(path: Path) -> dict[str, Any]:
+    if path.stat().st_size > 65536:
+        raise ValueError("configuration_too_large")
+    value = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if not isinstance(value, dict):
+        raise ValueError("invalid_configuration")
+    return value
+
+
+def atomic_text(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(f".{path.name}.{uuid4()}.tmp")
+    try:
+        with temp.open("x", encoding="utf-8", newline="") as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp, path)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def git(source: Path, *args: str) -> str:
+    result = subprocess.run(["git", "-c", f"safe.directory={source.as_posix()}",
+                             "-C", str(source), *args], check=True,
+                            capture_output=True, text=True, timeout=15)
+    return result.stdout.strip()
+
+
+def resolve(source: Path, project: Path, allow_dirty: bool = False,
+            update: bool = False) -> dict[str, Any]:
+    source, project = source.resolve(), project.resolve()
+    manifest = read_yaml(safe_path(project, ".agentops.yaml"))
+    allowed = {"schema_version", "project", "catalog", "agents", "rules", "skills",
+               "context", "telemetry", "sync"}
+    if set(manifest) - allowed or manifest.get("schema_version") != 1:
+        raise ValueError("unknown_manifest_key_or_version")
+    if not validator("project-manifest").is_valid(manifest):
+        raise ValueError("invalid_project_manifest")
+    selection = manifest.get("catalog", {})
+    if set(selection) - {"ref", "profile"}:
+        raise ValueError("unknown_catalog_key")
+    commit = git(source, "rev-parse", "HEAD")
+    dirty = bool(git(source, "status", "--porcelain", "--", "catalog", "config"))
+    if dirty and not allow_dirty:
+        raise ValueError("catalog_dirty")
+    lockpath = safe_path(project, LOCK)
+    previous = json.loads(lockpath.read_text(encoding="utf-8")) if lockpath.exists() else None
+    ref = selection.get("ref")
+    if ref and git(source, "rev-parse", "--verify", "--end-of-options",
+                   f"{ref}^{{commit}}") != commit:
+        raise ValueError("checkout_does_not_match_ref")
+    if previous and not update and previous["catalog_commit"] != commit:
+        raise ValueError("checkout_does_not_match_lock_use_update")
+    profile = selection.get("profile", "default")
+    if not isinstance(profile, str) or not IDENTIFIER.fullmatch(profile) or "/" in profile:
+        raise ValueError("invalid_profile")
+    defaults = read_yaml(safe_path(source, "config/defaults.yaml"))
+    profile_data = read_yaml(safe_path(source, f"catalog/profiles/{profile}.yaml"))
+    files: dict[str, str] = {}
+    rules: list[str] = []
+    skill_names: list[str] = []
+    for category, selected in (("rules", rules), ("skills", skill_names)):
+        for layer in (defaults, profile_data, manifest):
+            if layer is not manifest and set(layer) - {"rules", "skills"}:
+                raise ValueError("unknown_profile_key")
+            options = layer.get(category, {})
+            if not isinstance(options, dict) or set(options) - {"include", "exclude"}:
+                raise ValueError("invalid_selection")
+            for action in ("include", "exclude"):
+                values = options.get(action, [])
+                if not isinstance(values, list) or any(
+                    not isinstance(v, str) or not IDENTIFIER.fullmatch(v) for v in values
+                ):
+                    raise ValueError("invalid_catalog_identifier")
+                for value in values:
+                    if action == "include" and value not in selected:
+                        selected.append(value)
+                    elif action == "exclude" and value in selected:
+                        selected.remove(value)
+    content = ["Generated by agent-ops; edit the catalog source.\n"]
+    for name in rules:
+        path = safe_path(source, f"catalog/rules/{name}.md")
+        content.append(path.read_text(encoding="utf-8").rstrip() + "\n")
+    context = manifest.get("context", {})
+    if set(context) - {"project_files"}:
+        raise ValueError("unknown_context_key")
+    for relative in context.get("project_files", []):
+        safe_path(project, relative)
+        if "\n" in relative or "\r" in relative:
+            raise ValueError("invalid_context_path")
+        content.append(f"Project reference: {relative}\n")
+    sync = manifest.get("sync", {})
+    if set(sync) - {"mode", "instruction_mode"} or sync.get("mode", "copy") != "copy" or (
+        sync.get("instruction_mode", "managed_section") != "managed_section"
+    ):
+        raise ValueError("unsupported_sync_mode")
+    files["AGENTS.md"] = BEGIN + "\n" + "\n".join(content) + END
+    skills = []
+    for name in skill_names:
+        if "/" in name:
+            raise ValueError("invalid_skill_name")
+        directory = safe_path(source, f"catalog/skills/{name}")
+        if not (directory / "SKILL.md").is_file():
+            raise ValueError("missing_skill")
+        distributed = {}
+        for path in sorted(directory.rglob("*")):
+            relative = path.relative_to(source).as_posix()
+            safe_path(source, relative)
+            if path.is_file():
+                target = f".agents/skills/{name}/{path.relative_to(directory).as_posix()}"
+                distributed[target] = path.read_text(encoding="utf-8")
+        files.update(distributed)
+        skills.append({"name": name, "content_hash": fingerprint(distributed)})
+    revision = fingerprint({"profile": profile, "files": files, "renderer_version": "0.1.0"})
+    return {"schema_version": 1, "catalog_commit": commit, "profile": profile,
+            "config_revision": revision, "renderer_version": "0.1.0",
+            "unreproducible": dirty, "files": files, "skills": skills}
+
+
+def section(text: str) -> str | None:
+    if BEGIN not in text and END not in text:
+        return None
+    if text.count(BEGIN) != 1 or text.count(END) != 1 or text.index(BEGIN) > text.index(END):
+        raise ValueError("invalid_managed_markers")
+    return text[text.index(BEGIN):text.index(END) + len(END)]
+
+
+def distribute(project: Path, resolved: dict[str, Any], *, dry_run: bool = True,
+               adopt: bool = False) -> str:
+    project = project.resolve()
+    lockpath = safe_path(project, LOCK)
+    old = json.loads(lockpath.read_text(encoding="utf-8")) if lockpath.exists() else {}
+    owned = {item["path"]: item for item in old.get("managed_outputs", [])}
+    files = resolved["files"]
+    if not isinstance(files, dict) or "AGENTS.md" not in files:
+        raise ValueError("invalid_snapshot")
+    expected = fingerprint({"profile": resolved["profile"], "files": files,
+                            "renderer_version": resolved["renderer_version"]})
+    if expected != resolved["config_revision"]:
+        raise ValueError("snapshot_content_hash_mismatch")
+    changes: dict[Path, str | None] = {}
+    diffs: list[str] = []
+    for relative in sorted(set(owned) | set(files)):
+        if relative != "AGENTS.md" and not re.fullmatch(
+            r"\.agents/skills/[a-z0-9_-]+/.+", relative
+        ):
+            raise ValueError("invalid_managed_output")
+        path = safe_path(project, relative)
+        if path.exists():
+            with path.open(encoding="utf-8", newline="") as stream:
+                before = stream.read()
+        else:
+            before = ""
+        current = section(before) if relative == "AGENTS.md" else before
+        if relative in owned:
+            if current is None or fingerprint(current) != owned[relative]["content_hash"]:
+                raise ValueError(f"managed_content_drift:{relative}")
+        elif path.exists() and not adopt and not dry_run:
+            raise ValueError(f"explicit_adopt_required:{relative}")
+        new = files.get(relative)
+        if relative == "AGENTS.md":
+            if new is None:
+                raise ValueError("missing_instructions")
+            if current is None:
+                after = before + ("\n" if before and not before.endswith("\n") else "") + new + "\n"
+            else:
+                after = before.replace(current, new, 1)
+        else:
+            after = new
+        changes[path] = after
+        diffs.extend(difflib.unified_diff(before.splitlines(True), (after or "").splitlines(True),
+                                          fromfile=relative, tofile=relative))
+    if not dry_run:
+        # All ownership/path checks complete before the first mutation; lock written last.
+        snapshot = safe_path(project, ".agentops/snapshots/" +
+                             resolved["config_revision"].removeprefix("sha256:") + ".json")
+        atomic_text(snapshot, json.dumps(resolved, ensure_ascii=False, sort_keys=True))
+        for path, after in changes.items():
+            if after is None:
+                path.unlink(missing_ok=True)
+            else:
+                atomic_text(path, after)
+        lock = {key: value for key, value in resolved.items() if key != "files"}
+        lock["managed_outputs"] = [{"path": name,
+                                    "mode": "section" if name == "AGENTS.md" else "file",
+                                    "content_hash": fingerprint(value)}
+                                   for name, value in sorted(files.items())]
+        atomic_text(lockpath, json.dumps(lock, ensure_ascii=False, sort_keys=True, indent=2) + "\n")
+    return "".join(diffs)
+
+
+def config_status(project: Path) -> dict[str, Any]:
+    project = project.resolve()
+    lockpath = safe_path(project, LOCK)
+    if not lockpath.exists():
+        return {"status": "not_synced", "config_revision": None}
+    lock = json.loads(lockpath.read_text(encoding="utf-8"))
+    drift = []
+    for item in lock["managed_outputs"]:
+        path = safe_path(project, item["path"])
+        text = None
+        if path.is_file():
+            with path.open(encoding="utf-8", newline="") as stream:
+                text = stream.read()
+            if item["mode"] == "section":
+                text = section(text)
+        if text is None or fingerprint(text) != item["content_hash"]:
+            drift.append(item["path"])
+    return {"status": "drift" if drift else "synced",
+            "config_revision": lock["config_revision"], "drift": drift,
+            "unreproducible": lock.get("unreproducible", False)}

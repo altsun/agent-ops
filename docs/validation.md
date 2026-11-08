@@ -1,4 +1,57 @@
-# M0/M1 validation evidence
+# Validation evidence
+
+## M2–M5 local implementation and lockfile repair (2026-11-08)
+
+Current evidence supersedes older pending-work lists below. All database tests use
+dedicated local PostgreSQL 17.4 databases, never the production Neon connection.
+No native hooks/tasks, trust state, production migration or cloud deployment were
+performed. Repository-local tooling avoids the host's older Node/global npm shim.
+
+| Check executed | Result |
+|---|---|
+| Clean dependency resolution and `npm ci` with npm 10.9.4 / Node 22.23.4 | pass after esbuild 0.28.2 alignment and complete lock regeneration |
+| Ruff / strict mypy | pass; 13 Python source modules |
+| Python non-E2E | 60 passed, 1 symlink test skipped (Windows account lacks symlink privilege), 1 E2E deselected |
+| `npm test` with real PostgreSQL | 36 passed, including 18 database/management tests |
+| `npm run build` | standalone schema validators, strict TypeScript, esbuild Worker pass |
+| `npm run test:e2e` | 1 passed, capture/outbox/HTTP/PostgreSQL/report/replay |
+| `uv build`, wheel install into fresh isolated venv, CLI help and schema/fast-validator smoke outside source cwd | pass |
+| `scripts/benchmark_capture.py`, 30 isolated valid synthetic subprocesses | before: p50 530.4 ms / p95 713.9 ms; after: p50 180.4 ms / p95 193.3 ms |
+| `scripts/benchmark.ts`, dedicated `agentops_perf_test` | 100,000 events; ingest 31,959 ms, report 420 ms, exact `2960.000000000000 USD` |
+| `scripts/backup.ts` on synthetic test database | consistent JSONL export passed; 8 records, checksum `5c3fc930f47f8f0c44e5d987b7398fca3f4f01f017bb6e383404d775f65597ec` |
+| `pg_dump -Fc` then `pg_restore --exit-on-error` into new `agentops_management_restore_test` | 3 events restored; priced amount `0.029600000000` preserved |
+
+The initial npm 11 lock regeneration alone exposed a platform metadata problem
+under npm 10. Aligning esbuild with Vite's optional peer and regenerating the full
+tree fixed both the missing-package error and platform installation failure.
+No legacy-peer-deps or force-install workaround is used. CI also checks generated
+validator drift. Database suites run sequentially because they share one test DB.
+
+Capture validates the same canonical schema using fastjsonschema on valid input;
+UUID format is supplied explicitly, with differential tests against Draft7Validator.
+Rejected input retains the reference validation exception behavior. Trusted local
+capture settings project only device/environment without loading Pydantic. Valid
+capture imports neither jsonschema/Pydantic nor HTTP/reporting code. The measured
+latency is a local synthetic startup result, not a native hook p95 guarantee.
+
+New coverage: strict manifest, profiles/exclusions, dry-run/adoption, CRLF manual
+preservation, pinned checkout and dirty checks, snapshot hash verification/rollback,
+drift and traversal protection; isolated hook merge/uninstall/ownership conflict;
+scheduler preview identity/ownership and encoded XML; admin credential separation
+and rotation with an in-memory keyring; transactional import rollback/conflicts,
+exact decimal/currency separation and refund references; example price exclusion;
+repricing operation retry and revision retention; timezone budget periods,
+incomplete/exceeded coverage and notification deduplication; paginated canonical
+event replay; SQLite Backup API restore and event-export checksums.
+
+Still open: native CLI/VS Code sanitized callbacks and exact token semantics,
+trust approval and automatic delivery, cross-layer hook deduplication, owner-account
+Windows scheduler registration/smoke, authorized Neon HTTP conformance and runtime
+role review, production provisioning/deployment and actual two-device cloud run.
+Opt-in tools are provided for staging/load tests; no cloud results are invented.
+The full MVP is not marked accepted while these gates remain open.
+
+## Earlier M0/M1 evidence
 
 Executed 2026-11-08 on Windows, against dedicated local PostgreSQL 17.4 in Docker.
 Python 3.12.0 / SQLite 3.42.0 (rollback journal), Node 22.23.4, npm 11 local tooling,

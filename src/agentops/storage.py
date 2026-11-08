@@ -11,8 +11,6 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
-from jsonschema import ValidationError
-
 from agentops.contract import canonical, validate_event
 
 DDL = """
@@ -101,6 +99,7 @@ class Outbox:
             return "spool"
 
     def import_spool(self) -> None:
+        from jsonschema import ValidationError
         for path in sorted(self.spool.glob("*.json")):
             try:
                 event = json.loads(path.read_text(encoding="utf-8"))

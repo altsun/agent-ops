@@ -1,0 +1,39 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object", "additionalProperties": false,
+  "required": ["schema_version", "project"],
+  "definitions": {
+    "selection": {"type": "object", "additionalProperties": false, "properties": {
+      "include": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_/-]*$"}},
+      "exclude": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_/-]*$"}}
+    }}
+  },
+  "properties": {
+    "schema_version": {"const": 1},
+    "project": {"type": "object", "additionalProperties": false, "required": ["id", "slug"], "properties": {
+      "id": {"type": "string", "format": "uuid"},
+      "slug": {"type": "string", "pattern": "^[A-Za-z0-9_.:/+@-]{1,128}$"}
+    }},
+    "catalog": {"type": "object", "additionalProperties": false, "properties": {
+      "ref": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9_./-]+$"},
+      "profile": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$"}
+    }},
+    "agents": {"type": "object", "additionalProperties": false, "properties": {
+      "enabled": {"type": "array", "uniqueItems": true, "items": {"const": "codex"}}
+    }},
+    "rules": {"$ref": "#/definitions/selection"},
+    "skills": {"$ref": "#/definitions/selection"},
+    "context": {"type": "object", "additionalProperties": false, "properties": {
+      "project_files": {"type": "array", "maxItems": 100, "items": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[^\\r\\n]+$"}}
+    }},
+    "telemetry": {"type": "object", "additionalProperties": false, "properties": {
+      "enabled": {"type": "boolean"},
+      "billing_mode": {"enum": ["api_metered", "chatgpt_subscription", "unknown"]},
+      "billing_mode_source": {"enum": ["user_config", "unknown"]},
+      "account_alias": {"type": ["string", "null"], "pattern": "^[A-Za-z0-9_.:-]{1,128}$"}
+    }},
+    "sync": {"type": "object", "additionalProperties": false, "properties": {
+      "mode": {"const": "copy"}, "instruction_mode": {"const": "managed_section"}
+    }}
+  }
+}

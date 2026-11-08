@@ -1,24 +1,47 @@
 """The JSON Schema is the only wire contract; subset invariants are semantic checks."""
 
+from __future__ import annotations
+
 import json
+from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from jsonschema import Draft7Validator, FormatChecker
+if TYPE_CHECKING:
+    from jsonschema import Draft7Validator
 
 
 @lru_cache
 def validator(name: str) -> Draft7Validator:
+    from jsonschema import Draft7Validator, FormatChecker
+    return Draft7Validator(schema(name), format_checker=FormatChecker())
+
+
+def schema(name: str) -> dict[str, Any]:
     root = Path(__file__).parent / "schemas"
     if not root.exists():
         root = Path(__file__).parents[2] / "schemas"
-    schema = json.loads((root / f"{name}.v1.schema.json").read_text(encoding="utf-8"))
-    return Draft7Validator(schema, format_checker=FormatChecker())
+    return dict(json.loads((root / f"{name}.v1.schema.json").read_text(encoding="utf-8")))
+
+
+@lru_cache
+def capture_validator() -> Callable[[Any], Any]:
+    import fastjsonschema
+    return fastjsonschema.compile(
+        schema("telemetry-event"), use_default=False,
+        formats={"uuid": r"^[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}\Z"})
 
 
 def validate_event(event: dict[str, Any]) -> None:
-    validator("telemetry-event").validate(event)
+    import fastjsonschema
+    try:
+        capture_validator()(event)
+    except fastjsonschema.JsonSchemaException:
+        # Preserve the public validation exception type, paying for the rich validator
+        # only on rejected input. Both validators use the exact same schema file.
+        validator("telemetry-event").validate(event)
+        raise ValueError("invalid_event") from None
     usage = event["usage"]
     if usage is not None:
         for subset, total in [("cached_input_tokens", "input_tokens"),

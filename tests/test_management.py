@@ -1,0 +1,64 @@
+import hashlib
+import json
+import sqlite3
+
+import pytest
+from typer.testing import CliRunner
+
+from agentops.cli import app
+from agentops.management import backup_local, export_events
+from agentops.storage import Outbox
+
+
+def test_import_preview_needs_no_user_configuration_or_network(tmp_path, monkeypatch):
+    def no_network(*args, **kwargs):
+        pytest.fail("dry-run used network")
+    monkeypatch.setattr("httpx.Client", no_network)
+    fixture = tmp_path / "synthetic-expense.json"
+    fixture.write_text(json.dumps({"schema_version": 1, "expenses": [{
+        "external_id": "synthetic", "category": "subscription", "account_alias": "test",
+        "currency": "VND", "amount": "500000", "paid_at": "2026-11-08T00:00:00Z",
+        "period_start": "2026-11-01", "period_end": "2026-12-01", "source": "manual"}]}))
+    runner = CliRunner()
+    result = runner.invoke(app, ["expenses", "import", str(fixture)])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output) == {"valid": True, "dry_run": True}
+    fixture.write_text('{"schema_version":1,"expenses":[{"amount":1}]}')
+    assert runner.invoke(app, ["expenses", "import", str(fixture)]).exit_code != 0
+
+
+def test_sqlite_backup_restore_preserves_canonical_ids(tmp_path, monkeypatch, event):
+    root = tmp_path / "data"
+    monkeypatch.setenv("AGENTOPS_DATA_DIR", str(root))
+    box = Outbox(root)
+    box.initialize()
+    box.capture(event)
+    output = tmp_path / "backup.db"
+    backup_local(output)
+    with sqlite3.connect(output) as restored:
+        assert restored.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        row = restored.execute("SELECT event_id,payload_json FROM outbox").fetchone()
+        assert row[0] == event["event_id"]
+        assert json.loads(row[1]) == event
+    with pytest.raises(ValueError):
+        backup_local(output)
+
+
+def test_paginated_export_checksum_and_ids(tmp_path, monkeypatch, event):
+    calls = []
+
+    def report(endpoint, params):
+        calls.append(dict(params))
+        return {"events": [event] if len(calls) == 1 else [],
+                "as_of": "2026-11-08T00:00:00Z",
+                "next_cursor": event["event_id"] if len(calls) == 1 else None}
+
+    monkeypatch.setattr("agentops.management.read_report", report)
+    output = tmp_path / "events.jsonl"
+    result = export_events(output, "2026-11-01T00:00:00Z", "2026-12-01T00:00:00Z")
+    assert result["sha256"] == hashlib.sha256(output.read_bytes()).hexdigest()
+    assert json.loads(output.read_text())["event_id"] == event["event_id"]
+    assert calls[1]["as_of"] == "2026-11-08T00:00:00Z"
+    assert calls[1]["cursor"] == event["event_id"]
+    with pytest.raises(ValueError):
+        export_events(output, "start", "end")

@@ -17,3 +17,4 @@ def isolated_user_state(tmp_path, monkeypatch):
     monkeypatch.setenv("PYTHON_KEYRING_BACKEND", "keyring.backends.null.Keyring")
     monkeypatch.delenv("AGENTOPS_UPLOAD_TOKEN", raising=False)
     monkeypatch.delenv("AGENTOPS_REPORT_TOKEN", raising=False)
+    monkeypatch.delenv("AGENTOPS_ADMIN_TOKEN", raising=False)

@@ -22,7 +22,9 @@ field names sufficiently for this implementation to claim a verified mapping.
 project lookup, sanitization and local durability. It leaves usage null and attempt
 ID null. It never guesses token field meanings, reads authentication files or
 substitutes Stop/session totals. Billing mode comes only from project configuration.
-Config revision remains nullable until the M4 lockfile/snapshot implementation.
+Config revision is read from the nearest registered project's bounded M4 lockfile
+when present; otherwise it remains null. It records distributed configuration,
+not proof that a skill ran.
 
 `tests/fixtures/event.json` is a **synthetic canonical envelope**, wrapped with
 `synthetic=true` metadata. It is not a native payload fixture or compatibility proof.

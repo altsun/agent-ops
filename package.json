@@ -14,6 +14,9 @@
     "test:integration": "npm run schemas:build && vitest run services/api/tests/database.test.ts",
     "test:e2e": "npm run schemas:build && tsx scripts/run-e2e.ts",
     "db:migrate:local": "tsx scripts/migrate.ts",
+    "db:backup": "tsx scripts/backup.ts",
+    "test:neon": "tsx scripts/neon-conformance.ts",
+    "test:performance": "tsx scripts/benchmark.ts",
     "api:dev": "tsx services/api/src/local.ts",
     "api:local:prod": "node --env-file=.env.production.local --import tsx scripts/local-production.ts",
     "db:migrate:prod": "node --env-file=.env.production.local --import tsx scripts/local-production.ts migrate"
@@ -27,7 +30,7 @@
     "@types/pg": "8.11.11",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
-    "esbuild": "0.25.1",
+    "esbuild": "0.28.2",
     "tsx": "4.19.3",
     "typescript": "5.8.2",
     "vitest": "4.1.12"

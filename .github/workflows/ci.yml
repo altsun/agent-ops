@@ -45,4 +45,5 @@ jobs:
       - run: npm run db:migrate:local
       - run: npm test
       - run: npm run build
+      - run: git diff --exit-code -- services/api/src/validation
       - run: npm run test:e2e
