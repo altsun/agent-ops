@@ -1,0 +1,8 @@
+project:
+  id: 848aa1b1-ae52-4adf-98a4-f83acfc7aec1
+  slug: agent-ops
+schema_version: 1
+telemetry:
+  billing_mode: unknown
+  billing_mode_source: user_config
+  enabled: true
