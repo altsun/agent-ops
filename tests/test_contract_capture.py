@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from jsonschema import ValidationError
 
-from agentops.capture import normalize_native
+from agentops.capture import native_usage, normalize_native
 from agentops.contract import canonical, validate_event
 from agentops.settings import Settings, save_settings
 from agentops.storage import Outbox
@@ -36,7 +36,7 @@ def test_nullable_values_preserved(event):
     assert json.loads(canonical(event))["usage"] is None
 
 
-def test_native_allowlist_no_guessed_token_mapping(tmp_path, event):
+def test_native_allowlist_usage_mapping(tmp_path, event):
     (tmp_path / ".agentops.yaml").write_text(
         f"schema_version: 1\nproject:\n  id: {event['project_id']}\n  slug: test\n",
         encoding="utf-8")
@@ -45,11 +45,53 @@ def test_native_allowlist_no_guessed_token_mapping(tmp_path, event):
            "response": "PRIVATE_RESPONSE", "error": "PRIVATE_KEY", "token_usage": {
                "input_tokens": 12000, "output_tokens": 2500}}
     normalized = normalize_native(raw, event["device_id"])
-    assert normalized["usage"] is None  # inner mapping unverified, never claim reported usage
+    assert normalized["usage"] == {
+        "semantics": "attempt_delta", "quality": "reported", "input_tokens": 12000,
+        "output_tokens": 2500, "cached_input_tokens": None, "reasoning_output_tokens": None}
     wire = canonical(normalized)
     assert "PRIVATE" not in wire and str(tmp_path) not in wire and "token_usage" not in wire
     raw["hook_event_name"] = "Stop"
     assert normalize_native(raw, event["device_id"])["usage"] is None
+
+
+def test_native_callback_fixture(tmp_path, event):
+    fixture = json.loads(Path("tests/fixtures/codex-post-model-request.json").read_text())
+    assert fixture["synthetic"] is True
+    (tmp_path / ".agentops.yaml").write_text(
+        f"schema_version: 1\nproject:\n  id: {event['project_id']}\n  slug: test\n")
+    raw = {**fixture["payload"], "cwd": str(tmp_path)}
+    for status in ("completed", "failed", "cancelled"):
+        normalized = normalize_native({**raw, "status": status}, event["device_id"])
+        assert normalized["status"] == status
+        assert normalized["usage"] == {**event["usage"], "reasoning_output_tokens": 1000}
+        validate_event(normalized)
+
+
+@pytest.mark.parametrize("raw", [None, [], {}, {"total_tokens": 123},
+    {"input_tokens": True}, {"input_tokens": -1}, {"input_tokens": 2**53},
+    {"input_tokens": 1.5}, {"input_tokens": "12"},
+    {"input_tokens": 1, "cached_input_tokens": 2},
+    {"output_tokens": 1, "reasoning_output_tokens": 2},
+    {"input_tokens": 12, "cache_write_input_tokens": 1},
+    {"input_tokens": 12, "cache_write_input_tokens": False}])
+def test_unknown_or_invalid_native_usage(raw):
+    assert native_usage(raw) is None
+
+
+def test_native_zero_and_partial_usage():
+    assert native_usage({"input_tokens": 0}) == {
+        "semantics": "attempt_delta", "quality": "reported", "input_tokens": 0,
+        "cached_input_tokens": None, "output_tokens": None, "reasoning_output_tokens": None}
+
+
+def test_capture_setup_fails_open(monkeypatch):
+    from agentops import capture
+
+    def unavailable():
+        raise OSError("PRIVATE")
+
+    monkeypatch.setattr(capture, "data_root", unavailable)
+    capture.main()
 
 
 def test_unregistered_project_rejected(tmp_path, event):
@@ -62,6 +104,27 @@ def capture_process(root: Path, body: bytes, mode="canonical-test"):
     return subprocess.run([sys.executable, "-m", "agentops.capture", mode], input=body,
                           capture_output=True, env={**os.environ, "AGENTOPS_DATA_DIR": str(root)},
                           timeout=10)
+
+
+def test_native_usage_reaches_outbox(tmp_path, event):
+    root = tmp_path / "data"
+    box = Outbox(root)
+    box.initialize()
+    save_settings(root, Settings(device_id=event["device_id"], api_url="https://example.invalid",
+                                 environment="production"))
+    (tmp_path / ".agentops.yaml").write_text(
+        f"schema_version: 1\nproject:\n  id: {event['project_id']}\n  slug: test\n")
+    fixture = json.loads(Path("tests/fixtures/codex-post-model-request.json").read_text())
+    assert fixture["synthetic"] is True
+    raw = {**fixture["payload"], "cwd": str(tmp_path), "prompt": "PRIVATE"}
+    result = capture_process(root, json.dumps(raw).encode(), mode="codex")
+    assert result.returncode == 0 and result.stdout == result.stderr == b""
+    assert box.status()["counts"] == {"pending": 1}
+    with box.connection() as db:
+        row = db.execute("SELECT * FROM outbox").fetchone()
+        serialized = str(tuple(row))
+    assert "PRIVATE" not in serialized and str(tmp_path) not in serialized
+    assert '"reasoning_output_tokens":1000' in serialized
 
 
 def test_entrypoint_fail_open_bounded_and_test_mode_gate(tmp_path, event):

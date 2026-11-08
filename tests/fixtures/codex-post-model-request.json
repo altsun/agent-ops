@@ -1,0 +1,18 @@
+{
+  "synthetic": true,
+  "surface": "codex-cli 0.164.0-alpha.11.1",
+  "source": "Native CLI callback from isolated loopback Responses server; identifiers and cwd omitted",
+  "payload": {
+    "hook_event_name": "PostModelRequest",
+    "model": "synthetic-usage-probe",
+    "status": "completed",
+    "token_usage": {
+      "input_tokens": 12000,
+      "cached_input_tokens": 8000,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 2500,
+      "reasoning_output_tokens": 1000,
+      "total_tokens": 14500
+    }
+  }
+}

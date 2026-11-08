@@ -29,3 +29,9 @@ Cost remains in the working pipeline, with no manual daily collection replacemen
 or fabricated subscription expense.
 
 Cloud credentials, actual native hook callbacks/trust, VS Code smoke test, global scheduler/hook installation and production deployment remain explicit release gates. A parser passing synthetic tests does not prove native compatibility.
+
+2026-11-08 collection update: installed CLI 0.164.0-alpha.11.1 emitted a real
+PostModelRequest callback against an isolated loopback synthetic Responses server.
+The observed attempt usage shape now maps input/cache/output/reasoning; malformed
+and unsupported usage stays unknown. Native capture-to-outbox regression passes.
+Live-provider accounting, persistent trust and VS Code/scheduler acceptance remain open.

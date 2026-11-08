@@ -170,3 +170,21 @@ because no dedicated test database was configured for this run.
 The authorized `npm run db:migrate:prod` completed against Neon using the keyring
 credential and verified existing migration checksums; no fixtures were seeded.
 No production deployment, hooks or scheduled tasks were installed.
+
+## Native usage mapping (2026-11-08)
+
+Ran installed Codex CLI 0.164.0-alpha.11.1 with an isolated temporary test home,
+reviewed invocation-only test hook and loopback synthetic Responses server. The
+real PostModelRequest callback preserved input 12000, cached input 8000, output
+2500 and reasoning output 1000. Stored only allowlisted fields in the explicitly
+synthetic fixture; no user credentials or production endpoint were used. CLI startup
+attempted plugin discovery but external network access was blocked; capture itself
+has no network stack. No global hooks, scheduled tasks or production changes.
+
+The native mapper now preserves those attempt totals/subsets and null missing
+fields, ignores lifecycle usage and retains events with null usage for malformed
+counts or unsupported cache-write billing. Capture initialization also fails open.
+Tests cover status variants, zero/partial/missing/invalid counts, sanitization and
+native entrypoint-to-SQLite durability. Python non-E2E suite: 87 passed, 1 skipped,
+1 deselected; targeted capture suite: 41 passed. Ruff and mypy passed. Live-provider accounting,
+VS Code callbacks, persistent trust and automatic scheduler execution remain gates.

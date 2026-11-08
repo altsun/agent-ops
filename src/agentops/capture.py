@@ -21,6 +21,30 @@ KINDS = {"SessionStart": "session.started", "PostModelRequest": "model.request.f
          "Interrupt": "session.interrupted"}
 
 
+def native_usage(raw: Any) -> dict[str, Any] | None:
+    """Map the attempt shape observed on Codex 0.164.0-alpha.11.1."""
+    if not isinstance(raw, dict):
+        return None
+    fields = ("input_tokens", "cached_input_tokens", "output_tokens", "reasoning_output_tokens")
+    values = {field: raw.get(field) for field in fields}
+    if all(value is None for value in values.values()):
+        return None
+    if any(value is not None and (type(value) is not int or not 0 <= value <= 2**53 - 1)
+           for value in values.values()):
+        return None
+    for subset, total in (("cached_input_tokens", "input_tokens"),
+                          ("reasoning_output_tokens", "output_tokens")):
+        subset_value, total_value = values[subset], values[total]
+        if subset_value is not None and total_value is not None:
+            if subset_value > total_value:
+                return None
+    # Cache-write billing is outside the canonical contract; never misprice it.
+    cache_write = raw.get("cache_write_input_tokens")
+    if cache_write is not None and (type(cache_write) is not int or cache_write != 0):
+        return None
+    return {"semantics": "attempt_delta", **values, "quality": "reported"}
+
+
 def project_at(cwd: Path) -> dict[str, Any]:
     for parent in [cwd, *cwd.parents]:
         path = parent / ".agentops.yaml"
@@ -73,9 +97,8 @@ def normalize_native(raw: dict[str, Any], device_id: str) -> dict[str, Any]:
         "billing_mode_source": "user_config" if "billing_mode" in telemetry else "unknown",
         "status": raw.get("status", "unknown") if kind == "model.request.finished" else "unknown",
         "occurred_at": stamp, "captured_at": stamp, "time_source": "capture_clock",
-        # Official docs establish nullable attempt usage but do not specify its inner fields.
-        # Never guess a native token mapping. M2 gate needs versioned real sanitized fixture.
-        "usage": None, "config_revision": revision_at(Path(raw.get("cwd", ".")).resolve()),
+        "usage": native_usage(raw.get("token_usage")) if kind == "model.request.finished" else None,
+        "config_revision": revision_at(Path(raw.get("cwd", ".")).resolve()),
         "task_id": None,
     }
     validate_event(event)
@@ -83,9 +106,10 @@ def normalize_native(raw: dict[str, Any], device_id: str) -> dict[str, Any]:
 
 
 def main() -> None:
-    root = data_root()
-    outbox = Outbox(root)
+    outbox = None
     try:
+        root = data_root()
+        outbox = Outbox(root)
         body = sys.stdin.buffer.read(MAX_INPUT + 1)
         if len(body) > MAX_INPUT:
             outbox.diagnose("capture_input_too_large")
@@ -107,7 +131,8 @@ def main() -> None:
         # Setup creates schema. A hook never performs migrations.
         outbox.capture(event)
     except Exception:
-        outbox.diagnose("capture_failed")
+        if outbox is not None:
+            outbox.diagnose("capture_failed")
     # No stdout/stderr, no nonzero status, no network imports.
 
 
