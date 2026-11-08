@@ -168,6 +168,25 @@ def test_local_month_dates_convert_to_half_open_utc_range(monkeypatch, event):
                            "Asia/Ho_Chi_Minh", "/v1/costs") == {"rows": []}
 
 
+@pytest.mark.parametrize("metric", ["usage", "api_equivalent"])
+def test_cache_report_formats_known_and_unknown_counters(capsys, metric):
+    data = {"from": "2026-11-01", "to": "2026-12-01", "timezone": "UTC",
+            "metric": metric, "rows": [
+                {"group_key": "synthetic-model", "cached_input_tokens": "8000",
+                 "cache_write_input_tokens": "3000", "cache_read_ratio": "0.6666666667",
+                 "cache_read_available_events": "1", "cache_write_available_events": "1",
+                 "cache_hit_events": "1"},
+                {"group_key": "synthetic-unknown", "cached_input_tokens": None,
+                 "cache_write_input_tokens": None, "cache_read_ratio": None}]}
+    cli.render(data, "table", "model")
+    output = capsys.readouterr().out
+    assert "Đọc cache (k)" in output and "Ghi cache (k)" in output
+    assert "8.000" in output and "3.000" in output and "66.67" in output
+    assert "Chưa biết" in output
+    cli.render(data, "json", "model")
+    assert json.loads(capsys.readouterr().out)["rows"] == data["rows"]
+
+
 @pytest.mark.parametrize("state", ["Ready", "Running", "not_installed", "unknown"])
 def test_doctor_checks_scheduler_without_installing(tmp_path, monkeypatch, event, state):
     from agentops.settings import save_settings

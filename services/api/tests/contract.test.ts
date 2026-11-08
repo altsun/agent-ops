@@ -17,8 +17,18 @@ describe('canonical contract and security boundary',()=>{
     {usage:{...fixture.event.usage,input_tokens:9007199254740992}},
     {usage:{...fixture.event.usage,cached_input_tokens:12001}},
     {usage:{...fixture.event.usage,reasoning_output_tokens:2501}},
+    {usage:{...fixture.event.usage,cache_write_input_tokens:-1}},
+    {usage:{...fixture.event.usage,cache_write_input_tokens:true}},
+    {usage:{...fixture.event.usage,cache_write_input_tokens:4001}},
     {event_kind:'session.ended'}
   ])('rejects malformed or unsafe event',change=>expect(validEvent(event(change))).toBe(false));
+  it('accepts cache writes and legacy usage without a write count',()=>{
+    expect(validEvent(event({usage:{...fixture.event.usage,cache_write_input_tokens:3000}})))
+      .toBe(true);
+    const {cache_write_input_tokens,...legacy}=fixture.event.usage;
+    expect(validEvent(event({usage:legacy}))).toBe(true);
+    expect(validEvent(event({usage:{...legacy,cache_write_input_tokens:null}}))).toBe(true);
+  });
   it('does not query DB for health, invalid/revoked auth, device mismatch or invalid schema',async()=>{
     const query=vi.fn(); const handler=createHandler({query}); const env=await environment();
     expect((await handler(new Request('http://localhost/healthz'),env)).status).toBe(200);

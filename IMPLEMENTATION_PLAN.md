@@ -2,6 +2,12 @@
 
 Scope: local implementation and validation across M0–M5 of docs/agent-ops-implementation-spec.md. Native installation and production deployment are not authorized. External acceptance gates remain explicit.
 
+Cache measurement follow-up: preserve optional native cache-write counts; report
+known read/write totals, measured-request coverage and token read ratio. Synthetic
+tests cover native capture, wire validation, PostgreSQL reports, repricing and
+lost-ACK replay. Missing/nonzero writes leave API cost unknown until the price
+contract supports write rates/lifetimes. No production migration or paid probe.
+
 ## Milestones
 
 - M0: inspect repository and native versions; establish Python/TypeScript tooling and lockfiles, canonical JSON Schemas, synthetic fixtures, compatibility evidence and architecture decisions. Validate both runtimes against the same contract.

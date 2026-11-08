@@ -49,6 +49,10 @@ def validate_event(event: dict[str, Any]) -> None:
             if usage[subset] is not None and usage[total] is not None:
                 if usage[subset] > usage[total]:
                     raise ValueError("invalid_token_subset")
+        if usage["input_tokens"] is not None and sum(
+            usage.get(field) or 0 for field in ("cached_input_tokens", "cache_write_input_tokens")
+        ) > usage["input_tokens"]:
+            raise ValueError("invalid_token_subset")
 
 
 def canonical(event: dict[str, Any]) -> str:

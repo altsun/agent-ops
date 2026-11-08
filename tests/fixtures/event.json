@@ -33,7 +33,8 @@
       "cached_input_tokens": 8000,
       "output_tokens": 2500,
       "reasoning_output_tokens": null,
-      "quality": "reported"
+      "quality": "reported",
+      "cache_write_input_tokens": 0
     },
     "config_revision": null,
     "task_id": null

@@ -45,6 +45,37 @@ describe.skipIf(!enabled)('real PostgreSQL migrations, ingestion and NUMERIC cos
     expect(responses.flat().filter(r=>r.status==='duplicate')).toHaveLength(7);
     expect(await evaluations()).toHaveLength(1);
   });
+  it('reports reads/writes without treating unknown counters as zero or double counting replay',async()=>{
+    const written=event({usage:{...fixture.event.usage,cache_write_input_tokens:3000}});
+    const unknown=event({usage:{...fixture.event.usage,input_tokens:100000,
+      cached_input_tokens:null,cache_write_input_tokens:null}});
+    const zero=event({usage:{...fixture.event.usage,input_tokens:0,
+      cached_input_tokens:0,cache_write_input_tokens:0,output_tokens:null}});
+    await ingest([written,unknown,zero,event({usage:null})]);
+    expect((await ingest([written]))[0].status).toBe('duplicate');
+    const row=(await report()).rows[0];
+    expect(row).toMatchObject({usage_events:'4',cached_input_tokens:'8000',
+      cache_write_input_tokens:'3000',cache_read_available_events:'2',
+      cache_write_available_events:'2',cache_hit_events:'1',cache_read_input_tokens:'12000'});
+    expect(Number(row.cache_read_ratio)).toBeCloseTo(2/3);
+    expect((await evaluations()).filter(r=>r.status==='insufficient_usage')).toHaveLength(4);
+    const request={schema_version:1,operation_id:crypto.randomUUID(),
+      from:'2026-11-01T00:00:00Z',to:'2026-12-01T00:00:00Z',project_id:null};
+    await pool.query('SELECT reprice_events($1::jsonb,true)',[JSON.stringify(request)]);
+    expect((await evaluations()).filter(r=>r.status==='insufficient_usage')).toHaveLength(4);
+    expect((await report()).rows[0].cache_write_input_tokens).toBe('3000');
+  });
+  it('reports entirely unknown cache counters as null and zero-input ratio as unknown',async()=>{
+    const {cache_write_input_tokens,...legacy}=fixture.event.usage;
+    await ingest([event({usage:{...legacy,cached_input_tokens:null}})]);
+    expect((await report()).rows[0]).toMatchObject({cached_input_tokens:null,
+      cache_write_input_tokens:null,cache_read_ratio:null,
+      cache_read_available_events:'0',cache_write_available_events:'0'});
+    await seed(pool);
+    await ingest([event({usage:{...fixture.event.usage,input_tokens:0,cached_input_tokens:0}})]);
+    expect((await report()).rows[0]).toMatchObject({cached_input_tokens:'0',
+      cache_write_input_tokens:'0',cache_read_ratio:null});
+  });
   it('missing price/usage/cached count stay null; lifecycle adds no usage',async()=>{
     await ingest([event({model:'no-price'}),event({usage:null}),
       event({usage:{...fixture.event.usage,cached_input_tokens:null}}),

@@ -1,5 +1,26 @@
 # Validation evidence
 
+## Cache measurement follow-up (2026-11-08)
+
+Preserved optional native cache writes without dropping other usage counters.
+Synthetic tests cover read/write subset validation in Python and TypeScript,
+legacy omitted and explicit null counters, mixed known/unknown report totals,
+token read-ratio denominator, zero input, replay and explicit repricing. CLI
+table/JSON/CSV output carries cache counters; native subprocess capture retains
+nonzero writes in SQLite without prompt content or a network stack.
+
+Executed against the dedicated local PostgreSQL 17.4 `agentops_test` database:
+44 API tests passed, including migration/checksum replay, ingestion, reports and
+repricing. The synthetic HTTP/SQLite/PostgreSQL/CLI E2E test passed. Python Ruff,
+mypy and non-E2E tests passed; TypeScript/schema build and Worker bundle passed.
+The initial sandboxed Vitest run could not rename temporary files; the successful
+run used the local test database outside the sandbox. No paid inference requests,
+production migration/deployment, hook/task installation or personal usage reads.
+
+Write-rate/lifetime pricing remains outside the price contract. Missing or
+nonzero writes yield unknown API cost for new ingestion and explicit repricing;
+historical cost revisions remain unchanged. See operations.md for rollout order.
+
 The [live CLI and VS Code verification](#live-cli-and-vs-code-verification-2026-11-08)
 supersedes earlier native-readiness statements below. It reused existing hooks,
 trust and scheduling; this verification installed or changed none of them.

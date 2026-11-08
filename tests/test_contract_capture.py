@@ -17,6 +17,8 @@ from agentops.storage import Outbox
     ("input_tokens", -1), ("output_tokens", 2**53),
     ("cached_input_tokens", 12001), ("reasoning_output_tokens", 2501),
     ("input_tokens", True), ("input_tokens", 1.5),
+    ("cache_write_input_tokens", -1), ("cache_write_input_tokens", True),
+    ("cache_write_input_tokens", 4001),
 ])
 def test_invalid_usage(event, field, value):
     event["usage"][field] = value
@@ -47,7 +49,8 @@ def test_native_allowlist_usage_mapping(tmp_path, event):
     normalized = normalize_native(raw, event["device_id"])
     assert normalized["usage"] == {
         "semantics": "attempt_delta", "quality": "reported", "input_tokens": 12000,
-        "output_tokens": 2500, "cached_input_tokens": None, "reasoning_output_tokens": None}
+        "output_tokens": 2500, "cached_input_tokens": None, "reasoning_output_tokens": None,
+        "cache_write_input_tokens": None}
     wire = canonical(normalized)
     assert "PRIVATE" not in wire and str(tmp_path) not in wire and "token_usage" not in wire
     raw["hook_event_name"] = "Stop"
@@ -72,7 +75,8 @@ def test_native_callback_fixture(tmp_path, event):
     {"input_tokens": 1.5}, {"input_tokens": "12"},
     {"input_tokens": 1, "cached_input_tokens": 2},
     {"output_tokens": 1, "reasoning_output_tokens": 2},
-    {"input_tokens": 12, "cache_write_input_tokens": 1},
+    {"input_tokens": 12, "cache_write_input_tokens": 13},
+    {"input_tokens": 12, "cached_input_tokens": 10, "cache_write_input_tokens": 3},
     {"input_tokens": 12, "cache_write_input_tokens": False}])
 def test_unknown_or_invalid_native_usage(raw):
     assert native_usage(raw) is None
@@ -81,7 +85,23 @@ def test_unknown_or_invalid_native_usage(raw):
 def test_native_zero_and_partial_usage():
     assert native_usage({"input_tokens": 0}) == {
         "semantics": "attempt_delta", "quality": "reported", "input_tokens": 0,
-        "cached_input_tokens": None, "output_tokens": None, "reasoning_output_tokens": None}
+        "cached_input_tokens": None, "output_tokens": None, "reasoning_output_tokens": None,
+        "cache_write_input_tokens": None}
+
+
+def test_native_cache_write_preserves_other_usage(event):
+    raw = {"input_tokens": 12000, "cached_input_tokens": 8000,
+           "cache_write_input_tokens": 3000, "output_tokens": 2500}
+    usage = native_usage(raw)
+    assert usage is not None
+    assert all(usage[key] == value for key, value in raw.items())
+    event["usage"] = usage
+    validate_event(event)
+
+
+def test_legacy_usage_without_writes_remains_valid(event):
+    del event["usage"]["cache_write_input_tokens"]
+    validate_event(event)
 
 
 def test_capture_setup_fails_open(monkeypatch):
@@ -106,7 +126,8 @@ def capture_process(root: Path, body: bytes, mode="canonical-test"):
                           timeout=10)
 
 
-def test_native_usage_reaches_outbox(tmp_path, event):
+@pytest.mark.parametrize("writes", [0, 3000])
+def test_native_usage_reaches_outbox(tmp_path, event, writes):
     root = tmp_path / "data"
     box = Outbox(root)
     box.initialize()
@@ -117,6 +138,7 @@ def test_native_usage_reaches_outbox(tmp_path, event):
     fixture = json.loads(Path("tests/fixtures/codex-post-model-request.json").read_text())
     assert fixture["synthetic"] is True
     raw = {**fixture["payload"], "cwd": str(tmp_path), "prompt": "PRIVATE"}
+    raw["token_usage"] = {**raw["token_usage"], "cache_write_input_tokens": writes}
     result = capture_process(root, json.dumps(raw).encode(), mode="codex")
     assert result.returncode == 0 and result.stdout == result.stderr == b""
     assert box.status()["counts"] == {"pending": 1}
@@ -125,6 +147,7 @@ def test_native_usage_reaches_outbox(tmp_path, event):
         serialized = str(tuple(row))
     assert "PRIVATE" not in serialized and str(tmp_path) not in serialized
     assert '"reasoning_output_tokens":1000' in serialized
+    assert f'"cache_write_input_tokens":{writes}' in serialized
 
 
 def test_entrypoint_fail_open_bounded_and_test_mode_gate(tmp_path, event):

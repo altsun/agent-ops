@@ -317,7 +317,13 @@ def render(data: dict[str, Any], format: str, group_by: str = "") -> None:
         typer.echo(f"Múi giờ: {data['timezone']} | Chỉ gồm dữ liệu đã nhận trên server.")
         columns = [("group_key", "Nhóm"), ("usage_events", "Lượt gọi"),
                    ("usage_available_events", "Có usage"), ("input_tokens", "Token vào (k)"),
-                   ("output_tokens", "Token ra (k)")]
+                   ("output_tokens", "Token ra (k)"),
+                   ("cached_input_tokens", "Đọc cache (k)"),
+                   ("cache_write_input_tokens", "Ghi cache (k)"),
+                   ("cache_read_ratio", "Đọc cache (%)"),
+                   ("cache_read_available_events", "Có số đọc"),
+                   ("cache_write_available_events", "Có số ghi"),
+                   ("cache_hit_events", "Lượt trúng cache")]
         if data["metric"] != "usage":
             typer.echo(f"Loại chi phí: {data['metric']}")
             columns += [("priced_events", "Có giá"), ("unpriced_events", "Chưa tính được"),
@@ -336,8 +342,11 @@ def render(data: dict[str, Any], format: str, group_by: str = "") -> None:
             for i, (key, _) in enumerate(columns):
                 if key == "project_name":
                     row[i] = project_names.get(source["group_key"], "Chưa biết")
-                elif key in {"input_tokens", "output_tokens"} and source.get(key) is not None:
+                elif key in {"input_tokens", "output_tokens", "cached_input_tokens",
+                             "cache_write_input_tokens"} and source.get(key) is not None:
                     row[i] = f"{Decimal(str(source[key])) / 1000:,.3f}"
+                elif key == "cache_read_ratio" and source.get(key) is not None:
+                    row[i] = f"{Decimal(str(source[key])) * 100:,.2f}"
         headers = [label for _, label in columns]
         widths = [max(cell_len(header), *(cell_len(row[i]) for row in table_rows))
                   for i, header in enumerate(headers)]
@@ -351,6 +360,9 @@ def render(data: dict[str, Any], format: str, group_by: str = "") -> None:
             typer.echo(" | ".join(cells).rstrip())
         typer.echo("Có usage = lượt gọi có cả token vào và ra; token chỉ cộng phần đã biết.")
         typer.echo("Token hiển thị theo k: 1 k = 1.000 token.")
+        typer.echo("Đọc cache (%) chỉ tính lượt có cả token vào và số đọc; "
+                   "thiếu số liệu không được tính là 0. "
+                   "Có số đọc/ghi là số lượt có số liệu tương ứng.")
         if data["metric"] != "usage":
             typer.echo("Tiền đã tính chỉ gồm phần có giá; thiếu usage/giá không được tính là 0.")
             typer.echo("api_equivalent là giá API quy đổi, không phải tiền subscription thực trả.")

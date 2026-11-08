@@ -26,6 +26,17 @@ export async function costReport(db: Database, p: Report): Promise<Row[]> {
     count(*) FILTER(WHERE c.status<>'priced')::text AS unpriced_events,
     sum(c.amount)::text AS known_amount,
     sum(e.input_tokens)::text AS input_tokens, sum(e.output_tokens)::text AS output_tokens,
+    sum(e.cached_input_tokens)::text AS cached_input_tokens,
+    sum((e.envelope#>>'{usage,cache_write_input_tokens}')::bigint)::text AS cache_write_input_tokens,
+    count(*) FILTER(WHERE e.cached_input_tokens IS NOT NULL)::text AS cache_read_available_events,
+    count(*) FILTER(WHERE e.envelope#>>'{usage,cache_write_input_tokens}' IS NOT NULL)::text
+      AS cache_write_available_events,
+    count(*) FILTER(WHERE e.cached_input_tokens>0)::text AS cache_hit_events,
+    sum(e.input_tokens) FILTER(WHERE e.cached_input_tokens IS NOT NULL)::text
+      AS cache_read_input_tokens,
+    (sum(e.cached_input_tokens) FILTER(WHERE e.input_tokens IS NOT NULL) /
+      nullif(sum(e.input_tokens) FILTER(WHERE e.cached_input_tokens IS NOT NULL),0))::text
+      AS cache_read_ratio,
     max(e.received_at)::text AS as_of_received_at,
     jsonb_build_object('unpriced',count(*) FILTER(WHERE c.status='unpriced')::text,
       'insufficient_usage',count(*) FILTER(WHERE c.status='insufficient_usage')::text,

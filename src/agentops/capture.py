@@ -25,7 +25,8 @@ def native_usage(raw: Any) -> dict[str, Any] | None:
     """Map the attempt shape observed on Codex 0.164.0-alpha.11.1."""
     if not isinstance(raw, dict):
         return None
-    fields = ("input_tokens", "cached_input_tokens", "output_tokens", "reasoning_output_tokens")
+    fields = ("input_tokens", "cached_input_tokens", "output_tokens", "reasoning_output_tokens",
+              "cache_write_input_tokens")
     values = {field: raw.get(field) for field in fields}
     if all(value is None for value in values.values()):
         return None
@@ -38,9 +39,9 @@ def native_usage(raw: Any) -> dict[str, Any] | None:
         if subset_value is not None and total_value is not None:
             if subset_value > total_value:
                 return None
-    # Cache-write billing is outside the canonical contract; never misprice it.
-    cache_write = raw.get("cache_write_input_tokens")
-    if cache_write is not None and (type(cache_write) is not int or cache_write != 0):
+    if values["input_tokens"] is not None and sum(
+        values[field] or 0 for field in ("cached_input_tokens", "cache_write_input_tokens")
+    ) > values["input_tokens"]:
         return None
     return {"semantics": "attempt_delta", **values, "quality": "reported"}
 

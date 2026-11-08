@@ -30,6 +30,7 @@ usage = obj({"semantics": enum("attempt_delta"), "input_tokens": tokens,
              "cached_input_tokens": tokens, "output_tokens": tokens,
              "reasoning_output_tokens": tokens,
              "quality": enum("reported", "derived", "unavailable", "invalid")})
+usage["properties"]["cache_write_input_tokens"] = tokens
 event = obj({
     "schema_version": {"const": 1}, "event_id": uuid,
     "event_kind": enum("model.request.finished", "session.started", "turn.stopped",
@@ -77,7 +78,7 @@ fixture.update(schema_version=1, event_id="1a90db91-0fb0-4908-8b29-57238bfeb714"
     billing_mode="chatgpt_subscription", billing_mode_source="user_config", status="completed",
     occurred_at="2026-11-08T06:43:00Z", captured_at="2026-11-08T06:43:00Z",
     time_source="capture_clock", usage={"semantics": "attempt_delta", "input_tokens": 12000,
-        "cached_input_tokens": 8000, "output_tokens": 2500,
+        "cached_input_tokens": 8000, "cache_write_input_tokens": 0, "output_tokens": 2500,
         "reasoning_output_tokens": None, "quality": "reported"})
 Path("tests/fixtures").mkdir(parents=True, exist_ok=True)
 Path("tests/fixtures/event.json").write_text(json.dumps({"synthetic": True,

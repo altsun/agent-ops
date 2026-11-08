@@ -35,6 +35,8 @@ export function validEvent(value: unknown): value is Event {
     const x=u[a!], y=u[b!];
     if (x!=null && y!=null && x>y) return false;
   }
+  if (u?.input_tokens!=null &&
+    (u.cached_input_tokens??0)+(u.cache_write_input_tokens??0)>u.input_tokens) return false;
   return new TextEncoder().encode(JSON.stringify(e)).length<=16384;
 }
 async function boundedBody(request: Request): Promise<string|null> {

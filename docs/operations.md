@@ -60,6 +60,35 @@ events, not all requests made by a device. A null amount is unknown. The current
 revision view prevents repricing revisions from being summed together. No actual
 expense ledger is fabricated from API-equivalent amounts.
 
+### Cache measurements
+
+`agentops usage` and `agentops cost` include cache reads/writes in table, JSON and
+CSV output. `cached_input_tokens` and `cache_write_input_tokens` sum only known
+counters; an entirely unknown sum is null. `cache_read_available_events` and
+`cache_write_available_events` count requests with the corresponding counter,
+including reported zero. `cache_hit_events` counts requests with positive reads.
+`cache_read_ratio` is a fraction (displayed as a percentage in tables): known
+reads divided by input tokens from requests with both counters available.
+`cache_read_input_tokens` exposes that denominator. A zero denominator stays null.
+These are received-event measurements, not a guarantee of complete device usage.
+
+The optional wire field `usage.cache_write_input_tokens` accepts a nonnegative
+integer or null; omitted fields from older clients remain unknown. Reads plus
+writes cannot exceed known input tokens. Native capture retains nonzero writes
+and the other usage counters without storing prompt/response content.
+
+Migration `004_cache_usage.sql` makes new ingestion and explicit repricing leave
+cost unknown when writes are missing or nonzero. The current price contract has
+no write-lifetime/rate fields; no 30-minute or 12-hour rate is guessed. Existing
+cost revisions are preserved; migration does not silently reprice old events.
+Apply the migration and update API schema validators before updating capture
+clients: older APIs reject the new field. Production rollout requires approval.
+
+Codex signed in through ChatGPT Business can use cached input. Codex credit
+billing has no separate cache-write charge; API-key usage follows API pricing.
+An `api_equivalent` estimate is not a subscription bill or credit calculation.
+See [official pricing](https://learn.chatgpt.com/docs/pricing).
+
 For production backup and least-privilege roles follow the M3/M5 gates; portable
 JSONL export, pg_dump/restore evidence and large-data benchmarks are not delivered
 in M1. No cloud data is automatically deleted or paid plans changed.

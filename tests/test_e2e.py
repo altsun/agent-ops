@@ -25,14 +25,16 @@ def test_capture_to_cost_report_and_lost_ack_replay(tmp_path, event, monkeypatch
     box = Outbox(root)
     box.initialize()
     inputs = [event, {**event, "event_id": str(uuid4()), "model": "unpriced-model"},
-              {**event, "event_id": str(uuid4()), "usage": None}]
+              {**event, "event_id": str(uuid4()), "usage": None},
+              {**event, "event_id": str(uuid4()),
+               "usage": {**event["usage"], "cache_write_input_tokens": 3000}}]
     env = {**os.environ, "AGENTOPS_DATA_DIR": str(root)}
     for payload in inputs:
         result = subprocess.run([sys.executable, "-m", "agentops.capture", "canonical-test"],
                                 input=json.dumps(payload).encode(), env=env,
                                 capture_output=True, timeout=10)
         assert result.returncode == 0 and result.stdout == b"" and result.stderr == b""
-    assert box.status()["counts"] == {"pending": 3}
+    assert box.status()["counts"] == {"pending": 4}
     # Real server commits; simulate process death / missing ACK before local ACK transaction.
     with httpx.Client() as http:
         events = box.claim("crash")
@@ -43,8 +45,8 @@ def test_capture_to_cost_report_and_lost_ack_replay(tmp_path, event, monkeypatch
         assert all(r["status"] == "accepted" for r in response.json()["results"])
     with box.connection() as db:
         db.execute("UPDATE outbox SET lease_expires_at=0")
-    assert sync_once(box, settings, "synthetic-upload-token") == 3
-    assert box.status()["counts"] == {"acked": 3}
+    assert sync_once(box, settings, "synthetic-upload-token") == 4
+    assert box.status()["counts"] == {"acked": 4}
     env["AGENTOPS_REPORT_TOKEN"] = "synthetic-report-token"
     report = subprocess.run([sys.executable, "-m", "agentops.cli", "cost",
                              "--from", "2026-11-01", "--to", "2026-12-01", "--format", "json"],
@@ -52,13 +54,17 @@ def test_capture_to_cost_report_and_lost_ack_replay(tmp_path, event, monkeypatch
     assert report.returncode == 0, report.stderr
     data = json.loads(report.stdout)
     assert data["metric"] == "api_equivalent" and data["coverage"] == "received_events_only"
-    assert sum(int(r["usage_events"]) for r in data["rows"]) == 3
+    assert sum(int(r["usage_events"]) for r in data["rows"]) == 4
+    assert sum(int(r["cache_write_input_tokens"] or 0) for r in data["rows"]) == 3000
+    assert sum(int(r["cached_input_tokens"] or 0) for r in data["rows"]) == 24000
+    assert sum(int(r["cache_write_available_events"]) for r in data["rows"]) == 3
     known = [r for r in data["rows"] if r["currency"] == "USD"]
     assert known[0]["known_amount"] == "0.029600000000"
-    assert sum(int(r["unpriced_events"]) for r in data["rows"]) == 2
+    assert sum(int(r["unpriced_events"]) for r in data["rows"]) == 3
     assert "subscription expense" in data["note"]
     csv_report = subprocess.run([sys.executable, "-m", "agentops.cli", "cost",
         "--from", "2026-11-01", "--to", "2026-12-01", "--format", "csv"],
         env=env, capture_output=True, text=True, timeout=20)
     assert csv_report.returncode == 0
     assert "0.029600000000" in csv_report.stdout and "api_equivalent" in csv_report.stdout
+    assert "cache_write_input_tokens" in csv_report.stdout
