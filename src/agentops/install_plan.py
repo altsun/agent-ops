@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+import sys
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
@@ -35,6 +36,9 @@ def hook_plan(existing: Path, receiver: Path) -> dict[str, Any]:
 def scheduler_xml(executable: Path) -> str:
     if not executable.is_absolute() or not executable.is_file():
         raise ValueError("installed_absolute_executable_required")
+    launcher = Path(sys.executable).with_name("pythonw.exe")
+    if not launcher.is_file():
+        raise ValueError("installed_pythonw_required")
     task = Element("Task", {"version": "1.2",
                             "xmlns": "http://schemas.microsoft.com/windows/2004/02/mit/task"})
     triggers = SubElement(task, "Triggers")
@@ -53,8 +57,9 @@ def scheduler_xml(executable: Path) -> str:
     SubElement(settings, "ExecutionTimeLimit").text = "PT2M"
     actions = SubElement(task, "Actions", {"Context": "Owner"})
     action = SubElement(actions, "Exec")
-    SubElement(action, "Command").text = str(executable)
-    SubElement(action, "Arguments").text = "telemetry sync --once"
+    SubElement(action, "Command").text = str(launcher)
+    SubElement(action, "Arguments").text = subprocess.list2cmdline(
+        ["-m", "agentops.background", str(executable), "telemetry", "sync", "--once"])
     return '<?xml version="1.0" encoding="utf-8"?>\n' + tostring(task, encoding="unicode")
 
 

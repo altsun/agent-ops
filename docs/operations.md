@@ -1,5 +1,17 @@
 # Local operations and recovery
 
+Windows sync tasks use the installed runtime's `pythonw.exe` with
+`-m agentops.background` to launch the worker with `CREATE_NO_WINDOW`.
+Reinstall an existing owned task to apply the updated action. PowerShell's
+`-WindowStyle Hidden` alone can still flash a console at startup. Keep the
+installed Python runtime available for the lifetime of the task; worker exit
+codes are preserved, and console output is discarded.
+
+2026-11-08 validation: Python suite passed (101 passed, 2 skipped); targeted
+Ruff and launcher mypy checks passed. A native `pythonw.exe` synthetic child
+returned exit code 7 through the launcher. The existing owner sync task action
+was updated and read back; a full scheduled production sync was not triggered.
+
 `agentops setup` initializes the local schema once. Capture does not migrate or
 vacuum the DB. Schema v1 uses rollback journal and synchronous=FULL with 50 ms
 busy timeout. Contention writes a separate sanitized UUID spool file using the

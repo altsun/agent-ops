@@ -1,4 +1,6 @@
 import json
+import subprocess
+import sys
 from xml.etree.ElementTree import fromstring
 
 import pytest
@@ -21,19 +23,31 @@ def test_hook_merge_is_repeatable_and_preserves_other_handlers(tmp_path):
     assert "trust" not in json.dumps(plan)
 
 
-def test_scheduler_artifact_and_no_overwrite(tmp_path):
+def test_scheduler_artifact_and_no_overwrite(tmp_path, monkeypatch):
+    launcher = tmp_path / "pythonw.exe"
+    launcher.touch()
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "python.exe"))
     executable = tmp_path / "agentops.exe"
     executable.touch()
     xml = scheduler_xml(executable)
     root = fromstring(xml)
     ns = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
-    assert root.find(".//t:Command", ns).text == str(executable)
-    assert root.find(".//t:Arguments", ns).text == "telemetry sync --once"
+    assert root.find(".//t:Command", ns).text == str(launcher)
+    assert root.find(".//t:Arguments", ns).text == subprocess.list2cmdline(
+        ["-m", "agentops.background", str(executable), "telemetry", "sync", "--once"])
     assert root.find(".//t:Interval", ns).text == "PT5M"
     output = tmp_path / "task.xml"
     write_plan(output, xml)
     with pytest.raises(ValueError, match="already_exists"):
         write_plan(output, "replacement")
+
+
+def test_scheduler_requires_windowless_runtime(tmp_path, monkeypatch):
+    executable = tmp_path / "agentops.exe"
+    executable.touch()
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "python.exe"))
+    with pytest.raises(ValueError, match="installed_pythonw_required"):
+        scheduler_xml(executable)
 
 
 def test_owned_hook_install_uninstall_and_drift_in_isolated_home(tmp_path):

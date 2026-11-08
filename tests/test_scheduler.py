@@ -1,4 +1,5 @@
 import subprocess
+import sys
 
 import pytest
 
@@ -8,6 +9,8 @@ DEVICE = "54fb2bfb-d99a-48f3-a2e9-77d3ae21c04c"  # Synthetic; never a real task.
 
 
 def test_scheduler_preview_has_ownership_and_no_execution(tmp_path, monkeypatch):
+    (tmp_path / "pythonw.exe").touch()
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "python.exe"))
     executable = tmp_path / "space đ agentops.exe"
     executable.touch()
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("preview executed task"))
