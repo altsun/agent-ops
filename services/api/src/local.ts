@@ -9,7 +9,7 @@ if(!['development','test','production'].includes(process.env.ENVIRONMENT??''))
 if(!process.env.DATABASE_URL || !process.env.TOKEN_REGISTRY)
   throw new Error('DATABASE_URL and TOKEN_REGISTRY required');
 const pool=new pg.Pool({connectionString:process.env.DATABASE_URL,
-  options:'-c statement_timeout=15000'});
+  query_timeout:15000});
 const handler=createHandler({query:async (sql,params)=>(await pool.query(sql,params)).rows});
 const env={DATABASE_URL:process.env.DATABASE_URL,TOKEN_REGISTRY:process.env.TOKEN_REGISTRY,
   ENVIRONMENT:process.env.ENVIRONMENT} as Env;
