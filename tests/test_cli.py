@@ -11,6 +11,79 @@ from agentops.settings import Settings
 runner = CliRunner()
 
 
+@pytest.mark.parametrize("command", ["usage", "cost"])
+@pytest.mark.parametrize("format", ["table", "json", "csv"])
+def test_report_formats_preserve_unknown_and_exact_amount(monkeypatch, command, format):
+    data = {"from": "2026-11-01", "to": "2026-12-01", "timezone": "Asia/Ho_Chi_Minh",
+            "metric": "usage" if command == "usage" else "api_equivalent",
+            "rows": [{"group_key": "synthetic-project", "usage_events": "2",
+                      "usage_available_events": "1", "input_tokens": "1234",
+                      "output_tokens": None, "priced_events": "1", "unpriced_events": "1",
+                      "known_amount": "0.1234567890123456789", "currency": "USD"}]}
+    monkeypatch.setattr(cli, "report_data", lambda *args: data)
+    args = [command] if format == "table" else [command, "--format", format]
+    result = runner.invoke(cli.app, args)
+    assert result.exit_code == 0, result.output
+    if format == "json":
+        assert json.loads(result.stdout) == data
+    elif format == "csv":
+        import csv
+        import io
+        row = next(csv.DictReader(io.StringIO(result.stdout)))
+        assert row["known_amount"] == "0.1234567890123456789"
+        assert row["output_tokens"] == ""
+    else:
+        assert "Chưa biết" in result.stdout and "Token vào" in result.stdout
+        assert "đã nhận trên server" in result.stdout
+        if command == "cost":
+            assert "0.1234567890123456789" in result.stdout
+            assert "không phải tiền subscription" in result.stdout
+        else:
+            assert "Tiền đã tính" not in result.stdout
+
+
+def test_empty_report_explains_no_data(monkeypatch):
+    monkeypatch.setattr(cli, "report_data", lambda *args: {
+        "from": "2026-11-01", "to": "2026-12-01", "timezone": "UTC",
+        "metric": "usage", "rows": [],
+    })
+    result = runner.invoke(cli.app, ["usage"])
+    assert result.exit_code == 0, result.output
+    assert "Không có dữ liệu" in result.stdout
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+def test_cli_loads_current_dotenv_without_overriding_environment(tmp_path, monkeypatch, explicit):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("PYTHON_DOTENV_DISABLED")
+    monkeypatch.delenv("AGENTOPS_DATA_DIR")
+    root = tmp_path / ("explicit" if explicit else "dotenv data")
+    dotenv_root = (tmp_path / "dotenv data").as_posix()
+    (tmp_path / ".env").write_text(
+        f'# synthetic CLI configuration\nAGENTOPS_DATA_DIR="{dotenv_root}"\n',
+        encoding="utf-8-sig",
+    )
+    if explicit:
+        monkeypatch.setenv("AGENTOPS_DATA_DIR", str(root))
+    result = runner.invoke(cli.app, ["setup", "--api-url", "https://example.invalid"])
+    assert result.exit_code == 0, result.output
+    assert (root / "config.json").exists()
+    result = runner.invoke(cli.app, ["telemetry", "queue"])
+    assert result.exit_code == 0, result.output
+
+
+def test_cli_does_not_search_parent_dotenv(tmp_path, monkeypatch):
+    monkeypatch.delenv("PYTHON_DOTENV_DISABLED")
+    (tmp_path / ".env").write_text("AGENTOPS_DATA_DIR=unexpected\n", encoding="utf-8")
+    child = tmp_path / "child"
+    child.mkdir()
+    monkeypatch.chdir(child)
+    result = runner.invoke(cli.app, ["setup", "--api-url", "https://example.invalid"])
+    assert result.exit_code == 0, result.output
+    assert (tmp_path / "data" / "config.json").exists()
+    assert not (child / "unexpected").exists()
+
+
 def test_production_loopback_requires_explicit_opt_in(tmp_path, monkeypatch):
     monkeypatch.setenv("AGENTOPS_DATA_DIR", str(tmp_path / "isolated"))
     args = ["setup", "--api-url", "http://127.0.0.1:8787"]

@@ -37,4 +37,5 @@ with tempfile.TemporaryDirectory(prefix="agentops-synthetic-benchmark-") as temp
 print(json.dumps({"synthetic": True, "samples": 30, "mode": "canonical-test",
                   "scope": "process_startup_and_durable_capture", "network": False,
                   "p50_ms": round(statistics.median(durations), 1),
-                  "p95_ms": round(statistics.quantiles(durations, n=100, method="inclusive")[94], 1)}))
+                  "p95_ms": round(statistics.quantiles(
+                      durations, n=100, method="inclusive")[94], 1)}))

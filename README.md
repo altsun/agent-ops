@@ -73,6 +73,12 @@ Credentials live in the OS keyring under service `agentops` with usernames
 overrides; no plaintext file fallback is enabled. Device upload tokens cannot
 read reports. `projects:register` additionally permits registering a new project.
 
+The CLI automatically loads `.env` from the current working directory, without
+overriding existing environment variables or expanding `${...}` values. For example,
+put `AGENTOPS_DATA_DIR=C:/Work/agent-ops/.local/production-client` in that file to
+reuse an existing production client. Parent directories and `.env.production.local`
+are not searched. Native capture does not load `.env`. Keep credentials in the keyring.
+
 ```powershell
 uv run agentops telemetry queue
 uv run agentops telemetry sync --once
@@ -89,6 +95,10 @@ Amounts and aggregate tokens are strings. `known_amount` is only the priced
 portion; null is never silently converted to zero. API-equivalent is a reference
 estimate, not subscription expense. Actual expenses and budgets have separate
 administrative imports and reports; they are never inferred from token usage.
+
+Usage and cost commands display a readable table by default, including the reporting
+range and data coverage. Unknown values remain unknown. Use `--format json` for
+scripts or `--format csv` for spreadsheets.
 
 Rules/skills distribution is available through `agentops sync <trusted-checkout>`
 and `agentops config status/rollback`; preview is the default. See

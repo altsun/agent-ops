@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 import httpx
 import typer
 import yaml
+from dotenv import load_dotenv
 
 from agentops.settings import Settings, data_root, load_settings, save_settings, token
 from agentops.storage import Outbox
@@ -32,6 +33,12 @@ budget = typer.Typer(no_args_is_help=True)
 app.add_typer(pricing, name="pricing")
 app.add_typer(expenses, name="expenses")
 app.add_typer(budget, name="budget")
+
+
+@app.callback()
+def load_environment() -> None:
+    """Load only the current directory's .env; explicit environment wins."""
+    load_dotenv(Path.cwd() / ".env", override=False, interpolate=False, encoding="utf-8-sig")
 
 
 def admin_import(kind: str, path: Path, dry_run: bool) -> None:
@@ -303,7 +310,32 @@ def report_data(metric: str, group_by: str, start: str | None, end: str | None,
 
 
 def render(data: dict[str, Any], format: str) -> None:
-    if format == "json":
+    if format == "table":
+        typer.echo(f"Khoảng thời gian: {data['from']} → {data['to']} (không gồm mốc cuối)")
+        typer.echo(f"Múi giờ: {data['timezone']} | Chỉ gồm dữ liệu đã nhận trên server.")
+        columns = [("group_key", "Nhóm"), ("usage_events", "Lượt gọi"),
+                   ("usage_available_events", "Có usage"), ("input_tokens", "Token vào"),
+                   ("output_tokens", "Token ra")]
+        if data["metric"] != "usage":
+            typer.echo(f"Loại chi phí: {data['metric']}")
+            columns += [("priced_events", "Có giá"), ("unpriced_events", "Chưa tính được"),
+                        ("known_amount", "Tiền đã tính"), ("currency", "Tiền tệ")]
+        if not data["rows"]:
+            typer.echo("Không có dữ liệu trong khoảng thời gian này.")
+            return
+        table_rows = [["Chưa biết" if row.get(key) is None else str(row[key])
+                 for key, _ in columns] for row in data["rows"]]
+        headers = [label for _, label in columns]
+        widths = [max(len(header), *(len(row[i]) for row in table_rows))
+                  for i, header in enumerate(headers)]
+        for row in [headers, *table_rows]:
+            typer.echo(" | ".join(value.ljust(width)
+                                  for value, width in zip(row, widths, strict=True)))
+        typer.echo("Có usage = lượt gọi có cả token vào và ra; token chỉ cộng phần đã biết.")
+        if data["metric"] != "usage":
+            typer.echo("Tiền đã tính chỉ gồm phần có giá; thiếu usage/giá không được tính là 0.")
+            typer.echo("api_equivalent là giá API quy đổi, không phải tiền subscription thực trả.")
+    elif format == "json":
         typer.echo(json.dumps(data))
     elif format == "csv":
         stream = io.StringIO(newline="")
@@ -315,14 +347,14 @@ def render(data: dict[str, Any], format: str) -> None:
             writer.writerows(rows)
         typer.echo(stream.getvalue(), nl=False)
     else:
-        raise typer.BadParameter("format must be json or csv")
+        raise typer.BadParameter("format must be table, json or csv")
 
 
 @app.command()
 def cost(metric: str = "api-equivalent", group_by: str = "project",
          start: Annotated[str | None, typer.Option("--from")] = None,
          end: Annotated[str | None, typer.Option("--to")] = None,
-         timezone: str = "Asia/Ho_Chi_Minh", format: str = "json",
+         timezone: str = "Asia/Ho_Chi_Minh", format: str = "table",
          period: str = "month") -> None:
     if period != "month":
         raise typer.BadParameter("only month supported; use --from/--to for explicit range")
@@ -333,7 +365,7 @@ def cost(metric: str = "api-equivalent", group_by: str = "project",
 def usage(group_by: str = "project",
           start: Annotated[str | None, typer.Option("--from")] = None,
           end: Annotated[str | None, typer.Option("--to")] = None,
-          timezone: str = "Asia/Ho_Chi_Minh", format: str = "json") -> None:
+          timezone: str = "Asia/Ho_Chi_Minh", format: str = "table") -> None:
     render(report_data("api-equivalent", group_by, start, end, timezone, "/v1/usage"), format)
 
 
