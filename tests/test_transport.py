@@ -98,3 +98,16 @@ def test_413_splits_batch_preserving_ids(tmp_path, event):
         assert sync_once(box, settings, "test", http) == 4
     assert set(received) == {e["event_id"] for e in events}
     assert box.status()["counts"] == {"acked": 4}
+
+
+def test_uppercase_event_id_ack_preserves_stored_identity(tmp_path, event):
+    box, settings = setup(tmp_path, event)
+    event["event_id"] = event["event_id"].upper()
+    box.insert(event)
+    def handler(request):
+        return ack(request, [{"event_id": event["event_id"].lower(), "status": "duplicate"}])
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        assert sync_once(box, settings, "synthetic", http) == 1
+    assert box.status()["counts"] == {"acked": 1}
+    with box.connection() as db:
+        assert db.execute("SELECT event_id FROM outbox").fetchone()[0] == event["event_id"]

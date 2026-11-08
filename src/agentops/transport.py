@@ -4,7 +4,7 @@ import json
 import time
 from collections.abc import Callable
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 from jsonschema import ValidationError
@@ -74,11 +74,11 @@ def send(http: httpx.Client, outbox: Outbox, settings: Settings, secret: str,
     response.raise_for_status()
     result = response.json()
     validator("ingest-response").validate(result)
-    sent = {e["event_id"] for e in events}
-    ids = [r["event_id"] for r in result["results"]]
-    if result["batch_id"] != batch_id or len(ids) != len(set(ids)) or not set(ids) <= sent:
+    sent = {str(UUID(e["event_id"])): e["event_id"] for e in events}
+    ids = [str(UUID(r["event_id"])) for r in result["results"]]
+    if result["batch_id"] != batch_id or len(ids) != len(set(ids)) or not set(ids) <= sent.keys():
         raise ValueError("invalid_ack")
-    outcomes = {r["event_id"]: r for r in result["results"]}
+    outcomes = {sent[str(UUID(r["event_id"]))]: r for r in result["results"]}
     outbox.finish(owner, outcomes)
     return sum(r["status"] in ("accepted", "duplicate") for r in outcomes.values())
 

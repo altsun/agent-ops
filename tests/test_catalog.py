@@ -116,3 +116,69 @@ def test_pin_and_symlink_protection(catalog):
         pytest.skip("symlink creation unavailable on this Windows account")
     with pytest.raises(ValueError):
         safe_path(project, "linked/config/defaults.yaml")
+
+
+@pytest.mark.parametrize("interrupted", [False, True])
+@pytest.mark.parametrize("target", ["AGENTS.md", ".agentops.lock.json"])
+def test_failed_update_recovers_before_retry_or_rollback(catalog, monkeypatch, interrupted, target):
+    from agentops import catalog as module
+    source, project = catalog
+    agents = project / "AGENTS.md"
+    agents.write_bytes(b"Manual instructions.\r\n")
+    first = resolve(source, project)
+    distribute(project, first, dry_run=False, adopt=True)
+    originals = {p: p.read_bytes() for p in project.rglob("*") if p.is_file()}
+    rule = source / "catalog/rules/core/coding.md"
+    rule.write_text("Changed synthetic rule.\n", encoding="utf-8")
+    skill = source / "catalog/skills/fix-bug/SKILL.md"
+    skill.write_text("Changed synthetic skill.\n", encoding="utf-8")
+    second = resolve(source, project, allow_dirty=True)
+    atomic = module.atomic_text
+    class Interrupted(BaseException):
+        pass
+    def fail(path, content):
+        if path.name == target:
+            if interrupted:
+                atomic(path, content)
+                raise Interrupted()
+            monkeypatch.setattr(module, "atomic_text", atomic)
+            raise OSError("synthetic write failure")
+        atomic(path, content)
+    monkeypatch.setattr(module, "atomic_text", fail)
+    with pytest.raises(Interrupted if interrupted else OSError):
+        distribute(project, second, dry_run=False)
+    monkeypatch.setattr(module, "atomic_text", atomic)
+    if interrupted:
+        assert config_status(project)["status"] == "recovery_required"
+        with pytest.raises(ValueError, match="recovery_required"):
+            distribute(project, first)
+    else:
+        assert config_status(project)["status"] == "synced"
+        assert all(p.read_bytes() == value for p, value in originals.items())
+    distribute(project, first, dry_run=False)
+    assert all(p.read_bytes() == value for p, value in originals.items())
+    distribute(project, second, dry_run=False)
+    assert config_status(project)["status"] == "synced"
+    assert agents.read_bytes().startswith(b"Manual instructions.\r\n")
+
+
+def test_recovery_preserves_edits_made_after_interruption(catalog, monkeypatch):
+    from agentops import catalog as module
+    source, project = catalog
+    resolved = resolve(source, project)
+    atomic = module.atomic_text
+    class Interrupted(BaseException):
+        pass
+    def fail(path, content):
+        if path.name == "AGENTS.md":
+            raise Interrupted()
+        atomic(path, content)
+    monkeypatch.setattr(module, "atomic_text", fail)
+    with pytest.raises(Interrupted):
+        distribute(project, resolved, dry_run=False)
+    monkeypatch.setattr(module, "atomic_text", atomic)
+    skill = project / ".agents/skills/fix-bug/SKILL.md"
+    skill.write_text("Manual recovery edit.", encoding="utf-8")
+    with pytest.raises(ValueError, match="recovery_drift"):
+        distribute(project, resolved, dry_run=False)
+    assert skill.read_text() == "Manual recovery edit."

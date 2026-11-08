@@ -133,3 +133,26 @@ this sandbox resolves its nested npm to an inaccessible user installation; its
 three constituent build steps passed when invoked directly. No Neon credentials
 were supplied, so no live connection, production migration, or E2E was performed.
 Native capture, scheduling, pricing import and cloud release gates remain open.
+
+## Audit fixes (2026-11-08)
+
+Installed and activated Node 22.22.0 through the existing Windows nvm installation.
+Before fixes, `npm test` passed all 36 API tests against the dedicated local
+PostgreSQL `agentops_test` database.
+
+Added durable configuration-write recovery, case-insensitive UUID acknowledgment
+matching without changing stored event IDs, per-event permanent session-source
+rejection in migration 003, and actual scheduler status lookup in `doctor`.
+Regression tests cover interrupted writes (including interruption after lock
+replacement), retry/rollback, preservation of later manual edits, uppercase event
+IDs, mixed valid/conflicting ingest batches, and scheduler status/failure responses.
+
+After fixes: Python non-E2E tests passed (70 passed, 1 skipped, 1 deselected);
+Ruff and mypy passed. `npm test` passed all 36 tests with real local PostgreSQL;
+`npm run build` passed schema generation, strict TypeScript checks and bundling.
+`npm run test:e2e` passed (1 passed, 71 deselected), including real HTTP ingestion,
+lost-ACK replay and reports. The E2E launcher required unsandboxed execution
+because tsx could not read Windows account information inside the sandbox.
+
+Only the local test database received migration 003. No production migration,
+deployment, global hook installation or scheduler installation was performed.

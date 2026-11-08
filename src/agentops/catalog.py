@@ -17,6 +17,7 @@ from agentops.contract import validator
 BEGIN = "<!-- agentops:begin -->"
 END = "<!-- agentops:end -->"
 LOCK = ".agentops.lock.json"
+TRANSACTION = ".agentops/config-transaction.json"
 IDENTIFIER = re.compile(r"[a-z0-9][a-z0-9_-]*(?:/[a-z0-9][a-z0-9_-]*)*\Z")
 
 
@@ -168,9 +169,41 @@ def section(text: str) -> str | None:
     return text[text.index(BEGIN):text.index(END) + len(END)]
 
 
+def recover_distribution(project: Path, dry_run: bool) -> None:
+    journal = safe_path(project, TRANSACTION)
+    if not journal.exists():
+        return
+    if dry_run:
+        raise ValueError("configuration_recovery_required:rerun_with_no_dry_run")
+    entries = json.loads(journal.read_text(encoding="utf-8"))
+    restore: list[tuple[Path, str | None]] = []
+    for entry in entries:
+        relative = entry["path"]
+        if relative not in ("AGENTS.md", LOCK) and not re.fullmatch(
+            r"\.agents/skills/[a-z0-9_-]+/.+", relative
+        ):
+            raise ValueError("invalid_recovery_path")
+        path = safe_path(project, relative)
+        current = None
+        if path.exists():
+            with path.open(encoding="utf-8", newline="") as stream:
+                current = stream.read()
+        if current not in (entry["before"], entry["after"]):
+            raise ValueError(f"configuration_recovery_drift:{relative}")
+        restore.append((path, entry["before"]))
+    # Keep the journal until every restore succeeds, including after process termination.
+    for path, before in restore:
+        if before is None:
+            path.unlink(missing_ok=True)
+        else:
+            atomic_text(path, before)
+    journal.unlink()
+
+
 def distribute(project: Path, resolved: dict[str, Any], *, dry_run: bool = True,
                adopt: bool = False) -> str:
     project = project.resolve()
+    recover_distribution(project, dry_run)
     lockpath = safe_path(project, LOCK)
     old = json.loads(lockpath.read_text(encoding="utf-8")) if lockpath.exists() else {}
     owned = {item["path"]: item for item in old.get("managed_outputs", [])}
@@ -182,6 +215,7 @@ def distribute(project: Path, resolved: dict[str, Any], *, dry_run: bool = True,
     if expected != resolved["config_revision"]:
         raise ValueError("snapshot_content_hash_mismatch")
     changes: dict[Path, str | None] = {}
+    originals: dict[Path, str | None] = {}
     diffs: list[str] = []
     for relative in sorted(set(owned) | set(files)):
         if relative != "AGENTS.md" and not re.fullmatch(
@@ -211,6 +245,7 @@ def distribute(project: Path, resolved: dict[str, Any], *, dry_run: bool = True,
         else:
             after = new
         changes[path] = after
+        originals[path] = before if path.exists() else None
         diffs.extend(difflib.unified_diff(before.splitlines(True), (after or "").splitlines(True),
                                           fromfile=relative, tofile=relative))
     if not dry_run:
@@ -218,22 +253,37 @@ def distribute(project: Path, resolved: dict[str, Any], *, dry_run: bool = True,
         snapshot = safe_path(project, ".agentops/snapshots/" +
                              resolved["config_revision"].removeprefix("sha256:") + ".json")
         atomic_text(snapshot, json.dumps(resolved, ensure_ascii=False, sort_keys=True))
-        for path, after in changes.items():
-            if after is None:
-                path.unlink(missing_ok=True)
-            else:
-                atomic_text(path, after)
         lock = {key: value for key, value in resolved.items() if key != "files"}
         lock["managed_outputs"] = [{"path": name,
                                     "mode": "section" if name == "AGENTS.md" else "file",
                                     "content_hash": fingerprint(value)}
                                    for name, value in sorted(files.items())]
-        atomic_text(lockpath, json.dumps(lock, ensure_ascii=False, sort_keys=True, indent=2) + "\n")
+        changes[lockpath] = json.dumps(lock, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
+        originals[lockpath] = None
+        if lockpath.exists():
+            with lockpath.open(encoding="utf-8", newline="") as stream:
+                originals[lockpath] = stream.read()
+        journal = safe_path(project, TRANSACTION)
+        atomic_text(journal, json.dumps([
+            {"path": path.relative_to(project).as_posix(), "before": originals[path],
+             "after": after} for path, after in changes.items()], ensure_ascii=False))
+        try:
+            for path, after in changes.items():
+                if after is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    atomic_text(path, after)
+        except Exception:
+            recover_distribution(project, dry_run=False)
+            raise
+        journal.unlink()
     return "".join(diffs)
 
 
 def config_status(project: Path) -> dict[str, Any]:
     project = project.resolve()
+    if safe_path(project, TRANSACTION).exists():
+        return {"status": "recovery_required", "config_revision": None}
     lockpath = safe_path(project, LOCK)
     if not lockpath.exists():
         return {"status": "not_synced", "config_revision": None}

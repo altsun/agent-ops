@@ -103,9 +103,17 @@ describe.skipIf(!enabled)('real PostgreSQL migrations, ingestion and NUMERIC cos
     expect((await ingest([event()],'no-register-token'))[0].code).toBe('project_unregistered');
     expect(await evaluations()).toHaveLength(0);
   });
-  it('no ACK and no partial events when SQL transaction fails',async()=>{
+  it('permanent session source conflicts reject only that event and allow valid batch peers',async()=>{
     const a=event(); await ingest([a]);
-    const response=await handler(batch([event({source:'codex_native_hook'})]),env);
-    expect(response.status).toBe(503); expect(await evaluations()).toHaveLength(1);
+    const conflict=event({source:'codex_native_hook'});
+    const valid=event({native_session_id:crypto.randomUUID()});
+    const results=await ingest([conflict,valid]);
+    expect(results).toContainEqual({event_id:conflict.event_id,
+      status:'rejected',code:'session_source_conflict',retryable:false});
+    expect(results).toContainEqual({event_id:valid.event_id,status:'accepted'});
+    expect(await evaluations()).toHaveLength(2);
+    const session=(await pool.query('SELECT source FROM sessions WHERE native_session_id=$1',
+      [a.native_session_id])).rows[0];
+    expect(session.source).toBe(a.source);
   });
 });

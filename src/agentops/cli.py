@@ -2,6 +2,7 @@ import csv
 import io
 import json
 import re
+import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any
@@ -251,9 +252,15 @@ def status() -> None:
 
 @app.command()
 def doctor() -> None:
+    from agentops.scheduler import manage_task
+    try:
+        scheduler_state = manage_task("status", load_settings(data_root()).device_id,
+                                      dry_run=False)["status"]
+    except (ValueError, OSError, KeyError, subprocess.SubprocessError):
+        scheduler_state = "unknown"
     typer.echo(json.dumps({**Outbox(data_root()).status(), "native_hooks": "unverified",
                            "native_token_mapping": "unverified", "trust": "unknown",
-                           "scheduler": "not_installed", "scope": "local_only"}))
+                           "scheduler": scheduler_state, "scope": "local_only"}))
 
 
 @telemetry.command("sync")

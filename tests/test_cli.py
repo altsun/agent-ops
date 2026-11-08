@@ -66,3 +66,22 @@ def test_local_month_dates_convert_to_half_open_utc_range(monkeypatch, event):
     monkeypatch.setattr(cli.httpx, "Client", lambda **_: client)
     assert cli.report_data("api-equivalent", "project", "2026-11-01", "2026-12-01",
                            "Asia/Ho_Chi_Minh", "/v1/costs") == {"rows": []}
+
+
+@pytest.mark.parametrize("state", ["Ready", "Running", "not_installed", "unknown"])
+def test_doctor_checks_scheduler_without_installing(tmp_path, monkeypatch, event, state):
+    from agentops.settings import save_settings
+    from agentops.storage import Outbox
+    root = tmp_path / "data"
+    monkeypatch.setenv("AGENTOPS_DATA_DIR", str(root))
+    Outbox(root).initialize()
+    save_settings(root, Settings(device_id=event["device_id"], api_url="https://example.invalid"))
+    def status(action, device, *, dry_run):
+        assert action == "status" and device == event["device_id"] and dry_run is False
+        if state == "unknown":
+            raise ValueError("scheduler_operation_failed")
+        return {"status": state}
+    monkeypatch.setattr("agentops.scheduler.manage_task", status)
+    result = runner.invoke(cli.app, ["doctor"])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["scheduler"] == state

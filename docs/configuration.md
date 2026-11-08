@@ -33,8 +33,12 @@ Lock: `.agentops.lock.json`. Snapshots: `.agentops/snapshots/<revision-hash>.jso
 Commit the manifest, lock and snapshots when reproducibility across clones is wanted.
 Snapshots contain the distributed instructions, never telemetry. Files are written
 atomically one at a time, with ownership checks before writing and lock written
-last. A crash mid-sync can leave drift requiring review; this is not a filesystem
-transaction across all outputs.
+last. Before changing outputs, sync saves their previous contents in
+`.agentops/config-transaction.json`. A failed write restores those contents. After
+process termination, status reports `recovery_required`; rerun sync or rollback
+with `--no-dry-run` to restore the interrupted update before applying the requested
+revision. Recovery refuses to overwrite files edited since the interruption.
+Keep the temporary recovery journal local; it can contain manual instructions.
 
 ```powershell
 uv run agentops config rollback sha256:<64-hex-digits> --project C:/Work/my-project
