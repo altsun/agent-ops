@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "prices": [
+    {
+      "price_id": "6bf00a3a-2bd6-562b-adb8-a43adb1679ac",
+      "model_provider": "openai",
+      "model_id": "gpt-6-astra",
+      "currency": "USD",
+      "input_rate": "10.00",
+      "cached_input_rate": "1.00",
+      "output_rate": "50.00",
+      "effective_from": "2026-11-08T15:07:36Z",
+      "effective_to": null,
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "verified_at": "2026-11-08T15:07:36Z",
+      "verification_status": "verified",
+      "equivalent_verified": false
+    },
+    {
+      "price_id": "d1965aa3-2356-5fdc-a6eb-d6f72dc7a522",
+      "model_provider": "openai",
+      "model_id": "gpt-6.1-sol",
+      "currency": "USD",
+      "input_rate": "2.00",
+      "cached_input_rate": "0.10",
+      "output_rate": "10.00",
+      "effective_from": "2026-11-08T15:07:36Z",
+      "effective_to": null,
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "verified_at": "2026-11-08T15:07:36Z",
+      "verification_status": "verified",
+      "equivalent_verified": false
+    },
+    {
+      "price_id": "f852dce0-04f1-5c52-aa96-a7d451195ba2",
+      "model_provider": "openai",
+      "model_id": "gpt-6.1-terra",
+      "currency": "USD",
+      "input_rate": "1.00",
+      "cached_input_rate": "0.05",
+      "output_rate": "5.00",
+      "effective_from": "2026-11-08T15:07:36Z",
+      "effective_to": null,
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "verified_at": "2026-11-08T15:07:36Z",
+      "verification_status": "verified",
+      "equivalent_verified": false
+    },
+    {
+      "price_id": "5d2e4435-9792-5211-acc0-1ec33be2da5c",
+      "model_provider": "openai",
+      "model_id": "gpt-6-luna",
+      "currency": "USD",
+      "input_rate": "0.10",
+      "cached_input_rate": "0.01",
+      "output_rate": "0.50",
+      "effective_from": "2026-11-08T15:07:36Z",
+      "effective_to": null,
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "verified_at": "2026-11-08T15:07:36Z",
+      "verification_status": "verified",
+      "equivalent_verified": false
+    },
+    {
+      "price_id": "2ac4cd2d-56b1-578b-a373-c71b9aa2967b",
+      "model_provider": "openai",
+      "model_id": "gpt-5.3-codex",
+      "currency": "USD",
+      "input_rate": "1.75",
+      "cached_input_rate": "0.175",
+      "output_rate": "14.00",
+      "effective_from": "2026-11-08T15:07:36Z",
+      "effective_to": null,
+      "source_url": "https://developers.openai.com/api/docs/pricing",
+      "verified_at": "2026-11-08T15:07:36Z",
+      "verification_status": "verified",
+      "equivalent_verified": false
+    }
+  ]
+}

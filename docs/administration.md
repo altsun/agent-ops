@@ -37,6 +37,25 @@ It has not been run against Neon in this change.
 
 ## Pricing, expenses, repricing and budgets
 
+The checked-in `config/pricing.openai.2026-11-08.json` contains verified OpenAI
+Standard text rates in USD per million tokens, sourced from
+https://developers.openai.com/api/docs/pricing on November 8, 2026.
+It covers `gpt-6-astra`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-luna` and
+`gpt-5.3-codex`. Preview it with:
+
+```powershell
+uv run agentops pricing import ./config/pricing.openai.2026-11-08.json
+```
+
+This file is not automatically loaded. Import with `--no-dry-run` only into an
+API whose usage matches Standard text pricing. The current import contract cannot
+represent service tiers, long-context surcharges, cache writes, regional uplifts
+or tool/media fees. These rates do not establish subscription equivalence:
+`equivalent_verified` remains false. Unlisted model IDs and aliases remain unknown.
+The validity interval starts at verification, not a guessed historical launch date.
+Keep UUIDs unchanged for retries; future updates need new versions and
+non-overlapping intervals. Import does not reprice existing evaluations.
+
 ```powershell
 uv run agentops pricing import ./verified-prices.yaml
 uv run agentops pricing import ./verified-prices.yaml --no-dry-run

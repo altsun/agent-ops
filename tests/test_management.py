@@ -1,6 +1,7 @@
 import hashlib
 import json
 import sqlite3
+from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
@@ -8,6 +9,24 @@ from typer.testing import CliRunner
 from agentops.cli import app
 from agentops.management import backup_local, export_events
 from agentops.storage import Outbox
+
+
+def test_checked_in_openai_prices_preview_offline(monkeypatch):
+    def no_network(*args, **kwargs):
+        pytest.fail("price preview used network")
+
+    monkeypatch.setattr("httpx.Client", no_network)
+    path = Path("config/pricing.openai.2026-11-08.json")
+    result = CliRunner().invoke(app, ["pricing", "import", str(path)])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output) == {"valid": True, "dry_run": True}
+    prices = json.loads(path.read_text(encoding="utf-8"))["prices"]
+    assert len({p["price_id"] for p in prices}) == len(prices)
+    assert len({p["model_id"] for p in prices}) == len(prices)
+    for price in prices:
+        assert price["verification_status"] == "verified"
+        assert price["equivalent_verified"] is False
+        assert price["effective_from"] == price["verified_at"]
 
 
 def test_import_preview_needs_no_user_configuration_or_network(tmp_path, monkeypatch):
