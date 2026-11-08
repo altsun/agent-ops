@@ -21,6 +21,10 @@ def test_report_formats_preserve_unknown_and_exact_amount(monkeypatch, command, 
                       "output_tokens": None, "priced_events": "1", "unpriced_events": "1",
                       "known_amount": "0.1234567890123456789", "currency": "USD"}]}
     monkeypatch.setattr(cli, "report_data", lambda *args: data)
+    def projects(path):
+        assert format == "table" and path == "/v1/projects"
+        return {"rows": [{"id": "synthetic-project", "slug": "demo-project"}]}
+    monkeypatch.setattr("agentops.management.read_report", projects)
     args = [command] if format == "table" else [command, "--format", format]
     result = runner.invoke(cli.app, args)
     assert result.exit_code == 0, result.output
@@ -34,6 +38,8 @@ def test_report_formats_preserve_unknown_and_exact_amount(monkeypatch, command, 
         assert row["output_tokens"] == ""
     else:
         assert "Chưa biết" in result.stdout and "Token vào" in result.stdout
+        assert "demo-project" in result.stdout and "synthetic-project" in result.stdout
+        assert "1.234" in result.stdout and "Token vào (k)" in result.stdout
         assert "đã nhận trên server" in result.stdout
         if command == "cost":
             assert "0.1234567890123456789" in result.stdout
@@ -47,9 +53,30 @@ def test_empty_report_explains_no_data(monkeypatch):
         "from": "2026-11-01", "to": "2026-12-01", "timezone": "UTC",
         "metric": "usage", "rows": [],
     })
-    result = runner.invoke(cli.app, ["usage"])
+    result = runner.invoke(cli.app, ["usage", "--group-by", "model"])
     assert result.exit_code == 0, result.output
     assert "Không có dữ liệu" in result.stdout
+
+
+def test_table_aligns_unicode_columns_and_numbers(monkeypatch):
+    from rich.cells import cell_len
+
+    monkeypatch.setattr(cli, "report_data", lambda *args: {
+        "from": "2026-11-01", "to": "2026-12-01", "timezone": "UTC", "metric": "usage",
+        "rows": [{"group_key": group, "usage_events": count, "usage_available_events": count,
+                  "input_tokens": "1307406", "output_tokens": "5538"}
+                 for group, count in [("synthetic-e\u0301", "2"), ("synthetic-项目", "25")]],
+    })
+    result = runner.invoke(cli.app, ["usage", "--group-by", "model"])
+    assert result.exit_code == 0, result.output
+    lines = [line for line in result.stdout.splitlines()
+             if line.startswith(("Nhóm", "synthetic-"))]
+    positions = [[cell_len(line[:i]) for i, char in enumerate(line) if char == "|"]
+                 for line in lines]
+    assert len(lines) == 3 and positions[0] == positions[1] == positions[2]
+    assert lines[1].split("|")[1].endswith(" 2 ")
+    assert "1,307.406" in result.stdout and "5.538" in result.stdout
+    assert all(not line.endswith(" ") for line in lines)
 
 
 @pytest.mark.parametrize("explicit", [False, True])

@@ -4,6 +4,7 @@ import json
 import re
 import subprocess
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Any
 from uuid import uuid4
@@ -13,6 +14,7 @@ import httpx
 import typer
 import yaml
 from dotenv import load_dotenv
+from rich.cells import cell_len
 
 from agentops.settings import Settings, data_root, load_settings, save_settings, token
 from agentops.storage import Outbox
@@ -309,13 +311,13 @@ def report_data(metric: str, group_by: str, start: str | None, end: str | None,
         return dict(result.json())
 
 
-def render(data: dict[str, Any], format: str) -> None:
+def render(data: dict[str, Any], format: str, group_by: str = "") -> None:
     if format == "table":
         typer.echo(f"Khoảng thời gian: {data['from']} → {data['to']} (không gồm mốc cuối)")
         typer.echo(f"Múi giờ: {data['timezone']} | Chỉ gồm dữ liệu đã nhận trên server.")
         columns = [("group_key", "Nhóm"), ("usage_events", "Lượt gọi"),
-                   ("usage_available_events", "Có usage"), ("input_tokens", "Token vào"),
-                   ("output_tokens", "Token ra")]
+                   ("usage_available_events", "Có usage"), ("input_tokens", "Token vào (k)"),
+                   ("output_tokens", "Token ra (k)")]
         if data["metric"] != "usage":
             typer.echo(f"Loại chi phí: {data['metric']}")
             columns += [("priced_events", "Có giá"), ("unpriced_events", "Chưa tính được"),
@@ -323,15 +325,32 @@ def render(data: dict[str, Any], format: str) -> None:
         if not data["rows"]:
             typer.echo("Không có dữ liệu trong khoảng thời gian này.")
             return
+        project_names = {}
+        if group_by == "project":
+            from agentops.management import read_report
+            project_names = {p["id"]: p["slug"] for p in read_report("/v1/projects")["rows"]}
+            columns.insert(0, ("project_name", "Project"))
         table_rows = [["Chưa biết" if row.get(key) is None else str(row[key])
                  for key, _ in columns] for row in data["rows"]]
+        for source, row in zip(data["rows"], table_rows, strict=True):
+            for i, (key, _) in enumerate(columns):
+                if key == "project_name":
+                    row[i] = project_names.get(source["group_key"], "Chưa biết")
+                elif key in {"input_tokens", "output_tokens"} and source.get(key) is not None:
+                    row[i] = f"{Decimal(str(source[key])) / 1000:,.3f}"
         headers = [label for _, label in columns]
-        widths = [max(len(header), *(len(row[i]) for row in table_rows))
+        widths = [max(cell_len(header), *(cell_len(row[i]) for row in table_rows))
                   for i, header in enumerate(headers)]
-        for row in [headers, *table_rows]:
-            typer.echo(" | ".join(value.ljust(width)
-                                  for value, width in zip(row, widths, strict=True)))
+        for index, row in enumerate([headers, *table_rows]):
+            cells = []
+            for (key, _), value, width in zip(columns, row, widths, strict=True):
+                padding = " " * (width - cell_len(value))
+                cells.append(padding + value if index and key not in {
+                    "group_key", "project_name", "currency"}
+                             else value + padding)
+            typer.echo(" | ".join(cells).rstrip())
         typer.echo("Có usage = lượt gọi có cả token vào và ra; token chỉ cộng phần đã biết.")
+        typer.echo("Token hiển thị theo k: 1 k = 1.000 token.")
         if data["metric"] != "usage":
             typer.echo("Tiền đã tính chỉ gồm phần có giá; thiếu usage/giá không được tính là 0.")
             typer.echo("api_equivalent là giá API quy đổi, không phải tiền subscription thực trả.")
@@ -358,7 +377,7 @@ def cost(metric: str = "api-equivalent", group_by: str = "project",
          period: str = "month") -> None:
     if period != "month":
         raise typer.BadParameter("only month supported; use --from/--to for explicit range")
-    render(report_data(metric, group_by, start, end, timezone, "/v1/costs"), format)
+    render(report_data(metric, group_by, start, end, timezone, "/v1/costs"), format, group_by)
 
 
 @app.command()
@@ -366,7 +385,8 @@ def usage(group_by: str = "project",
           start: Annotated[str | None, typer.Option("--from")] = None,
           end: Annotated[str | None, typer.Option("--to")] = None,
           timezone: str = "Asia/Ho_Chi_Minh", format: str = "table") -> None:
-    render(report_data("api-equivalent", group_by, start, end, timezone, "/v1/usage"), format)
+    render(report_data("api-equivalent", group_by, start, end, timezone, "/v1/usage"),
+           format, group_by)
 
 
 if __name__ == "__main__":

@@ -99,6 +99,9 @@ administrative imports and reports; they are never inferred from token usage.
 Usage and cost commands display a readable table by default, including the reporting
 range and data coverage. Unknown values remain unknown. Use `--format json` for
 scripts or `--format csv` for spreadsheets.
+Project tables resolve names from the project registry and retain IDs; names absent
+from the registry response are shown as unknown. Token columns use k (1 k = 1,000
+tokens), with three decimal places. JSON/CSV keep exact original token counts.
 
 Rules/skills distribution is available through `agentops sync <trusted-checkout>`
 and `agentops config status/rollback`; preview is the default. See
