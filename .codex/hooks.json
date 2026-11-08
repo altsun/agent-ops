@@ -1,15 +1,3 @@
 {
-  "hooks": {
-    "PostModelRequest": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "C:/Work/agent-ops/.venv/Scripts/agentops-capture.exe codex",
-            "timeout": 2
-          }
-        ]
-      }
-    ]
-  }
+  "hooks": {}
 }
