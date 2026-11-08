@@ -32,9 +32,18 @@ Edit the Git-ignored `.env.production.local` locally:
 - Replace TOKEN_REGISTRY=[] with the complete single-line JSON array printed above.
 - Keep ENVIRONMENT=production. Never use scripts/dev-registry.ts for production.
 
-Use separate migration and restricted runtime credentials where available. Apply
-schema migrations explicitly with the migration role, then restore the runtime
-connection string before starting the API:
+Keep the restricted runtime connection string in DATABASE_URL. Store the migration
+connection string separately in the OS keyring (the command prompts privately):
+
+```powershell
+uv run python -m keyring set agentops database:migration
+```
+
+`db:migrate:prod` reads that keyring entry through the repository's `.venv` Python; it
+requires the same host, port and database as the runtime URL, with verified TLS.
+Missing/unavailable keyring credentials stop migration without falling back to the
+runtime account. Credentials are never printed or written back to the env file.
+Apply schema migrations explicitly, then start the API:
 
 ```powershell
 npm run db:migrate:prod

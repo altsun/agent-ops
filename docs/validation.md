@@ -156,3 +156,17 @@ because tsx could not read Windows account information inside the sandbox.
 
 Only the local test database received migration 003. No production migration,
 deployment, global hook installation or scheduler installation was performed.
+
+## Keyring migration credentials (2026-11-08)
+
+The production migration command now reads `agentops` / `database:migration`
+from OS keyring using the repository's `.venv` Python. It validates verified TLS
+and the same host, port and database as the runtime URL, without modifying the
+runtime environment or printing credentials. Synthetic unit tests mock the
+subprocess and never access user keyring/configuration.
+
+`npm run typecheck` passed. `npm test`: 20 passed, 18 database tests skipped
+because no dedicated test database was configured for this run.
+The authorized `npm run db:migrate:prod` completed against Neon using the keyring
+credential and verified existing migration checksums; no fixtures were seeded.
+No production deployment, hooks or scheduled tasks were installed.

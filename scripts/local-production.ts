@@ -1,4 +1,5 @@
 import pg from 'pg';
+import {execFileSync} from 'node:child_process';
 import {startLocal} from '../services/api/src/local.js';
 import {migrate} from './migrate.js';
 
@@ -13,11 +14,26 @@ export function validateProductionEnvironment(env: NodeJS.ProcessEnv): void {
     throw new Error('non_test_neon_database_with_verified_tls_required');
 }
 
+export function migrationDatabaseUrl(env: NodeJS.ProcessEnv): string {
+  validateProductionEnvironment(env);
+  const python=process.platform==='win32'?'.venv/Scripts/python.exe':'.venv/bin/python';
+  const connectionString=execFileSync(python,['-c',
+    "import sys,keyring; value=keyring.get_password('agentops','database:migration'); sys.exit(1) if not value else sys.stdout.write(value)"],
+  {encoding:'utf8',stdio:['ignore','pipe','ignore'],timeout:30000}).trim();
+  validateProductionEnvironment({...env,DATABASE_URL:connectionString});
+  const runtime=new URL(env.DATABASE_URL!);
+  const migration=new URL(connectionString);
+  if(runtime.hostname!==migration.hostname || runtime.port!==migration.port ||
+      runtime.pathname!==migration.pathname)
+    throw new Error('migration_database_target_mismatch');
+  return connectionString;
+}
+
 if(process.argv[1]?.replaceAll('\\','/').endsWith('/scripts/local-production.ts')) {
   try {
     validateProductionEnvironment(process.env);
     if(process.argv[2]==='migrate') {
-      const pool=new pg.Pool({connectionString:process.env.DATABASE_URL});
+      const pool=new pg.Pool({connectionString:migrationDatabaseUrl(process.env)});
       try {await migrate(pool);console.log('Production migrations applied; no fixtures seeded');}
       finally {await pool.end();}
     } else {
