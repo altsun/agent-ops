@@ -1,0 +1,91 @@
+# agent-ops
+
+M0/M1 implementation of [the specification](docs/agent-ops-implementation-spec.md):
+Python capture → durable SQLite/spool → leased HTTP delivery → TypeScript API →
+PostgreSQL → versioned decimal cost evaluation → CLI JSON/CSV report.
+
+Cost is part of this working slice. SQLite is only the local outbox; centralized
+reports aggregate PostgreSQL data. Production uses a Cloudflare Worker and Neon
+HTTP adapter, with the same SQL used by the local TCP adapter.
+
+**Release status:** local synthetic pipeline tested; production not deployed.
+Native hook token mapping, hook trust on CLI/VS Code and Windows scheduler are
+open M2 gates. The native receiver preserves unknown usage instead of guessing
+fields. This is not a claim that automatic native token collection is ready.
+There is no daily `collect` workflow. See [compatibility](docs/compatibility.md)
+and [test evidence](docs/validation.md).
+
+Requires Python 3.12+, uv, Node 22.12+, npm and Docker (local PostgreSQL tests).
+Desktop installations ultimately need only Python. Development commands below
+work in PowerShell; POSIX users can replace environment assignments with `export`.
+
+```powershell
+uv sync --locked
+npm ci
+docker compose -f deploy/compose.yaml up -d --wait
+$env:ENVIRONMENT = 'test'
+$env:DATABASE_URL = 'postgresql://agentops:local-test-only@127.0.0.1:55432/agentops_test'
+npm run db:migrate:local
+uv run ruff check src tests
+uv run mypy
+uv run pytest -m 'not e2e'
+npm test
+npm run build
+npm run test:e2e
+```
+
+`npm test` skips database tests when DATABASE_URL/ENVIRONMENT are absent; CI and
+the commands above explicitly enable them. `test:e2e` resets only a dedicated
+database whose name ends in `_test`; never point it at valued data. It seeds
+explicitly synthetic events/prices, runs a loopback HTTP server, invokes Python
+capture and CLI subprocesses, and tests lost-ACK replay. Fixtures are not usage
+from this machine or evidence of real provider billing.
+
+To run the local API separately (registry below is test-only, publicly known):
+
+```powershell
+$env:TOKEN_REGISTRY = (npx tsx scripts/dev-registry.ts)
+npm run api:dev
+```
+
+For a separate test client, first initialize a throwaway data directory:
+
+```powershell
+$env:AGENTOPS_DATA_DIR = "$PWD/.local/client"
+uv run agentops setup --api-url http://127.0.0.1:8787 --environment test
+uv run agentops init --slug my-project --billing-mode chatgpt_subscription
+uv run agentops status
+uv run agentops doctor
+```
+
+Setup creates a random persistent device ID and does not install hooks, schedule
+tasks, import historical data or upload events. The test registry has a fixed
+fixture device; `test:e2e` configures its isolated client automatically. A random
+device needs its own matching registry entry and token (M3 provisioning gate).
+
+Credentials live in the OS keyring under service `agentops` with usernames
+`<device-id>:upload` and `<device-id>:report`. Set them interactively with
+`python -m keyring set agentops <device-id>:upload`, and similarly for report.
+`AGENTOPS_UPLOAD_TOKEN` / `AGENTOPS_REPORT_TOKEN` are explicit process-local
+overrides; no plaintext file fallback is enabled. Device upload tokens cannot
+read reports. `projects:register` additionally permits registering a new project.
+
+```powershell
+uv run agentops telemetry queue
+uv run agentops telemetry sync --once
+uv run agentops cost --metric api-equivalent --group-by model --period month
+uv run agentops cost --metric api-estimate --from 2026-11-01 --to 2026-12-01 --format csv
+uv run agentops usage --group-by project
+```
+
+`telemetry sync` is the worker entrypoint for future automatic scheduling and
+recovery, not a replacement for automatic capture. Empty queues make no HTTP
+requests and do not resolve credentials. Cost date ranges are half-open; CLI
+defaults to the current calendar month in `Asia/Ho_Chi_Minh`, converted to UTC.
+Amounts and aggregate tokens are strings. `known_amount` is only the priced
+portion; null is never silently converted to zero. API-equivalent is a reference
+estimate, not subscription expense. Actual expenses and budgets are M5 work.
+
+Do not install the receiver globally yet: review [remaining milestones](IMPLEMENTATION_PLAN.md).
+See [operations](docs/operations.md), [security](docs/security.md), and
+[deployment boundaries](deploy/README.md).

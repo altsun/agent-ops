@@ -1,0 +1,93 @@
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from jsonschema import ValidationError
+
+from agentops.capture import normalize_native
+from agentops.contract import canonical, validate_event
+from agentops.settings import Settings, save_settings
+from agentops.storage import Outbox
+
+
+@pytest.mark.parametrize("field,value", [
+    ("input_tokens", -1), ("output_tokens", 2**53),
+    ("cached_input_tokens", 12001), ("reasoning_output_tokens", 2501),
+    ("input_tokens", True), ("input_tokens", 1.5),
+])
+def test_invalid_usage(event, field, value):
+    event["usage"][field] = value
+    with pytest.raises((ValueError, ValidationError)):
+        validate_event(event)
+
+
+@pytest.mark.parametrize("change", [{"prompt": "secret"}, {"occurred_at": "now"},
+    {"event_kind": "session.ended"}, {"synthetic": True}, {"project_id": "bad"}])
+def test_invalid_envelope(event, change):
+    with pytest.raises(ValidationError):
+        validate_event({**event, **change})
+
+
+def test_nullable_values_preserved(event):
+    event.update(usage=None, model=None)
+    assert json.loads(canonical(event))["usage"] is None
+
+
+def test_native_allowlist_no_guessed_token_mapping(tmp_path, event):
+    (tmp_path / ".agentops.yaml").write_text(
+        f"schema_version: 1\nproject:\n  id: {event['project_id']}\n  slug: test\n",
+        encoding="utf-8")
+    raw = {"hook_event_name": "PostModelRequest", "cwd": str(tmp_path),
+           "session_id": "session", "model": "example", "prompt": "PRIVATE_PROMPT",
+           "response": "PRIVATE_RESPONSE", "error": "PRIVATE_KEY", "token_usage": {
+               "input_tokens": 12000, "output_tokens": 2500}}
+    normalized = normalize_native(raw, event["device_id"])
+    assert normalized["usage"] is None  # inner mapping unverified, never claim reported usage
+    wire = canonical(normalized)
+    assert "PRIVATE" not in wire and str(tmp_path) not in wire and "token_usage" not in wire
+    raw["hook_event_name"] = "Stop"
+    assert normalize_native(raw, event["device_id"])["usage"] is None
+
+
+def test_unregistered_project_rejected(tmp_path, event):
+    with pytest.raises(ValueError, match="project_unregistered"):
+        normalize_native({"hook_event_name": "PostModelRequest", "cwd": str(tmp_path)},
+                         event["device_id"])
+
+
+def capture_process(root: Path, body: bytes, mode="canonical-test"):
+    return subprocess.run([sys.executable, "-m", "agentops.capture", mode], input=body,
+                          capture_output=True, env={**os.environ, "AGENTOPS_DATA_DIR": str(root)},
+                          timeout=10)
+
+
+def test_entrypoint_fail_open_bounded_and_test_mode_gate(tmp_path, event):
+    root = tmp_path / "data"
+    box = Outbox(root)
+    box.initialize()
+    save_settings(root, Settings(device_id=event["device_id"], api_url="http://localhost:8787",
+                                 environment="test"))
+    result = capture_process(root, json.dumps(event).encode())
+    assert result.returncode == 0 and result.stdout == b"" and result.stderr == b""
+    assert box.status()["counts"] == {"pending": 1}
+    for body in (b"not json PRIVATE", b"x" * (1024*1024+1)):
+        result = capture_process(root, body)
+        assert result.returncode == 0 and result.stdout == b"" and result.stderr == b""
+    save_settings(root, Settings(device_id=event["device_id"], api_url="https://example.invalid",
+                                 environment="production"))
+    result = capture_process(root, json.dumps(event).encode())
+    assert result.returncode == 0
+    assert box.status()["counts"] == {"pending": 1}
+    with box.connection() as db:
+        values = [tuple(row) for row in db.execute("SELECT * FROM local_diagnostics")]
+        assert "PRIVATE" not in str(values)
+
+
+def test_capture_has_no_network_stack():
+    result = subprocess.run([sys.executable, "-c", "import agentops.capture,sys; "
+                             "assert 'httpx' not in sys.modules; "
+                             "assert 'agentops.cli' not in sys.modules"], capture_output=True)
+    assert result.returncode == 0, result.stderr

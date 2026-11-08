@@ -1,0 +1,41 @@
+{
+  "synthetic": true,
+  "description": "Canonical M1 fixture; NOT a verified native Codex payload",
+  "event": {
+    "schema_version": 1,
+    "event_id": "1a90db91-0fb0-4908-8b29-57238bfeb714",
+    "event_kind": "model.request.finished",
+    "device_id": "54fb2bfb-d99a-48f3-a2e9-77d3ae21c04c",
+    "project_id": "eb31aa79-d251-49ce-bf64-a265565a4dd7",
+    "project_slug": "synthetic-project",
+    "agent_provider": "codex",
+    "model_provider": "openai",
+    "account_alias": null,
+    "native_session_id": "synthetic-session",
+    "native_turn_id": null,
+    "native_agent_id": null,
+    "native_attempt_id": null,
+    "source_record_id": null,
+    "source": "normalized_import",
+    "adapter_version": "0.1.0",
+    "agent_version": null,
+    "model": "synthetic-model",
+    "observed_effort": null,
+    "billing_mode": "chatgpt_subscription",
+    "billing_mode_source": "user_config",
+    "status": "completed",
+    "occurred_at": "2026-11-08T06:43:00Z",
+    "captured_at": "2026-11-08T06:43:00Z",
+    "time_source": "capture_clock",
+    "usage": {
+      "semantics": "attempt_delta",
+      "input_tokens": 12000,
+      "cached_input_tokens": 8000,
+      "output_tokens": 2500,
+      "reasoning_output_tokens": null,
+      "quality": "reported"
+    },
+    "config_revision": null,
+    "task_id": null
+  }
+}

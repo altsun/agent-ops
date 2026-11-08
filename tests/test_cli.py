@@ -1,0 +1,59 @@
+import json
+
+import httpx
+import pytest
+import yaml
+from typer.testing import CliRunner
+
+from agentops import cli
+from agentops.settings import Settings
+
+runner = CliRunner()
+
+
+def test_setup_retains_device_and_installs_nothing(tmp_path, monkeypatch):
+    root = tmp_path / "data"
+    monkeypatch.setenv("AGENTOPS_DATA_DIR", str(root))
+    args = ["setup", "--api-url", "http://localhost:8787", "--environment", "test"]
+    first = runner.invoke(cli.app, args)
+    second = runner.invoke(cli.app, args)
+    assert first.exit_code == second.exit_code == 0
+    assert json.loads(first.stdout)["device_id"] == json.loads(second.stdout)["device_id"]
+    assert json.loads(first.stdout)["hooks"] == "not_installed"
+    assert json.loads(first.stdout)["scheduler"] == "not_installed"
+    # Empty worker neither accesses credentials nor networks.
+    empty = runner.invoke(cli.app, ["telemetry", "sync", "--once"])
+    assert empty.exit_code == 0 and json.loads(empty.stdout) == {"acked": 0}
+
+
+def test_project_identity_stable_and_existing_manifest_preserved(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    first = runner.invoke(cli.app, ["init", "--slug", "demo"])
+    assert first.exit_code == 0
+    path = tmp_path / ".agentops.yaml"
+    before = path.read_bytes()
+    assert yaml.safe_load(before)["project"]["id"]
+    assert runner.invoke(cli.app, ["init", "--slug", "other"]).exit_code != 0
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("url", ["http://public.example", "https://secret@host.example",
+                                 "https://host.example?token=secret"])
+def test_endpoint_restrictions(url, event):
+    with pytest.raises(ValueError):
+        Settings(device_id=event["device_id"], api_url=url)
+
+
+def test_local_month_dates_convert_to_half_open_utc_range(monkeypatch, event):
+    settings = Settings(device_id=event["device_id"], api_url="http://localhost:8787")
+    monkeypatch.setattr(cli, "load_settings", lambda _: settings)
+    monkeypatch.setattr(cli, "token", lambda *_: "synthetic-report-token")
+    def handler(request):
+        assert request.url.params["from"] == "2026-10-31T17:00:00+00:00"
+        assert request.url.params["to"] == "2026-11-30T17:00:00+00:00"
+        assert request.url.params["metric"] == "api_equivalent"
+        return httpx.Response(200, json={"rows": []})
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(cli.httpx, "Client", lambda **_: client)
+    assert cli.report_data("api-equivalent", "project", "2026-11-01", "2026-12-01",
+                           "Asia/Ho_Chi_Minh", "/v1/costs") == {"rows": []}

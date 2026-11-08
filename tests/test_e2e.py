@@ -1,0 +1,64 @@
+"""Actual entrypoint -> durable outbox -> HTTP TypeScript API -> PostgreSQL -> CLI."""
+
+import json
+import os
+import subprocess
+import sys
+from uuid import uuid4
+
+import httpx
+import pytest
+
+from agentops.settings import Settings, save_settings
+from agentops.storage import Outbox
+from agentops.transport import sync_once
+
+pytestmark = [pytest.mark.e2e, pytest.mark.skipif(
+    not os.environ.get("AGENTOPS_E2E_URL"), reason="use npm run test:e2e")]
+
+
+def test_capture_to_cost_report_and_lost_ack_replay(tmp_path, event, monkeypatch):
+    root = tmp_path / "data"
+    endpoint = os.environ["AGENTOPS_E2E_URL"]
+    settings = Settings(device_id=event["device_id"], api_url=endpoint, environment="test")
+    save_settings(root, settings)
+    box = Outbox(root)
+    box.initialize()
+    inputs = [event, {**event, "event_id": str(uuid4()), "model": "unpriced-model"},
+              {**event, "event_id": str(uuid4()), "usage": None}]
+    env = {**os.environ, "AGENTOPS_DATA_DIR": str(root)}
+    for payload in inputs:
+        result = subprocess.run([sys.executable, "-m", "agentops.capture", "canonical-test"],
+                                input=json.dumps(payload).encode(), env=env,
+                                capture_output=True, timeout=10)
+        assert result.returncode == 0 and result.stdout == b"" and result.stderr == b""
+    assert box.status()["counts"] == {"pending": 3}
+    # Real server commits; simulate process death / missing ACK before local ACK transaction.
+    with httpx.Client() as http:
+        events = box.claim("crash")
+        response = http.post(endpoint + "/v1/events/batch", json={
+            "schema_version": 1, "batch_id": str(uuid4()), "events": events},
+            headers={"Authorization": "Bearer synthetic-upload-token"})
+        assert response.status_code == 200
+        assert all(r["status"] == "accepted" for r in response.json()["results"])
+    with box.connection() as db:
+        db.execute("UPDATE outbox SET lease_expires_at=0")
+    assert sync_once(box, settings, "synthetic-upload-token") == 3
+    assert box.status()["counts"] == {"acked": 3}
+    env["AGENTOPS_REPORT_TOKEN"] = "synthetic-report-token"
+    report = subprocess.run([sys.executable, "-m", "agentops.cli", "cost",
+                             "--from", "2026-11-01", "--to", "2026-12-01", "--format", "json"],
+                            env=env, capture_output=True, text=True, timeout=20)
+    assert report.returncode == 0, report.stderr
+    data = json.loads(report.stdout)
+    assert data["metric"] == "api_equivalent" and data["coverage"] == "received_events_only"
+    assert sum(int(r["usage_events"]) for r in data["rows"]) == 3
+    known = [r for r in data["rows"] if r["currency"] == "USD"]
+    assert known[0]["known_amount"] == "0.029600000000"
+    assert sum(int(r["unpriced_events"]) for r in data["rows"]) == 2
+    assert "subscription expense" in data["note"]
+    csv_report = subprocess.run([sys.executable, "-m", "agentops.cli", "cost",
+        "--from", "2026-11-01", "--to", "2026-12-01", "--format", "csv"],
+        env=env, capture_output=True, text=True, timeout=20)
+    assert csv_report.returncode == 0
+    assert "0.029600000000" in csv_report.stdout and "api_equivalent" in csv_report.stdout

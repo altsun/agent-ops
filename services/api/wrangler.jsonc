@@ -1,0 +1,5 @@
+{
+  "name": "agent-ops", "main": "src/index.ts", "compatibility_date": "2025-03-01",
+  "vars": {"ENVIRONMENT": "production"}
+  // DATABASE_URL and TOKEN_REGISTRY must be Worker secrets. No deployment performed.
+}

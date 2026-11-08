@@ -1,0 +1,18 @@
+services:
+  postgres:
+    image: postgres:17.4
+    environment:
+      POSTGRES_USER: agentops
+      POSTGRES_PASSWORD: local-test-only
+      POSTGRES_DB: agentops_test
+    ports:
+      - "127.0.0.1:55432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agentops -d agentops_test"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    volumes:
+      - agentops_test:/var/lib/postgresql/data
+volumes:
+  agentops_test:

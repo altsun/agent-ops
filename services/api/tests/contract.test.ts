@@ -1,0 +1,66 @@
+import {describe,it,expect,vi} from 'vitest';
+import {batch,environment,event,fixture} from './helpers.js';
+import {createHandler,validEvent} from '../src/index.js';
+
+describe('canonical contract and security boundary',()=>{
+  it('fixture metadata is explicitly synthetic outside the envelope',()=>{
+    expect(fixture.synthetic).toBe(true); expect(validEvent(fixture.event)).toBe(true);
+    expect(validEvent({...fixture.event,synthetic:true})).toBe(false);
+  });
+  it.each([
+    {usage:null}, {model:null},
+    {usage:{...fixture.event.usage,input_tokens:null,output_tokens:null,cached_input_tokens:null}}
+  ])('accepts unknown values without coercing zero',change=>expect(validEvent(event(change))).toBe(true));
+  it.each([
+    {prompt:'secret'}, {occurred_at:'yesterday'}, {usage:{}},
+    {usage:{...fixture.event.usage,input_tokens:-1}},
+    {usage:{...fixture.event.usage,input_tokens:9007199254740992}},
+    {usage:{...fixture.event.usage,cached_input_tokens:12001}},
+    {usage:{...fixture.event.usage,reasoning_output_tokens:2501}},
+    {event_kind:'session.ended'}
+  ])('rejects malformed or unsafe event',change=>expect(validEvent(event(change))).toBe(false));
+  it('does not query DB for health, invalid/revoked auth, device mismatch or invalid schema',async()=>{
+    const query=vi.fn(); const handler=createHandler({query}); const env=await environment();
+    expect((await handler(new Request('http://localhost/healthz'),env)).status).toBe(200);
+    for(const secret of ['bad','revoked-token'])
+      expect((await handler(batch([event()],secret),env)).status).toBe(401);
+    const bad=await (await handler(batch([event({prompt:'DO NOT STORE'})]),env)).json();
+    expect(bad.results[0].code).toBe('invalid_event');
+    const mismatch=await (await handler(batch([event({device_id:crypto.randomUUID()})]),env)).json();
+    expect(mismatch.results[0].code).toBe('device_mismatch');
+    expect(query).not.toHaveBeenCalled();
+  });
+  it('enforces body limits and read scope before database access',async()=>{
+    const query=vi.fn(); const handler=createHandler({query}); const env=await environment();
+    const req=new Request('http://localhost/v1/events/batch',{method:'POST',headers:{
+      authorization:'Bearer synthetic-upload-token','content-type':'application/json'},body:' '.repeat(131073)});
+    expect((await handler(req,env)).status).toBe(413);
+    expect((await handler(new Request('http://localhost/v1/costs',{
+      headers:{authorization:'Bearer synthetic-upload-token'}}),env)).status).toBe(403);
+    expect(query).not.toHaveBeenCalled();
+  });
+  it('rejects same-batch conflicting IDs before DB and collapses equal ones',async()=>{
+    const query=vi.fn().mockResolvedValue([{results:[]}]); const handler=createHandler({query});
+    const env=await environment(); const a=event();
+    const conflict=await (await handler(batch([a,{...a,model:'different'}]),env)).json();
+    expect(conflict.results[0].code).toBe('event_id_conflict');
+    expect(query).not.toHaveBeenCalled();
+    await handler(batch([a,a]),env);
+    expect(JSON.parse(query.mock.calls[0]![1][0])).toHaveLength(1);
+  });
+  it('returns no ACK when commit fails and does not expose error text',async()=>{
+    const handler=createHandler({query:async()=>{throw new Error('secret connection URL');}});
+    const result=await handler(batch([event()]),await environment());
+    expect(result.status).toBe(503);
+    expect(await result.text()).not.toContain('secret');
+  });
+  it('rejects malformed report ranges and calendar dates before database access',async()=>{
+    const query=vi.fn(); const handler=createHandler({query}); const env=await environment();
+    for(const from of ['2026-02-30T00:00:00Z','2026-11-01T00:00Z','yesterday']) {
+      const request=new Request('http://localhost/v1/costs?from='+encodeURIComponent(from)+
+        '&to=2026-12-01T00:00:00Z',{headers:{authorization:'Bearer synthetic-report-token'}});
+      expect((await handler(request,env)).status).toBe(400);
+    }
+    expect(query).not.toHaveBeenCalled();
+  });
+});

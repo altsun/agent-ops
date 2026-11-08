@@ -1,0 +1,53 @@
+# Local operations and recovery
+
+`agentops setup` initializes the local schema once. Capture does not migrate or
+vacuum the DB. Schema v1 uses rollback journal and synchronous=FULL with 50 ms
+busy timeout. Contention writes a separate sanitized UUID spool file using the
+same event ID, flush/fsync and atomic rename. The worker imports completed JSON
+files and deletes only after SQLite commit. Invalid/conflicting spool files are
+preserved with `.quarantined` extension; temporary files are never imported.
+
+`agentops status` / `doctor` show local state counts, spool count, SQLite version,
+journal mode and fallback warning marker. Native hooks/trust/scheduler remain
+explicitly unverified/not installed. Review local_diagnostics for fixed error codes.
+If both SQLite and spool cannot be written, capture fails open; data that was never
+durably stored may be lost. A minimal warning is attempted, but an entirely full
+or inaccessible volume may prevent even that. Do not promise loss-free capture.
+
+Worker claims short transactional per-event leases. HTTP happens outside SQLite
+transactions. Expired leases recover after a crash; stable event IDs survive all
+retries/splits. Other worker owners cannot ACK someone else's claim. Network/5xx
+errors retain pending events, 429 honors bounded numeric Retry-After, 401/403
+delay upload and record a credential diagnostic. HTTP 413 splits batches; a single
+oversized event quarantines. Invalid ACKs are not trusted; missing IDs remain pending.
+Permanent per-event rejects quarantine without deletion. Unacknowledged events
+never expire. Numeric Retry-After is currently supported; HTTP-date form falls
+back to normal delay. A run has a 45-second loop budget with 20-second request
+timeouts; an in-flight final HTTP call may finish after the loop deadline.
+
+M1 keeps ACKed events; automated 30-day retention and backup/export commands are M5.
+Do not copy an active SQLite file as a purported consistent backup. Stop the client
+or use Python sqlite3.Connection.backup into a separate file. Never synchronize a
+live database through OneDrive, a network drive or Git. Never delete a corrupt
+original; preserve it for restore/inspection.
+
+Migrations are SQL files with stored checksums and a transactional advisory lock.
+Run `npm run db:migrate:local` with explicit DATABASE_URL. A changed applied
+migration fails checksum validation. Add new migrations for deployed databases.
+No migration seeds prices. The test harness alone imports explicitly synthetic
+prices into a dedicated `_test` database after an environment guard.
+
+The SQL event store rejects update/delete; unique event IDs and JSONB envelope
+equality classify duplicate versus conflict. Batch ingest and initial evaluation
+commit together before API ACK. A lost ACK is safe to replay, not a guarantee that
+a restored older database backup contains all previously committed events.
+
+Reports aggregate in PostgreSQL, use `[from,to)`, cap ranges at 366 days, keep
+currencies separate and count model request events only. Coverage describes received
+events, not all requests made by a device. A null amount is unknown. The current
+revision view prevents repricing revisions from being summed together. No actual
+expense ledger is fabricated from API-equivalent amounts.
+
+For production backup and least-privilege roles follow the M3/M5 gates; portable
+JSONL export, pg_dump/restore evidence and large-data benchmarks are not delivered
+in M1. No cloud data is automatically deleted or paid plans changed.
