@@ -79,6 +79,7 @@ class Outbox:
     def insert(self, event: dict[str, Any]) -> None:
         payload = canonical(event)
         with self.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
             old = db.execute("SELECT payload_json FROM outbox WHERE event_id=?",
                              (event["event_id"],)).fetchone()
             if old and old[0] != payload:
@@ -104,11 +105,16 @@ class Outbox:
             try:
                 event = json.loads(path.read_text(encoding="utf-8"))
                 self.insert(event)
+            except FileNotFoundError:
+                continue
             except (ValueError, KeyError, ValidationError):
                 # Preserve bad files for operator inspection, do not repeatedly block valid files.
-                path.rename(path.with_suffix(".quarantined"))
+                try:
+                    path.rename(path.with_suffix(".quarantined"))
+                except FileNotFoundError:
+                    continue
             else:
-                path.unlink()
+                path.unlink(missing_ok=True)
 
     def claim(self, owner: str, limit: int = 25, lease: int = 120) -> list[dict[str, Any]]:
         now = time.time()
@@ -129,6 +135,7 @@ class Outbox:
     def finish(self, owner: str, outcomes: dict[str, dict[str, Any]],
                error: str = "missing_ack", retry_after: float = 0) -> None:
         with self.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
             rows = db.execute("SELECT event_id,attempt_count FROM outbox "
                               "WHERE state='inflight' AND lease_owner=?", (owner,)).fetchall()
             for row in rows:
