@@ -297,3 +297,37 @@ On Windows, `uv run mypy --platform linux`, `uv run mypy --platform win32` and
   relevant; see README and the official
   [permission](https://learn.chatgpt.com/docs/permissions) and
   [Windows sandbox](https://learn.chatgpt.com/docs/windows/windows-sandbox) docs.
+
+## Process restart and delivery recovery (2026-11-20)
+
+On Linux, ran the Windows XML/registration-plan, transport and recovery tests
+from the source snapshot at `31c8bbab31eea6a76634287403ab7c7f8dcb02e6` with
+Python 3.12 and the local fix:
+
+```sh
+PYTHONPATH=src python -m pytest -q tests/test_install_plan.py tests/test_scheduler.py tests/test_transport.py tests/test_recovery.py
+ruff check src/agentops/storage.py tests/test_recovery.py
+```
+
+23 tests passed and Ruff passed on the changed Python files. Before the fix,
+two of the five new tests failed on the original storage code: concurrent
+spool removal and a claim interleaved with finishing an expired lease.
+Subprocesses exit with `os._exit` at controlled interruption points.
+Tests use real temporary SQLite, a deterministic retry clock and a fake HTTP
+endpoint with a synthetic commit ledger. They cover uncommitted rollback,
+spool replay after commit, waiting for lease expiry, offline retry, backlog
+drain and same-ID duplicate ACK. The test run does not exercise PostgreSQL,
+the production endpoint, host power loss or a real Windows restart/logon.
+
+The planned Windows task has an interactive owner principal, a repeating
+time trigger and StartWhenAvailable. It has no logon trigger. Test a missed
+interval while the owner is signed out and automatic draining after the
+same owner signs back in. Use an isolated Windows test installation with an
+existing task, test credentials, and a local/test sink. Inspect the actual
+principal, enabled state, triggers and conditions first. Queue synthetic
+events before sign-out, then correlate task history and queue state with
+the event IDs and row counts at the test sink. Record the observed timing
+against NextRunTime and retry/lease eligibility. Run a separate observation
+around an already planned reboot to distinguish reboot recovery from logon
+recovery. Separately verify one expected callback per attempt on each
+surface, since delivery idempotency only applies to matching event IDs.
