@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "prices": [
+    {
+      "price_id": "85582db6-0803-5a0e-b4d2-504b6620fdb7",
+      "model_provider": "openai",
+      "model_id": "gpt-6.2-sol",
+      "currency": "USD",
+      "input_rate": "2.00",
+      "cached_input_rate": "0.10",
+      "output_rate": "10.00",
+      "effective_from": "2026-11-20T14:46:33Z",
+      "effective_to": null,
+      "source_url": "https://developers.openai.com/api/docs/models/gpt-6.2-sol",
+      "verified_at": "2026-11-20T14:46:33Z",
+      "verification_status": "verified",
+      "equivalent_verified": false
+    },
+    {
+      "price_id": "9b96349e-20e2-5963-8a69-d80a8ce73316",
+      "model_provider": "openai",
+      "model_id": "gpt-6.2-astra",
+      "currency": "USD",
+      "input_rate": "8.00",
+      "cached_input_rate": "0.40",
+      "output_rate": "40.00",
+      "effective_from": "2026-11-20T14:46:33Z",
+      "effective_to": null,
+      "source_url": "https://developers.openai.com/api/docs/models/gpt-6.2-astra",
+      "verified_at": "2026-11-20T14:46:33Z",
+      "verification_status": "verified",
+      "equivalent_verified": false
+    }
+  ]
+}

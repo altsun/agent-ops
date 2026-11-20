@@ -1,5 +1,6 @@
 import {beforeAll,afterAll,beforeEach,describe,it,expect} from 'vitest';
 import pg from 'pg';
+import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {migrate} from '../../../scripts/migrate.js';
 import {createHandler,digest,type Env} from '../src/index.js';
@@ -77,6 +78,71 @@ describe.skipIf(!enabled)('management on dedicated real PostgreSQL',()=>{
     expect(rows).toEqual([{revision:1,status:'unpriced',amount:null},
       {revision:2,status:'priced',amount:'0.029600000000'}]);
     expect((await pool.query('SELECT amount FROM current_cost_evaluations WHERE event_id=$1',[b.event_id])).rows[0].amount).toBeNull();
+  });
+  it('imports the GPT-6.2 catalog and applies effective prices on ingestion and repricing',async()=>{
+    const catalog=JSON.parse(readFileSync('config/pricing.openai.2026-11-20.json','utf8'));
+    const [sol,astra]=catalog.prices;
+    const before='2026-11-20T14:46:32Z';
+    const effective='2026-11-20T14:46:33Z';
+    const usage=event().usage;
+    const request=(overrides:Record<string,unknown>={})=>event({
+      model:'gpt-6.2-sol',billing_mode:'api_metered',occurred_at:effective,
+      captured_at:effective,...overrides,
+    });
+    const pending=request();
+    const ingest=async(events:ReturnType<typeof event>[])=>{
+      const response=await handler(batch(events),env);
+      expect(response.status).toBe(200);
+      expect((await response.json()).results.map((result:{status:string})=>result.status))
+        .toEqual(events.map(()=> 'accepted'));
+    };
+    const evaluations=async(eventId:string)=>(await pool.query(
+      'SELECT revision,metric,status,amount::text,price_id FROM cost_evaluations WHERE event_id=$1 ORDER BY revision',
+      [eventId])).rows;
+    const evaluation=(status:string,amount:string|null=null,price_id:string|null=null,
+      metric='api_estimate')=>({revision:1,metric,status,amount,price_id});
+
+    await ingest([pending]);
+    expect(await evaluations(pending.event_id)).toEqual([evaluation('unpriced')]);
+    for(const file of ['config/pricing.openai.2026-11-08.json','config/pricing.openai.2026-11-20.json']){
+      const response=await post('/v1/pricing/import',JSON.parse(readFileSync(file,'utf8')));
+      expect(response.status).toBe(200);
+    }
+    const retry=await post('/v1/pricing/import',catalog);
+    expect(retry.status).toBe(200);
+    expect((await retry.json()).duplicates).toBe(2);
+    expect(await evaluations(pending.event_id)).toEqual([evaluation('unpriced')]);
+
+    const cases=[
+      [request(),evaluation('priced','0.033800000000',sol.price_id)],
+      [request({model:'gpt-6.2-astra'}),evaluation('priced','0.135200000000',astra.price_id)],
+      [request({model:'gpt-6.1-sol',occurred_at:before}),evaluation(
+        'priced','0.033800000000','d1965aa3-2356-5fdc-a6eb-d6f72dc7a522')],
+      [request({occurred_at:before}),evaluation('unpriced')],
+      [request({model:'synthetic-unknown'}),evaluation('unpriced')],
+      [request({billing_mode:'chatgpt_subscription'}),evaluation('unpriced',null,null,'api_equivalent')],
+      [request({usage:{...usage,cached_input_tokens:0}}),evaluation('priced','0.049000000000',sol.price_id)],
+      [request({usage:{...usage,cached_input_tokens:null}}),evaluation('insufficient_usage',null,sol.price_id)],
+      [request({usage:{...usage,cache_write_input_tokens:1}}),evaluation('insufficient_usage')],
+      [request({usage:{...usage,cache_write_input_tokens:null}}),evaluation('insufficient_usage')],
+    ] as const;
+    await ingest(cases.map(([item])=>item));
+    for(const [item,expected] of cases){
+      expect(await evaluations(item.event_id)).toEqual([expected]);
+    }
+
+    const operation={schema_version:1,operation_id:randomUUID(),from:before,
+      to:'2026-11-20T14:47:00Z',project_id:null};
+    const response=await post('/v1/costs/reprice',operation);
+    expect(response.status).toBe(200);
+    expect((await response.json()).affected).toBe(cases.length+1);
+    expect((await (await post('/v1/costs/reprice',operation)).json()).duplicate).toBe(true);
+    expect(await evaluations(pending.event_id)).toEqual([
+      evaluation('unpriced'),{...evaluation('priced','0.033800000000',sol.price_id),revision:2},
+    ]);
+    for(const [item,expected] of cases){
+      expect(await evaluations(item.event_id)).toEqual([expected,{...expected,revision:2}]);
+    }
   });
   it('evaluates local month budgets, incomplete coverage and deduplicated notifications',async()=>{
     await post('/v1/budgets/import',{schema_version:1,budgets:[budget]});
