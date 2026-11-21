@@ -47,7 +47,22 @@ It covers `gpt-6-astra`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-luna` and
 uv run agentops pricing import ./config/pricing.openai.2026-11-08.json
 ```
 
-This file is not automatically loaded. Import with `--no-dry-run` only into an
+The incremental `config/pricing.openai.2026-11-20.json` adds GPT-6.2 Sol and
+GPT-6.2 Astra Standard short-context text rates, sourced from their official
+model pages. Preview this import separately:
+
+```powershell
+uv run agentops pricing import ./config/pricing.openai.2026-11-20.json
+```
+
+The new rates apply from the recorded verification time. Earlier events remain
+unpriced for these model IDs unless a separately verified historical interval
+is imported. The estimator assumes short-context Standard text usage and does
+not automatically detect long-context or processing-tier mismatches. Unknown
+or nonzero cache writes leave the cost unknown. With `equivalent_verified: false`,
+ChatGPT subscription events remain unpriced by these entries.
+
+Pricing files are not automatically loaded. Import with `--no-dry-run` only into an
 API whose usage matches Standard text pricing. The current import contract cannot
 represent service tiers, long-context surcharges, cache writes, regional uplifts
 or tool/media fees. These rates do not establish subscription equivalence:
