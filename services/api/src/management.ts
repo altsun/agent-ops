@@ -1,6 +1,7 @@
 import eventValidator from './validation/telemetry-event.cjs';
 import expenseValidator from './validation/expense-import.cjs';
 import pricingValidator from './validation/pricing-import.cjs';
+import pricingAttestationValidator from './validation/pricing-attestation.cjs';
 import budgetValidator from './validation/budget-import.cjs';
 import repriceValidator from './validation/reprice-request.cjs';
 import type {Database} from './database.js';
@@ -11,7 +12,8 @@ const imports: Record<string,{validator:Validator;kind:string;field:string}> = {
   '/v1/pricing/import':{validator:pricingValidator,kind:'pricing',field:'prices'},
   '/v1/budgets/import':{validator:budgetValidator,kind:'budgets',field:'budgets'}
 };
-export const managementWrites = [...Object.keys(imports),'/v1/costs/reprice'];
+export const managementWrites = [...Object.keys(imports),'/v1/costs/reprice',
+  '/v1/pricing/attest'];
 const reply=(v: unknown,s=200)=>Response.json(v,{status:s});
 export async function managementWrite(path: string, body: unknown, db: ()=>Database,
   test: boolean): Promise<Response> {
@@ -25,6 +27,15 @@ export async function managementWrite(path: string, body: unknown, db: ()=>Datab
     })) return reply({code:'invalid_price_source'},400);
     const rows=await db().query('SELECT import_admin($1,$2::jsonb,$3::boolean) AS result',
       [spec.kind,JSON.stringify(items),test]);
+    return reply(rows[0]!.result);
+  }
+  if(path==='/v1/pricing/attest') {
+    // A privileged operator must compare this event to provider request metadata.
+    // Never infer a Standard tier from a Codex hook or the model name.
+    if(!pricingAttestationValidator(body))
+      return reply({code:'invalid_pricing_attestation'},400);
+    const rows=await db().query('SELECT attest_pricing_context($1::jsonb) AS result',
+      [JSON.stringify(body)]);
     return reply(rows[0]!.result);
   }
   if(!repriceValidator(body)) return reply({code:'invalid_reprice'},400);

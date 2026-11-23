@@ -1,0 +1,14 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "event_id", "processing_tier", "verified_input_tokens", "verification_source", "evidence_sha256"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "event_id": {"type": "string", "format": "uuid", "minLength": 36, "maxLength": 36},
+    "processing_tier": {"const": "standard"},
+    "verified_input_tokens": {"type": "integer", "minimum": 0, "maximum": 272000},
+    "verification_source": {"const": "operator_reviewed_provider_request"},
+    "evidence_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$", "maxLength": 64}
+  }
+}

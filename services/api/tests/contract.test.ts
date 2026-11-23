@@ -1,8 +1,27 @@
 import {describe,it,expect,vi} from 'vitest';
 import {batch,environment,event,fixture} from './helpers.js';
 import {createHandler,validEvent} from '../src/index.js';
+import {managementWrite} from '../src/management.js';
 
 describe('canonical contract and security boundary',()=>{
+  it('validates the pricing attestation contract before querying the database',async()=>{
+    const path='/v1/pricing/attest';
+    const syntheticAttestation={schema_version:1,event_id:fixture.event.event_id,
+      processing_tier:'standard',verified_input_tokens:272000,
+      verification_source:'operator_reviewed_provider_request',evidence_sha256:'a'.repeat(64)};
+    const query=vi.fn().mockResolvedValue([{result:{duplicate:false}}]);
+    for(const change of [{schema_version:2},{event_id:'invalid'},{processing_tier:'ultrafast'},
+      {verified_input_tokens:272001},{verified_input_tokens:0.5},
+      {evidence_sha256:'A'.repeat(64)},{verification_source:undefined},{unexpected:true}]) {
+      const response=await managementWrite(path,{...syntheticAttestation,...change},()=>({query}),true);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({code:'invalid_pricing_attestation'});
+    }
+    expect(query).not.toHaveBeenCalled();
+    expect((await managementWrite(path,syntheticAttestation,()=>({query}),true)).status).toBe(200);
+    expect(query).toHaveBeenCalledWith('SELECT attest_pricing_context($1::jsonb) AS result',
+      [JSON.stringify(syntheticAttestation)]);
+  });
   it('fixture metadata is explicitly synthetic outside the envelope',()=>{
     expect(fixture.synthetic).toBe(true); expect(validEvent(fixture.event)).toBe(true);
     expect(validEvent({...fixture.event,synthetic:true})).toBe(false);

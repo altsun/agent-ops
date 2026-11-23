@@ -163,11 +163,13 @@ export function createHandler(database?: Database) {
         if(sqlCode==='23514'||sqlCode==='22007'||sqlCode==='22008'||sqlCode==='22003')
           return json({code:'invalid_import_values'},400);
       }
-      if(['import_id_conflict','operation_id_conflict','budget_version_must_increase']
+      if(['import_id_conflict','operation_id_conflict','budget_version_must_increase',
+        'pricing_attestation_conflict']
         .some(code=>message===code)) return json({code:message},409);
       if(['example_price_forbidden','refund_reference_required','positive_budget_required',
         'invalid_timezone','expense_project_allocation_unsupported','estimate_currency_must_be_usd',
-        'reprice_scope_too_large'].some(code=>message===code)) return json({code:message},400);
+        'reprice_scope_too_large','pricing_attestation_ineligible',
+        'invalid_pricing_attestation'].some(code=>message===code)) return json({code:message},400);
       // Never return/log SQL errors, envelopes, connection strings or authorization headers.
       return json({code:'service_unavailable'},503);
     }
