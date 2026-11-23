@@ -10,7 +10,8 @@ const imports: Record<string,{validator:Validator;kind:string;field:string}> = {
   '/v1/pricing/import':{validator:pricingValidator,kind:'pricing',field:'prices'},
   '/v1/budgets/import':{validator:budgetValidator,kind:'budgets',field:'budgets'}
 };
-export const managementWrites = [...Object.keys(imports),'/v1/costs/reprice'];
+export const managementWrites = [...Object.keys(imports),'/v1/costs/reprice',
+  '/v1/pricing/attest'];
 const reply=(v: unknown,s=200)=>Response.json(v,{status:s});
 export async function managementWrite(path: string, body: unknown, db: ()=>Database,
   test: boolean): Promise<Response> {
@@ -24,6 +25,29 @@ export async function managementWrite(path: string, body: unknown, db: ()=>Datab
     })) return reply({code:'invalid_price_source'},400);
     const rows=await db().query('SELECT import_admin($1,$2::jsonb,$3::boolean) AS result',
       [spec.kind,JSON.stringify(items),test]);
+    return reply(rows[0]!.result);
+  }
+  if(path==='/v1/pricing/attest') {
+    // A privileged operator must compare this event to provider request metadata.
+    // Never infer a Standard tier from a Codex hook or the model name.
+    if(!body || typeof body!=='object' || Array.isArray(body))
+      return reply({code:'invalid_pricing_attestation'},400);
+    const a=body as Record<string,unknown>;
+    const fields=['schema_version','event_id','processing_tier','verified_input_tokens',
+      'verification_source','evidence_sha256'];
+    if(Object.keys(a).length!==fields.length || fields.some(k=>!(k in a)) ||
+      a.schema_version!==1 || typeof a.event_id!=='string' ||
+      !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(a.event_id) ||
+      a.processing_tier!=='standard' ||
+      !Number.isSafeInteger(a.verified_input_tokens) ||
+      (a.verified_input_tokens as number)<0 ||
+      (a.verified_input_tokens as number)>272000 ||
+      a.verification_source!=='operator_reviewed_provider_request' ||
+      typeof a.evidence_sha256!=='string' ||
+      !/^[a-f0-9]{64}$/.test(a.evidence_sha256))
+      return reply({code:'invalid_pricing_attestation'},400);
+    const rows=await db().query('SELECT attest_pricing_context($1::jsonb) AS result',
+      [JSON.stringify(a)]);
     return reply(rows[0]!.result);
   }
   if(!repriceValidator(body)) return reply({code:'invalid_reprice'},400);
