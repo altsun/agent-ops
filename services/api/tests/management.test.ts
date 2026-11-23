@@ -79,70 +79,97 @@ describe.skipIf(!enabled)('management on dedicated real PostgreSQL',()=>{
       {revision:2,status:'priced',amount:'0.029600000000'}]);
     expect((await pool.query('SELECT amount FROM current_cost_evaluations WHERE event_id=$1',[b.event_id])).rows[0].amount).toBeNull();
   });
-  it('imports the GPT-6.2 catalog and applies effective prices on ingestion and repricing',async()=>{
+  it('fails closed for unverified GPT-6.2 tiers and only reprices attested Standard short context',async()=>{
     const catalog=JSON.parse(readFileSync('config/pricing.openai.2026-11-20.json','utf8'));
     const [sol,astra]=catalog.prices;
-    const before='2026-11-20T14:46:32Z';
     const effective='2026-11-20T14:46:33Z';
-    const usage=event().usage;
+    const usageAt=(n:number)=>({...event().usage,input_tokens:n,cached_input_tokens:0,
+      output_tokens:1000,reasoning_output_tokens:0,cache_write_input_tokens:0});
     const request=(overrides:Record<string,unknown>={})=>event({
       model:'gpt-6.2-sol',billing_mode:'api_metered',occurred_at:effective,
       captured_at:effective,...overrides,
     });
-    const pending=request();
-    const ingest=async(events:ReturnType<typeof event>[])=>{
-      const response=await handler(batch(events),env);
-      expect(response.status).toBe(200);
-      expect((await response.json()).results.map((result:{status:string})=>result.status))
-        .toEqual(events.map(()=> 'accepted'));
-    };
-    const evaluations=async(eventId:string)=>(await pool.query(
-      'SELECT revision,metric,status,amount::text,price_id FROM cost_evaluations WHERE event_id=$1 ORDER BY revision',
-      [eventId])).rows;
-    const evaluation=(status:string,amount:string|null=null,price_id:string|null=null,
-      metric='api_estimate')=>({revision:1,metric,status,amount,price_id});
-
-    await ingest([pending]);
-    expect(await evaluations(pending.event_id)).toEqual([evaluation('unpriced')]);
-    for(const file of ['config/pricing.openai.2026-11-08.json','config/pricing.openai.2026-11-20.json']){
-      const response=await post('/v1/pricing/import',JSON.parse(readFileSync(file,'utf8')));
-      expect(response.status).toBe(200);
+    const unknownTier=request({usage:usageAt(12000)});
+    const verifiedShort=request({usage:usageAt(272000)});
+    const overThreshold=request({usage:usageAt(272001)});
+    const astraShort=request({model:'gpt-6.2-astra',usage:usageAt(272000)});
+    const missingUsage=request({usage:null});
+    const subscription=request({billing_mode:'chatgpt_subscription',usage:usageAt(272000)});
+    const legacyEstimate=request({usage:usageAt(12000)});
+    const events=[unknownTier,verifiedShort,overThreshold,astraShort,
+      missingUsage,subscription,legacyEstimate];
+    const ingest=await handler(batch(events),env);
+    expect(ingest.status).toBe(200);
+    expect((await ingest.json()).results.map((r:{status:string})=>r.status))
+      .toEqual(events.map(()=> 'accepted'));
+    for(const priceFile of ['config/pricing.openai.2026-11-08.json',
+      'config/pricing.openai.2026-11-20.json']) {
+      const imported=await post('/v1/pricing/import',JSON.parse(readFileSync(priceFile,'utf8')));
+      expect(imported.status).toBe(200);
     }
-    const retry=await post('/v1/pricing/import',catalog);
-    expect(retry.status).toBe(200);
-    expect((await retry.json()).duplicates).toBe(2);
-    expect(await evaluations(pending.event_id)).toEqual([evaluation('unpriced')]);
-
-    const cases=[
-      [request(),evaluation('priced','0.033800000000',sol.price_id)],
-      [request({model:'gpt-6.2-astra'}),evaluation('priced','0.135200000000',astra.price_id)],
-      [request({model:'gpt-6.1-sol',occurred_at:before}),evaluation(
-        'priced','0.033800000000','d1965aa3-2356-5fdc-a6eb-d6f72dc7a522')],
-      [request({occurred_at:before}),evaluation('unpriced')],
-      [request({model:'synthetic-unknown'}),evaluation('unpriced')],
-      [request({billing_mode:'chatgpt_subscription'}),evaluation('unpriced',null,null,'api_equivalent')],
-      [request({usage:{...usage,cached_input_tokens:0}}),evaluation('priced','0.049000000000',sol.price_id)],
-      [request({usage:{...usage,cached_input_tokens:null}}),evaluation('insufficient_usage',null,sol.price_id)],
-      [request({usage:{...usage,cache_write_input_tokens:1}}),evaluation('insufficient_usage')],
-      [request({usage:{...usage,cache_write_input_tokens:null}}),evaluation('insufficient_usage')],
-    ] as const;
-    await ingest(cases.map(([item])=>item));
-    for(const [item,expected] of cases){
-      expect(await evaluations(item.event_id)).toEqual([expected]);
+    expect((await (await post('/v1/pricing/import',catalog)).json()).duplicates).toBe(2);
+    const evaluations=async(id:string)=>(await pool.query(
+      'SELECT revision,status,amount::text,price_id FROM cost_evaluations WHERE event_id=$1 ORDER BY revision',
+      [id])).rows;
+    for(const v of events.filter(x=>x.usage!==null)) {
+      expect((await evaluations(v.event_id))[0]).toMatchObject({revision:1,status:'unpriced',
+        amount:null,price_id:null});
     }
+    expect((await evaluations(missingUsage.event_id))[0]).toMatchObject({
+      status:'insufficient_usage',amount:null});
 
-    const operation={schema_version:1,operation_id:randomUUID(),from:before,
-      to:'2026-11-20T14:47:00Z',project_id:null};
-    const response=await post('/v1/costs/reprice',operation);
-    expect(response.status).toBe(200);
-    expect((await response.json()).affected).toBe(cases.length+1);
+    const attestation=(id:string,verifiedInput:number,evidence='a'.repeat(64))=>({
+      schema_version:1,event_id:id,processing_tier:'standard',
+      verified_input_tokens:verifiedInput,
+      verification_source:'operator_reviewed_provider_request',
+      evidence_sha256:evidence,
+    });
+    const first=attestation(verifiedShort.event_id,272000);
+    expect((await post('/v1/pricing/attest',first,'synthetic-report-token')).status).toBe(403);
+    expect((await post('/v1/pricing/attest',{...first,processing_tier:'ultrafast'})).status).toBe(400);
+    expect((await post('/v1/pricing/attest',attestation(overThreshold.event_id,272001))).status)
+      .toBe(400);
+    expect((await post('/v1/pricing/attest',attestation(unknownTier.event_id,270000))).status)
+      .toBe(400);
+    expect((await (await post('/v1/pricing/attest',first)).json()).duplicate).toBe(false);
+    expect((await (await post('/v1/pricing/attest',first)).json()).duplicate).toBe(true);
+    expect((await post('/v1/pricing/attest',{...first,evidence_sha256:'b'.repeat(64)})).status)
+      .toBe(409);
+    expect((await post('/v1/pricing/attest',attestation(astraShort.event_id,272000))).status)
+      .toBe(200);
+    // Attestation is not a stealth reprice. Existing revisions remain unchanged.
+    expect((await evaluations(verifiedShort.event_id))[0].status).toBe('unpriced');
+
+    // Simulate a legacy incorrect short-context evaluation without modifying
+    // the original event or revisions; explicit reprice must supersede it.
+    await pool.query(`INSERT INTO cost_evaluations(event_id,revision,calculation_run_id,
+      metric,status,amount,currency,price_id,assumptions)
+      VALUES($1,2,gen_random_uuid(),'api_estimate','priced',999,'USD',$2,
+        '{"synthetic_legacy":true}'::jsonb)`,[legacyEstimate.event_id,sol.price_id]);
+    const operation={schema_version:1,operation_id:randomUUID(),
+      from:'2026-11-20T14:46:32Z',to:'2026-11-20T14:47:00Z',project_id:null};
+    const result=await post('/v1/costs/reprice',operation);
+    expect(result.status).toBe(200);
+    expect((await result.json()).affected).toBe(events.length);
     expect((await (await post('/v1/costs/reprice',operation)).json()).duplicate).toBe(true);
-    expect(await evaluations(pending.event_id)).toEqual([
-      evaluation('unpriced'),{...evaluation('priced','0.033800000000',sol.price_id),revision:2},
-    ]);
-    for(const [item,expected] of cases){
-      expect(await evaluations(item.event_id)).toEqual([expected,{...expected,revision:2}]);
+    expect((await evaluations(verifiedShort.event_id))[1]).toMatchObject({
+      revision:2,status:'priced',amount:'0.554000000000',price_id:sol.price_id});
+    expect((await evaluations(astraShort.event_id))[1]).toMatchObject({
+      revision:2,status:'priced',amount:'2.216000000000',price_id:astra.price_id});
+    for(const v of [unknownTier,overThreshold,subscription]) {
+      expect((await evaluations(v.event_id))[1]).toMatchObject({
+        revision:2,status:'unpriced',amount:null,price_id:null});
     }
+    const legacy=await evaluations(legacyEstimate.event_id);
+    expect(legacy).toHaveLength(3);
+    expect(legacy[1]).toMatchObject({revision:2,status:'priced',amount:'999.000000000000'});
+    expect(legacy[2]).toMatchObject({revision:3,status:'unpriced',amount:null,price_id:null});
+    expect((await evaluations(missingUsage.event_id))[1]).toMatchObject({
+      status:'insufficient_usage',amount:null});
+    const replay=await (await handler(batch([verifiedShort,overThreshold]),env)).json();
+    expect(replay.results.every((x:{status:string})=>x.status==='duplicate')).toBe(true);
+    expect((await pool.query('SELECT count(*)::int AS n FROM telemetry_events')).rows[0].n)
+      .toBe(events.length);
   });
   it('evaluates local month budgets, incomplete coverage and deduplicated notifications',async()=>{
     await post('/v1/budgets/import',{schema_version:1,budgets:[budget]});
