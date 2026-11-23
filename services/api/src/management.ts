@@ -1,3 +1,4 @@
+import eventValidator from './validation/telemetry-event.cjs';
 import expenseValidator from './validation/expense-import.cjs';
 import pricingValidator from './validation/pricing-import.cjs';
 import budgetValidator from './validation/budget-import.cjs';
@@ -81,6 +82,6 @@ export async function managementRead(url: URL, db: ()=>Database): Promise<Respon
     AND ($3::uuid IS NULL OR event_id>$3::uuid) AND received_at<=$4::timestamptz
     ORDER BY event_id LIMIT 101`,[from,to,cursor,asOf]);
   const page=rows.slice(0,100);
-  return reply({schema_version:1,as_of:asOf,events:page.map(r=>r.envelope),
+  return reply({schema_version:1,as_of:asOf,events:page.map(r=>r.envelope).filter(envelope=>eventValidator(envelope)),
     next_cursor:rows.length>100?page.at(-1)!.event_id:null});
 }

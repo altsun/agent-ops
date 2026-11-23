@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
-from agentops.contract import canonical, validate_event
+from agentops.contract import canonical, capture_validator, validate_event
 
 DDL = """
 CREATE TABLE IF NOT EXISTS outbox (
@@ -117,6 +117,9 @@ class Outbox:
                 path.unlink(missing_ok=True)
 
     def claim(self, owner: str, limit: int = 25, lease: int = 120) -> list[dict[str, Any]]:
+        from fastjsonschema import JsonSchemaException
+
+        validate = capture_validator()
         now = time.time()
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -125,8 +128,17 @@ class Outbox:
             rows = db.execute("SELECT event_id,payload_json FROM outbox "
                               "WHERE state='pending' AND next_attempt_at<=? "
                               "ORDER BY created_at LIMIT ?", (now, limit)).fetchall()
-            events = [json.loads(row["payload_json"]) for row in rows]
+            events: list[dict[str, Any]] = []
             for row in rows:
+                try:
+                    event = json.loads(row["payload_json"])
+                    validate(event)
+                except (ValueError, JsonSchemaException):
+                    db.execute("UPDATE outbox SET state='quarantined',"
+                               "last_error_code='invalid_event' WHERE event_id=?",
+                               (row["event_id"],))
+                    continue
+                events.append(event)
                 db.execute("UPDATE outbox SET state='inflight',lease_owner=?,lease_expires_at=?,"
                            "attempt_count=attempt_count+1 WHERE event_id=?",
                            (owner, now + lease, row["event_id"]))

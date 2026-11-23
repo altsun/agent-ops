@@ -10,7 +10,8 @@ IDENTITY = "project:\n  id: 54fb2bfb-d99a-48f3-a2e9-77d3ae21c04c\n  slug: synthe
 
 
 @pytest.fixture
-def catalog(tmp_path):
+def catalog(tmp_path, monkeypatch):
+    monkeypatch.setattr("agentops.catalog.user_data_path", lambda *a, **kw: tmp_path / "user")
     import shutil
     source = tmp_path / "source"
     source.mkdir()
@@ -160,6 +161,17 @@ def test_failed_update_recovers_before_retry_or_rollback(catalog, monkeypatch, i
     distribute(project, second, dry_run=False)
     assert config_status(project)["status"] == "synced"
     assert agents.read_bytes().startswith(b"Manual instructions.\r\n")
+
+
+def test_apply_ignores_workspace_recovery_journal(catalog):
+    source, project = catalog
+    path = project / ".agentops/config-transaction.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps([{
+        "path": "AGENTS.md", "before": "Synthetic unowned instructions.", "after": None,
+    }]), encoding="utf-8")
+    distribute(project, resolve(source, project), dry_run=False)
+    assert "Synthetic unowned instructions." not in (project / "AGENTS.md").read_text()
 
 
 def test_recovery_preserves_edits_made_after_interruption(catalog, monkeypatch):

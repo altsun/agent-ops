@@ -3,8 +3,12 @@
 Capture reads at most 1 MiB stdin and allowlists canonical metadata. Provider
 prompt, response, raw errors, cwd and credentials are never retained in an event.
 Unknown envelope fields are rejected in both runtimes. String metadata is bounded
-and restricted; source-provided identifiers should still be reviewed in a real
-sanitized fixture before declaring a new provider/surface supported.
+and restricted to label characters, excluding path separators, email syntax and
+recognizable credential formats. Use non-sensitive labels. An arbitrary
+secret that resembles an ordinary label cannot be identified by its syntax.
+Unsafe legacy pending events are quarantined before upload and invalid envelopes
+are omitted from API event exports. Existing databases and backups may still
+contain legacy metadata.
 
 The receiver never imports the HTTP client, never emits model context, never
 returns nonzero for telemetry errors and never trusts project files to set the API
