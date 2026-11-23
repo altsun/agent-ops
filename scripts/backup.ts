@@ -5,7 +5,7 @@ import {randomUUID,createHash} from 'node:crypto';
 
 const tables: Record<string,string[]>={
   schema_migrations:[],devices:[],projects:[],sessions:[],telemetry_events:[],
-  price_versions:['input_rate','cached_input_rate','output_rate'],
+  pricing_request_attestations:[],price_versions:['input_rate','cached_input_rate','output_rate'],
   cost_evaluations:['amount'],expenses:['amount'],budgets:[],budget_notifications:[],
   admin_imports:[],reprice_operations:[]
 };
