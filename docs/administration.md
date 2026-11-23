@@ -57,10 +57,53 @@ uv run agentops pricing import ./config/pricing.openai.2026-11-20.json
 
 The new rates apply from the recorded verification time. Earlier events remain
 unpriced for these model IDs unless a separately verified historical interval
-is imported. The estimator assumes short-context Standard text usage and does
-not automatically detect long-context or processing-tier mismatches. Unknown
-or nonzero cache writes leave the cost unknown. With `equivalent_verified: false`,
-ChatGPT subscription events remain unpriced by these entries.
+is imported. The GPT-6.2 prices are **reference rates only**, not authorization to price any
+individual request. Migration `005_gpt62_pricing_safety.sql` deliberately leaves
+GPT-6.2 events `unpriced` until an administrator has reviewed independent
+provider request/billing evidence and attested that specific request's
+`processing_tier=standard` and input count. The API does not infer processing
+tier from model name, billing_mode, Codex hook, or the configured account.
+The verified request must have at most **272,000 input tokens**. When a request
+exceeds 272,000 input tokens, OpenAI's published long-context multiplier applies
+to the **entire** request; this estimator does not support it yet and leaves
+the amount `unpriced`, rather than incorrectly applying the short-context rate.
+Fast, Batch, Ultrafast and other processing tiers remain unsupported.
+
+**Operator-only attestation:** call `POST /v1/pricing/attest` using an
+`admin:write` token and JSON with exactly these fields:
+```json
+{
+  "schema_version": 1,
+  "event_id": "<the already ingested event UUID>",
+  "processing_tier": "standard",
+  "verified_input_tokens": 12000,
+  "verification_source": "operator_reviewed_provider_request",
+  "evidence_sha256": "<64 lower-case hex characters>"
+}
+```
+The `evidence_sha256` value must be a **real** SHA-256 of an independently
+reviewed, suitably redacted provider-side request/billing record; do not hash a
+fabricated placeholder and label it verified. This endpoint records an
+**operator attestation**, not proof that the server independently authenticated
+provider evidence. It accepts only an existing GPT-6.2 API-metered model-request
+event whose recorded input count matches, enforces <=272K and Standard, and is
+idempotent for byte-equivalent JSON payloads (conflicting evidence returns 409).
+It never stores prompts, responses, API keys, or raw provider logs.
+
+Attestation itself **never changes existing evaluations**. After collecting
+valid evidence, explicitly run `agentops pricing reprice` for a bounded,
+reviewed time window to append a new cost revision. Importing new rates alone
+also never reprices. A pre-migration GPT-6.2 event already labeled `priced`
+may remain in historical/current reports until the operator authorizes this
+audited reprice; include such events in a deliberate repair window. Preserve
+prior evaluations for audit and keep retry `operation_id` unchanged.
+After repricing, verify that unverified/long-context events are `unpriced`,
+attested Standard short-context events are `priced`, and usage totals have
+not changed. Do not run this against production without explicit authorization.
+
+Unknown or nonzero cache writes remain unknown. With
+`equivalent_verified: false`, ChatGPT subscription events stay unpriced.
+Pricing attestations are retained in the PostgreSQL backup/export inventory.
 
 Pricing files are not automatically loaded. Import with `--no-dry-run` only into an
 API whose usage matches Standard text pricing. The current import contract cannot
