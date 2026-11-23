@@ -13,7 +13,6 @@ from zoneinfo import ZoneInfo
 import httpx
 import typer
 import yaml
-from dotenv import load_dotenv
 from rich.cells import cell_len
 
 from agentops.settings import Settings, data_root, load_settings, save_settings, token
@@ -35,12 +34,6 @@ budget = typer.Typer(no_args_is_help=True)
 app.add_typer(pricing, name="pricing")
 app.add_typer(expenses, name="expenses")
 app.add_typer(budget, name="budget")
-
-
-@app.callback()
-def load_environment() -> None:
-    """Load only the current directory's .env; explicit environment wins."""
-    load_dotenv(Path.cwd() / ".env", override=False, interpolate=False, encoding="utf-8-sig")
 
 
 def admin_import(kind: str, path: Path, dry_run: bool) -> None:
@@ -235,8 +228,6 @@ def init(slug: str = "project", billing_mode: str = "unknown",
     """Register current project identity once; clone retains this UUID."""
     if billing_mode not in ("api_metered", "chatgpt_subscription", "unknown"):
         raise typer.BadParameter("invalid billing mode")
-    if not re.fullmatch(r"[A-Za-z0-9_.:/+@-]{1,128}", slug):
-        raise typer.BadParameter("slug must be a bounded metadata identifier without spaces")
     path = Path.cwd() / ".agentops.yaml"
     manifest: dict[str, Any] = {
         "schema_version": 1, "project": {"id": str(uuid4()), "slug": slug},
@@ -250,6 +241,10 @@ def init(slug: str = "project", billing_mode: str = "unknown",
             manifest["catalog"]["ref"] = catalog_ref
     elif catalog_ref is not None:
         raise typer.BadParameter("catalog_ref_requires_profile")
+    from agentops.contract import validator
+
+    if not validator("project-manifest").is_valid(manifest):
+        raise typer.BadParameter("Use a non-sensitive slug with label characters.")
     with path.open("x", encoding="utf-8") as stream:
         yaml.safe_dump(manifest, stream)
 

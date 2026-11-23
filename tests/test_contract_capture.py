@@ -33,6 +33,34 @@ def test_invalid_envelope(event, change):
         validate_event({**event, **change})
 
 
+@pytest.mark.parametrize("field,value", [
+    ("project_slug", "/home/synthetic/private"),
+    ("native_session_id", "C:/Users/synthetic/private"),
+    ("account_alias", "synthetic@example.invalid"),
+    ("model", "sk-synthetic-secret"),
+    ("native_turn_id", "ghp_synthetic_secret"),
+])
+def test_unsafe_metadata_is_never_queued(tmp_path, event, field, value):
+    box = Outbox(tmp_path)
+    box.initialize()
+    with pytest.raises(ValidationError):
+        box.capture({**event, field: value})
+    assert box.status()["counts"] == {}
+    assert box.status()["spool_count"] == 0
+
+
+def test_existing_unsafe_metadata_is_quarantined_before_sync(tmp_path, event):
+    box = Outbox(tmp_path)
+    box.initialize()
+    box.insert(event)
+    with box.connection() as db:
+        db.execute("UPDATE outbox SET payload_json=?", (
+            json.dumps({**event, "project_slug": "/home/synthetic/private"}),
+        ))
+    assert box.claim("synthetic-worker") == []
+    assert box.status()["counts"] == {"quarantined": 1}
+
+
 def test_nullable_values_preserved(event):
     event.update(usage=None, model=None)
     assert json.loads(canonical(event))["usage"] is None

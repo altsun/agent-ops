@@ -22,7 +22,7 @@ def nullable(value):
 
 
 text = {"type": "string", "minLength": 1, "maxLength": 128,
-        "pattern": "^[A-Za-z0-9_.:/+@-]+$"}
+        "pattern": r"^(?!(?:sk[_-]|gh[pousr]_|github_pat_|xox[baprs]-|AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]*\.eyJ|ya29\.))(?=[A-Za-z0-9_.-]*[A-Za-z0-9])[A-Za-z0-9_.-]+(?![\s\S])"}
 uuid = {"type": "string", "format": "uuid"}
 timestamp = {"type": "string", "format": "date-time"}
 tokens = nullable({"type": "integer", "minimum": 0, "maximum": 9007199254740991})

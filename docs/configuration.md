@@ -34,7 +34,8 @@ Commit the manifest, lock and snapshots when reproducibility across clones is wa
 Snapshots contain the distributed instructions, never telemetry. Files are written
 atomically one at a time, with ownership checks before writing and lock written
 last. Before changing outputs, sync saves their previous contents in
-`.agentops/config-transaction.json`. A failed write restores those contents. After
+a project-specific journal under the OS user data directory. A failed write restores
+those contents. After
 process termination, status reports `recovery_required`; rerun sync or rollback
 with `--no-dry-run` to restore the interrupted update before applying the requested
 revision. Recovery refuses to overwrite files edited since the interruption.

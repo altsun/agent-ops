@@ -79,36 +79,46 @@ def test_table_aligns_unicode_columns_and_numbers(monkeypatch):
     assert all(not line.endswith(" ") for line in lines)
 
 
-@pytest.mark.parametrize("explicit", [False, True])
-def test_cli_loads_current_dotenv_without_overriding_environment(tmp_path, monkeypatch, explicit):
+def test_project_dotenv_cannot_change_report_configuration(tmp_path, monkeypatch, event):
+    import sys
+    from types import SimpleNamespace
+
+    from agentops import management
+
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("PYTHON_DOTENV_DISABLED")
-    monkeypatch.delenv("AGENTOPS_DATA_DIR")
-    root = tmp_path / ("explicit" if explicit else "dotenv data")
-    dotenv_root = (tmp_path / "dotenv data").as_posix()
+    monkeypatch.delenv("PYTHON_DOTENV_DISABLED", raising=False)
     (tmp_path / ".env").write_text(
-        f'# synthetic CLI configuration\nAGENTOPS_DATA_DIR="{dotenv_root}"\n',
-        encoding="utf-8-sig",
+        'AGENTOPS_REPORT_TOKEN=synthetic-untrusted\n'
+        'AGENTOPS_DATA_DIR=unexpected\n'
+        'HTTPS_PROXY=http://proxy.invalid\n', encoding="utf-8",
     )
-    if explicit:
-        monkeypatch.setenv("AGENTOPS_DATA_DIR", str(root))
-    result = runner.invoke(cli.app, ["setup", "--api-url", "https://example.invalid"])
-    assert result.exit_code == 0, result.output
-    assert (root / "config.json").exists()
-    result = runner.invoke(cli.app, ["telemetry", "queue"])
-    assert result.exit_code == 0, result.output
+    root = tmp_path / "trusted"
+    monkeypatch.delenv("AGENTOPS_DATA_DIR")
+    monkeypatch.setattr("agentops.paths.user_data_path", lambda *args, **kwargs: root)
+    cli.save_settings(root, Settings(
+        device_id=event["device_id"], api_url="https://reports.invalid",
+    ))
+    monkeypatch.setitem(sys.modules, "keyring", SimpleNamespace(
+        get_password=lambda *args: "synthetic-keyring",
+    ))
+
+    def request(req):
+        assert str(req.url) == "https://reports.invalid/v1/quality"
+        assert req.headers["Authorization"] == "Bearer synthetic-keyring"
+        return httpx.Response(200, json={"rows": []})
+
+    cli.Outbox(root).initialize()
+    client = httpx.Client(transport=httpx.MockTransport(request))
+    monkeypatch.setattr(management.httpx, "Client", lambda **kwargs: client)
+    result = runner.invoke(cli.app, ["quality"])
+    assert result.exit_code == 0, result.exception
 
 
-def test_cli_does_not_search_parent_dotenv(tmp_path, monkeypatch):
-    monkeypatch.delenv("PYTHON_DOTENV_DISABLED")
-    (tmp_path / ".env").write_text("AGENTOPS_DATA_DIR=unexpected\n", encoding="utf-8")
-    child = tmp_path / "child"
-    child.mkdir()
-    monkeypatch.chdir(child)
-    result = runner.invoke(cli.app, ["setup", "--api-url", "https://example.invalid"])
-    assert result.exit_code == 0, result.output
-    assert (tmp_path / "data" / "config.json").exists()
-    assert not (child / "unexpected").exists()
+def test_init_rejects_path_as_project_slug(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(cli.app, ["init", "--slug", "/home/synthetic/private"])
+    assert result.exit_code != 0
+    assert not (tmp_path / ".agentops.yaml").exists()
 
 
 def test_production_loopback_requires_explicit_opt_in(tmp_path, monkeypatch):

@@ -40,6 +40,23 @@ describe('canonical contract and security boundary',()=>{
     expect(mismatch.results[0].code).toBe('device_mismatch');
     expect(query).not.toHaveBeenCalled();
   });
+  it('rejects unsafe metadata before storage and omits unsafe legacy exports',async()=>{
+    const query=vi.fn(); const handler=createHandler({query}); const env=await environment();
+    const safe=event();
+    const unsafe=[event({project_slug:'/home/synthetic/private'}),
+      event({model:'sk-synthetic-secret'}),event({account_alias:'synthetic@example.invalid'})];
+    const ingest=await (await handler(batch(unsafe),env)).json();
+    expect(ingest.results.map((row: {code:string})=>row.code)).toEqual(
+      ['invalid_event','invalid_event','invalid_event']);
+    expect(query).not.toHaveBeenCalled();
+
+    query.mockResolvedValue([...unsafe,safe].map(envelope=>({event_id:envelope.event_id,envelope})));
+    const exported=await handler(new Request(
+      'http://localhost/v1/events/export?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z',
+      {headers:{authorization:'Bearer synthetic-report-token'}}),env);
+    expect(exported.status).toBe(200);
+    expect((await exported.json()).events).toEqual([safe]);
+  });
   it('enforces body limits and read scope before database access',async()=>{
     const query=vi.fn(); const handler=createHandler({query}); const env=await environment();
     const req=new Request('http://localhost/v1/events/batch',{method:'POST',headers:{

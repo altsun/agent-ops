@@ -11,13 +11,13 @@ from typing import Any
 from uuid import uuid4
 
 import yaml
+from platformdirs import user_data_path
 
 from agentops.contract import validator
 
 BEGIN = "<!-- agentops:begin -->"
 END = "<!-- agentops:end -->"
 LOCK = ".agentops.lock.json"
-TRANSACTION = ".agentops/config-transaction.json"
 IDENTIFIER = re.compile(r"[a-z0-9][a-z0-9_-]*(?:/[a-z0-9][a-z0-9_-]*)*\Z")
 
 
@@ -169,8 +169,16 @@ def section(text: str) -> str | None:
     return text[text.index(BEGIN):text.index(END) + len(END)]
 
 
+def recovery_journal(project: Path) -> Path:
+    root = user_data_path("agentops", appauthor=False).resolve()
+    if root.is_relative_to(project):
+        raise ValueError("recovery_storage_inside_project")
+    identity = hashlib.sha256(os.fsencode(os.path.normcase(str(project)))).hexdigest()
+    return safe_path(root, f"config-recovery/{identity}.json")
+
+
 def recover_distribution(project: Path, dry_run: bool) -> None:
-    journal = safe_path(project, TRANSACTION)
+    journal = recovery_journal(project)
     if not journal.exists():
         return
     if dry_run:
@@ -263,7 +271,7 @@ def distribute(project: Path, resolved: dict[str, Any], *, dry_run: bool = True,
         if lockpath.exists():
             with lockpath.open(encoding="utf-8", newline="") as stream:
                 originals[lockpath] = stream.read()
-        journal = safe_path(project, TRANSACTION)
+        journal = recovery_journal(project)
         atomic_text(journal, json.dumps([
             {"path": path.relative_to(project).as_posix(), "before": originals[path],
              "after": after} for path, after in changes.items()], ensure_ascii=False))
@@ -282,7 +290,7 @@ def distribute(project: Path, resolved: dict[str, Any], *, dry_run: bool = True,
 
 def config_status(project: Path) -> dict[str, Any]:
     project = project.resolve()
-    if safe_path(project, TRANSACTION).exists():
+    if recovery_journal(project).exists():
         return {"status": "recovery_required", "config_revision": None}
     lockpath = safe_path(project, LOCK)
     if not lockpath.exists():

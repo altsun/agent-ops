@@ -94,11 +94,9 @@ Credentials live in the OS keyring under service `agentops` with usernames
 overrides; no plaintext file fallback is enabled. Device upload tokens cannot
 read reports. `projects:register` additionally permits registering a new project.
 
-The CLI automatically loads `.env` from the current working directory, without
-overriding existing environment variables or expanding `${...}` values. For example,
-put `AGENTOPS_DATA_DIR=C:/Work/agent-ops/.local/production-client` in that file to
-reuse an existing production client. Parent directories and `.env.production.local`
-are not searched. Native capture does not load `.env`. Keep credentials in the keyring.
+Set `AGENTOPS_DATA_DIR` explicitly in your shell to reuse a specific client data
+directory. The CLI and capture ignore dotenv files in the working directory.
+Keep credentials in the keyring.
 
 ```powershell
 uv run agentops telemetry queue
