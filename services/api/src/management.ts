@@ -1,6 +1,7 @@
 import eventValidator from './validation/telemetry-event.cjs';
 import expenseValidator from './validation/expense-import.cjs';
 import pricingValidator from './validation/pricing-import.cjs';
+import pricingAttestationValidator from './validation/pricing-attestation.cjs';
 import budgetValidator from './validation/budget-import.cjs';
 import repriceValidator from './validation/reprice-request.cjs';
 import type {Database} from './database.js';
@@ -31,24 +32,10 @@ export async function managementWrite(path: string, body: unknown, db: ()=>Datab
   if(path==='/v1/pricing/attest') {
     // A privileged operator must compare this event to provider request metadata.
     // Never infer a Standard tier from a Codex hook or the model name.
-    if(!body || typeof body!=='object' || Array.isArray(body))
-      return reply({code:'invalid_pricing_attestation'},400);
-    const a=body as Record<string,unknown>;
-    const fields=['schema_version','event_id','processing_tier','verified_input_tokens',
-      'verification_source','evidence_sha256'];
-    if(Object.keys(a).length!==fields.length || fields.some(k=>!(k in a)) ||
-      a.schema_version!==1 || typeof a.event_id!=='string' ||
-      !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(a.event_id) ||
-      a.processing_tier!=='standard' ||
-      typeof a.verified_input_tokens!=='number' ||
-      !Number.isSafeInteger(a.verified_input_tokens) ||
-      a.verified_input_tokens<0 || a.verified_input_tokens>272000 ||
-      a.verification_source!=='operator_reviewed_provider_request' ||
-      typeof a.evidence_sha256!=='string' ||
-      !/^[a-f0-9]{64}$/.test(a.evidence_sha256))
+    if(!pricingAttestationValidator(body))
       return reply({code:'invalid_pricing_attestation'},400);
     const rows=await db().query('SELECT attest_pricing_context($1::jsonb) AS result',
-      [JSON.stringify(a)]);
+      [JSON.stringify(body)]);
     return reply(rows[0]!.result);
   }
   if(!repriceValidator(body)) return reply({code:'invalid_reprice'},400);
