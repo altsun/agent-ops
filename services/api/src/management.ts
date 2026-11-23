@@ -39,9 +39,9 @@ export async function managementWrite(path: string, body: unknown, db: ()=>Datab
       a.schema_version!==1 || typeof a.event_id!=='string' ||
       !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(a.event_id) ||
       a.processing_tier!=='standard' ||
+      typeof a.verified_input_tokens!=='number' ||
       !Number.isSafeInteger(a.verified_input_tokens) ||
-      (a.verified_input_tokens as number)<0 ||
-      (a.verified_input_tokens as number)>272000 ||
+      a.verified_input_tokens<0 || a.verified_input_tokens>272000 ||
       a.verification_source!=='operator_reviewed_provider_request' ||
       typeof a.evidence_sha256!=='string' ||
       !/^[a-f0-9]{64}$/.test(a.evidence_sha256))
