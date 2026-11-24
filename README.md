@@ -16,7 +16,8 @@ live retries remain open M2 checks.
 The native receiver preserves unknown usage instead of guessing fields. This
 version-specific evidence is not a claim of full native support.
 There is no daily `collect` workflow. See [compatibility](docs/compatibility.md)
-and [test evidence](docs/validation.md).
+and [test evidence](docs/validation.md). To check one installed Codex session on
+demand, see the [opt-in callback probe](docs/codex-callback-probe.md).
 
 Requires Python 3.12+, uv, Node 22.12+, npm and Docker (local PostgreSQL tests).
 
