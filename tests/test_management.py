@@ -81,3 +81,51 @@ def test_paginated_export_checksum_and_ids(tmp_path, monkeypatch, event):
     assert calls[1]["cursor"] == event["event_id"]
     with pytest.raises(ValueError):
         export_events(output, "start", "end")
+
+
+def test_sqlite_backup_publishes_only_after_copy_and_preserves_racing_file(tmp_path, monkeypatch):
+    root = tmp_path / "data"
+    monkeypatch.setenv("AGENTOPS_DATA_DIR", str(root))
+    box = Outbox(root)
+    box.initialize()
+    output = tmp_path / "backup.db"
+    connect = sqlite3.connect
+
+    class ObservedSource(sqlite3.Connection):
+        def backup(self, target, *args, **kwargs):
+            assert not output.exists()
+            super().backup(target, *args, **kwargs)
+            output.write_bytes(b"other writer")
+
+    def connect_with_observer(database, *args, **kwargs):
+        if database == box.path or str(database) == box.path.as_uri() + "?mode=ro":
+            kwargs["factory"] = ObservedSource
+        return connect(database, *args, **kwargs)
+
+    monkeypatch.setattr("agentops.management.sqlite3.connect", connect_with_observer)
+    result = CliRunner().invoke(app, ["telemetry", "backup", str(output)])
+    assert result.exit_code != 0
+    assert isinstance(result.exception, FileExistsError)
+    assert output.read_bytes() == b"other writer"
+    assert {item.name for item in tmp_path.iterdir()} == {"data", "backup.db"}
+
+
+def test_sqlite_backup_does_not_recreate_a_disappearing_source(tmp_path, monkeypatch):
+    root = tmp_path / "data"
+    monkeypatch.setenv("AGENTOPS_DATA_DIR", str(root))
+    box = Outbox(root)
+    box.initialize()
+    output = tmp_path / "backup.db"
+    connect = sqlite3.connect
+
+    def connect_after_source_removed(database, *args, **kwargs):
+        if database == box.path or str(database) == box.path.as_uri() + "?mode=ro":
+            box.path.unlink()
+        return connect(database, *args, **kwargs)
+
+    monkeypatch.setattr("agentops.management.sqlite3.connect", connect_after_source_removed)
+    result = CliRunner().invoke(app, ["telemetry", "backup", str(output)])
+    assert result.exit_code != 0
+    assert not output.exists()
+    assert not box.path.exists()
+    assert {item.name for item in tmp_path.iterdir()} == {"data"}

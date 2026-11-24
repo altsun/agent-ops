@@ -38,10 +38,11 @@ back to normal delay. A run has a 45-second loop budget with 20-second request
 timeouts; an in-flight final HTTP call may finish after the loop deadline.
 
 M1 keeps ACKed events; automated 30-day retention and backup/export commands are M5.
-Do not copy an active SQLite file as a purported consistent backup. Stop the client
-or use Python sqlite3.Connection.backup into a separate file. Never synchronize a
-live database through OneDrive, a network drive or Git. Never delete a corrupt
-original; preserve it for restore/inspection.
+Use `agentops telemetry backup <new-file>` for a consistent SQLite snapshot
+without copying a live database file directly. Choose an output on a local
+filesystem that supports hard links; the command publishes the finished copy
+without overwriting an existing file. Never synchronize a live database through
+OneDrive, a network drive or Git. Preserve a corrupt original for inspection.
 
 Migrations are SQL files with stored checksums and a transactional advisory lock.
 Run `npm run db:migrate:local` with explicit DATABASE_URL. A changed applied
