@@ -1,5 +1,15 @@
 # Validation evidence
 
+## Opt-in Codex callback probe
+
+The [live probe guide](codex-callback-probe.md) documents one fixed turn and a
+read-only SQLite observation for CLI and manually driven VS Code. Offline tests
+use temporary SQLite and synthesized CLI JSON only: they exercise session/project
+isolation, ambiguity rejection, explicit opt-in, non-writable SQLite, duplicate
+candidates, and unknown/zero or matching/mismatching token counters.
+Seven probe tests passed locally under Python 3.12 and 3.13. No live
+model calls, installed hooks, trust changes, or sync were exercised by these tests.
+
 ## Cache measurement follow-up (2026-11-08)
 
 Preserved optional native cache writes without dropping other usage counters.
