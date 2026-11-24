@@ -4,7 +4,9 @@ import hashlib
 import json
 import os
 import sqlite3
+from contextlib import closing
 from pathlib import Path
+from tempfile import mkstemp
 from typing import Any
 from uuid import uuid4
 
@@ -88,11 +90,16 @@ def backup_local(output: Path) -> None:
     if output.exists() or not source.is_file():
         raise ValueError("backup_requires_existing_database_and_new_output")
     # SQLite backup API provides a coherent copy; never copy a live .db file.
-    with output.open("xb"):
-        pass
+    fd, name = mkstemp(prefix=f".{output.name}.", suffix=".tmp", dir=output.parent)
+    temporary = Path(name)
     try:
-        with sqlite3.connect(source) as database, sqlite3.connect(output) as destination:
+        os.close(fd)
+        source_uri = source.resolve().as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(source_uri, uri=True)) as database, closing(
+            sqlite3.connect(temporary)
+        ) as destination:
             database.backup(destination)
-    except Exception:
-        output.unlink(missing_ok=True)
-        raise
+        # Expose only a finished SQLite file and never replace an existing output.
+        os.link(temporary, output)
+    finally:
+        temporary.unlink(missing_ok=True)
