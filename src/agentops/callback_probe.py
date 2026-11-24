@@ -138,11 +138,11 @@ def summarize(rows: list[sqlite3.Row], cli_usage: dict[str, Any] | None) -> dict
         if not isinstance(usage, dict) or usage.get("semantics") != "attempt_delta":
             usage = {}
         values = tuple(count(usage.get(key)) for key in COUNTERS)
-        for key, value in zip(COUNTERS, values, strict=True):
-            counters[key].append(value)
+        for field, value in zip(COUNTERS, values, strict=True):
+            counters[field].append(value)
         if row["turn_id"] and values[0] is not None and values[2] is not None:
-            key = (row["turn_id"], row["agent_id"], row["model"], row["status"], *values)
-            fingerprints[key] += 1
+            fingerprint = (row["turn_id"], row["agent_id"], row["model"], row["status"], *values)
+            fingerprints[fingerprint] += 1
 
     comparison = {}
     for field, values_list in counters.items():
