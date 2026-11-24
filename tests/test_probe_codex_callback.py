@@ -1,8 +1,8 @@
 import importlib.util
-from http.client import HTTPConnection
 import json
-from pathlib import Path
 import unittest
+from http.client import HTTPConnection
+from pathlib import Path
 
 
 spec = importlib.util.spec_from_file_location(
