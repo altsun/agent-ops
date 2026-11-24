@@ -4,7 +4,6 @@ import unittest
 from http.client import HTTPConnection
 from pathlib import Path
 
-
 spec = importlib.util.spec_from_file_location(
     "probe", Path(__file__).resolve().parents[1] / "scripts" / "probe-codex-callback.py"
 )
