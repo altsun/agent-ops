@@ -1,34 +1,149 @@
 import json
-import subprocess
+import os
+import runpy
+import shutil
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 
-from agentops.catalog import config_status, distribute, resolve, safe_path
+from agentops.catalog import (
+    config_status,
+    distribute,
+    fingerprint,
+    git,
+    read_yaml,
+    recovery_journal,
+    resolve,
+    safe_path,
+    section,
+)
+from agentops.settings import load_settings
 
 IDENTITY = "project:\n  id: 54fb2bfb-d99a-48f3-a2e9-77d3ae21c04c\n  slug: synthetic\n"
 
 
 @pytest.fixture
-def catalog(tmp_path, monkeypatch):
-    monkeypatch.setattr("agentops.catalog.user_data_path", lambda *a, **kw: tmp_path / "user")
-    import shutil
-    source = tmp_path / "source"
+def catalog_origin(tmp_path, monkeypatch):
+    # Ignore workstation Git attributes/configuration; the fixture controls EOL explicitly.
+    for key in tuple(os.environ):
+        if key.startswith("GIT_"):
+            monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_ATTR_NOSYSTEM", "1")
+    monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
+    monkeypatch.setenv("GIT_TERMINAL_PROMPT", "0")
+    source = tmp_path / "origin"
     source.mkdir()
     for name in ("catalog", "config"):
         shutil.copytree(Path(name), source / name)
-    subprocess.run(["git", "init", str(source)], check=True, capture_output=True)
-    base = ["git", "-c", f"safe.directory={source.as_posix()}", "-C", str(source)]
-    subprocess.run([*base, "add", "."], check=True, capture_output=True)
-    subprocess.run([*base, "-c", "user.name=Synthetic Test", "-c",
-                    "user.email=synthetic@example.invalid", "commit", "-m", "fixture"],
-                   check=True, capture_output=True)
-    project = tmp_path / "project"
+    # The real repo pins LF. This synthetic commit deliberately allows both
+    # checkout EOLs, to exercise the renderer rather than Git's LF protection.
+    (source / ".gitattributes").write_bytes(b"* text\n")
+    git(source, "init")
+    git(source, "config", "core.autocrlf", "false")
+    git(source, "config", "core.eol", "lf")
+    git(source, "add", ".")
+    git(source, "-c", "user.name=Synthetic Test", "-c",
+        "user.email=synthetic@example.invalid", "commit", "-m", "fixture")
+    return source
+
+
+def make_device(origin, root, eol, device_id):
+    root.mkdir()
+    source = root / "catalog checkout"
+    git(origin, "clone", "--no-local", "--config", "core.autocrlf=false",
+        "--config", f"core.eol={eol}", str(origin), str(source))
+    commit = git(origin, "rev-parse", "HEAD")
+    assert git(source, "rev-parse", "HEAD") == commit
+    assert git(source, "status", "--porcelain") == ""
+    project = root / "project checkout"
     project.mkdir()
-    (project / ".agentops.yaml").write_text(
-        "schema_version: 1\n" + IDENTITY + "catalog:\n  profile: backend-python\n",
-        encoding="utf-8")
+    manifest = ("schema_version: 1\n" + IDENTITY + "catalog:\n  profile: backend-python\n"
+                f"  ref: {commit}\n")
+    newline = "\r\n" if eol == "crlf" else "\n"
+    (project / ".agentops.yaml").write_bytes(manifest.replace("\n", newline).encode())
+    data = root / "user"
+    data.mkdir()
+    (data / "config.json").write_text(json.dumps({
+        "device_id": str(device_id), "api_url": "http://127.0.0.1:1", "environment": "test",
+    }), encoding="utf-8")
+    return source, project, data
+
+
+@pytest.fixture(params=["lf", "crlf"])
+def catalog(catalog_origin, tmp_path, monkeypatch, request):
+    source, project, data = make_device(catalog_origin, tmp_path / "device", request.param,
+                                        UUID(int=1))
+    monkeypatch.setenv("AGENTOPS_DATA_DIR", str(data))
+    monkeypatch.setattr("agentops.catalog.user_data_path", lambda *a, **kw: data)
     return source, project
+
+
+def test_independent_devices_render_identical_managed_outputs(
+    catalog_origin, tmp_path, monkeypatch,
+):
+    devices = [make_device(catalog_origin, tmp_path / name, eol, UUID(int=index))
+               for index, (name, eol) in enumerate((("Linux profile", "lf"),
+                                                    ("Windows profile", "crlf")), 1)]
+    reports = []
+    for (source, project, data), newline in zip(devices, (b"\n", b"\r\n"), strict=True):
+        with monkeypatch.context() as mp:
+            mp.setenv("AGENTOPS_DATA_DIR", str(data))
+            mp.setattr("agentops.catalog.user_data_path", lambda *a, data=data, **kw: data)
+            # Prove the input differs at the byte level, not merely by a label.
+            for relative in ("config/defaults.yaml", "catalog/rules/core/coding.md",
+                             "catalog/skills/fix-bug/SKILL.md"):
+                raw = (source / relative).read_bytes()
+                assert newline in raw
+                assert (b"\r\n" in raw) == (newline == b"\r\n")
+            manual = b"Device-local manual instructions." + newline
+            agents = project / "AGENTS.md"
+            agents.write_bytes(manual)
+            resolved = resolve(source, project)
+            assert not resolved["unreproducible"]
+            distribute(project, resolved, dry_run=False, adopt=True)
+            assert config_status(project)["status"] == "synced"
+            assert agents.read_bytes().startswith(manual)
+            assert distribute(project, resolved) == ""
+            lock = json.loads((project / ".agentops.lock.json").read_text(encoding="utf-8"))
+            actual = {}
+            for item in lock["managed_outputs"]:
+                text = (project / item["path"]).read_bytes().decode()
+                if item["mode"] == "section":
+                    text = section(text)
+                assert text is not None and "\r" not in text
+                assert fingerprint(text) == item["content_hash"]
+                actual[item["path"]] = text
+            assert actual == resolved["files"]
+            for skill in lock["skills"]:
+                prefix = f'.agents/skills/{skill["name"]}/'
+                assert fingerprint({p: text for p, text in actual.items()
+                                    if p.startswith(prefix)}) == skill["content_hash"]
+            reports.append((load_settings(data).device_id, resolved, lock, actual))
+    assert reports[0][0] != reports[1][0]
+    assert reports[0][1:] == reports[1][1:]
+    assert devices[0][1] != devices[1][1]
+    assert read_yaml(devices[0][1] / ".agentops.yaml") == read_yaml(
+        devices[1][1] / ".agentops.yaml"
+    )
+    journals = []
+    # A line-ending rewrite of a managed file is still drift, not an adoption.
+    for source, project, data in devices:
+        with monkeypatch.context() as mp:
+            mp.setattr("agentops.catalog.user_data_path", lambda *a, data=data, **kw: data)
+            journals.append(recovery_journal(project))
+            assert config_status(project)["status"] == "synced"
+            if project == devices[0][1]:
+                skill = project / ".agents/skills/fix-bug/SKILL.md"
+                changed = skill.read_bytes().replace(b"\n", b"\r\n")
+                skill.write_bytes(changed)
+                assert config_status(project)["drift"] == [".agents/skills/fix-bug/SKILL.md"]
+                with pytest.raises(ValueError, match="managed_content_drift"):
+                    distribute(project, resolve(source, project), dry_run=False)
+                assert skill.read_bytes() == changed
+    assert journals[0] != journals[1]
 
 
 def test_preview_adopt_drift_and_manual_preservation(catalog):
@@ -194,3 +309,22 @@ def test_recovery_preserves_edits_made_after_interruption(catalog, monkeypatch):
     with pytest.raises(ValueError, match="recovery_drift"):
         distribute(project, resolved, dry_run=False)
     assert skill.read_text() == "Manual recovery edit."
+
+
+def test_distribution_probe_report_comparison(catalog_origin):
+    probe = runpy.run_path("scripts/probe-config-distribution.py")
+    commit = git(catalog_origin, "rev-parse", "HEAD")
+    first = probe["make_report"](catalog_origin, commit, str(UUID(int=1)), "lf")
+    second = probe["make_report"](catalog_origin, commit, str(UUID(int=2)), "crlf")
+    compare = probe["compare"]
+    assert first["observed"] and second["observed"]
+    result = compare(first, second)
+    assert result["observed"] and not result["physical_device_identity_verified"]
+    assert not compare(first, first)["observed"]
+    assert not compare(first, {**second, "observed": False})["observed"]
+    assert not compare(first, {**second, "skills": []})["observed"]
+    changed = {**second, "config_revision": "sha256:" + "f" * 64}
+    assert compare(first, changed)["different_fields"] == ["config_revision"]
+    assert not compare(first, changed)["observed"]
+    with pytest.raises(ValueError, match="full_catalog_commit_required"):
+        probe["make_report"](catalog_origin, "HEAD", str(UUID(int=1)), "lf")
