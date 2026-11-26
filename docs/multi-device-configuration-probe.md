@@ -12,13 +12,86 @@ physical device identity. There are three distinct evidence levels:
 No model inference, API credentials, production database, scheduler, actual user
 instructions, or telemetry transport are needed. No Git push or remote clone.
 
+## Run the two-device workflow
+
+Use the same agent-ops script version and a trusted catalog commit reachable from
+a local ref in both clones. Use an existing Python 3.12+ environment with
+agent-ops installed and Git on PATH. These commands use the activated environment.
+With uv, prefix `python` with `uv run --offline --no-sync`.
+
+Prepare once on machine A. Run from the agent-ops checkout. To test the current
+local catalog commit, use one of these commands.
+
+**PowerShell**
+
+```powershell
+$commit = git rev-parse HEAD
+python scripts/probe-multi-device.py prepare --catalog . --commit $commit --plan probe-plan.json
+```
+
+**Linux terminal**
+
+```bash
+commit=$(git rev-parse HEAD)
+python scripts/probe-multi-device.py prepare --catalog . --commit "$commit" --plan probe-plan.json
+```
+
+Copy `probe-plan.json` to machine B. The plan pins the full catalog commit
+and assigns one synthetic UUID per slot. Both shells use the same collection syntax.
+
+```text
+# Machine A
+python scripts/probe-multi-device.py collect --plan probe-plan.json --slot a --output probe-a.json
+
+# Machine B
+python scripts/probe-multi-device.py collect --plan probe-plan.json --slot b --output probe-b.json
+```
+
+Use `--catalog PATH` if the catalog lives outside the current directory. Each
+collection verifies that the pinned commit is available locally before running
+the distribution probe. Transfer the two bundles and plan to one review machine.
+
+```text
+python scripts/probe-multi-device.py compare --plan probe-plan.json probe-a.json probe-b.json
+```
+
+By default the bundles record the native step as skipped. For native evidence,
+first block external egress at the OS level while keeping loopback enabled.
+Then rerun collection on each machine with a new output filename under the
+same plan and add both flags. Example executable paths follow.
+
+- PowerShell: `--codex 'C:\path\to\codex.exe' --offline-confirmed`
+- Linux: `--codex /path/to/codex --offline-confirmed`
+
+Use a trusted, preinstalled native binary. The flag records the operator's
+confirmation. It does not inspect network isolation. The native probe uses
+synthetic instructions and loopback responses with hooks and analytics disabled.
+It needs no paid inference, real agent configuration changes or production
+telemetry. If isolation is unavailable, collect distribution evidence only.
+
+Compare the new bundles when native collection is complete. A skipped step
+can coexist with exit 0 for distribution evidence. Require both a successful
+comparison and `native_complete: true` for full native acceptance. A failed
+native observation or distribution mismatch returns exit 1. Keep failed bundles
+for review and use a fresh filename for retries. Record which independently
+operated device produced each bundle. Synthetic UUIDs do not verify identity.
+
+The Windows and Ubuntu jobs in [run 45416132690][ci] passed pytest, Ruff and
+mypy for PR #8 at `20b5509`. That run predates the orchestration script.
+Two independently collected physical-device reports and five observed native
+CLI cases on each device remain to be collected.
+
+[ci]: https://github.com/altsun/agent-ops/actions/runs/45416132690
+
+The sections below describe the underlying probes and their evidence contracts.
+
 ## 1. Run the offline regression tests
 
 Use an existing Python 3.12+ environment with the repository dependencies installed.
 If using uv, use `--offline --no-sync` so the commands do not download dependencies.
 
 ```text
-uv run --offline --no-sync pytest -q tests/test_catalog.py tests/test_probe_codex_instructions.py
+uv run --offline --no-sync pytest -q tests/test_catalog.py tests/test_probe_codex_instructions.py tests/test_probe_multi_device.py
 ```
 
 The existing catalog tests are parametrized across LF and CRLF source checkouts.
