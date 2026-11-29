@@ -1,5 +1,15 @@
 name: checks
-on: [push, pull_request]
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['**']
+
+# Each PR keeps only its current revision. Main and tag runs keep their own groups.
+concurrency:
+  group: checks-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   client:
     strategy:
