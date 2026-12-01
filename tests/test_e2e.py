@@ -73,7 +73,10 @@ def test_capture_to_cost_report_and_lost_ack_replay(tmp_path, event, monkeypatch
 def test_failed_native_api_requests_without_usage_do_not_accrue_cost(tmp_path, event):
     root = tmp_path / "data"
     endpoint = os.environ["AGENTOPS_E2E_URL"]
-    save_settings(root, Settings(device_id=event["device_id"], api_url=endpoint, environment="test"))
+    save_settings(
+        root,
+        Settings(device_id=event["device_id"], api_url=endpoint, environment="test"),
+    )
     box = Outbox(root)
     box.initialize()
     project_id = str(uuid4())
