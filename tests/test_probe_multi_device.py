@@ -9,6 +9,7 @@ from unittest.mock import Mock, patch
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 MAIN = runpy.run_path(str(SCRIPTS / "probe-multi-device.py"))["main"]
 CASES = runpy.run_path(str(SCRIPTS / "probe-codex-instructions.py"))["CASES"]
+DISTRIBUTION = runpy.run_path(str(SCRIPTS / "probe-config-distribution.py"))
 COMMIT = "a" * 40
 HASH = "sha256:" + "b" * 64
 PROJECT = "54fb2bfb-d99a-48f3-a2e9-77d3ae21c04c"
@@ -16,7 +17,8 @@ PROJECT = "54fb2bfb-d99a-48f3-a2e9-77d3ae21c04c"
 
 def git(catalog, *args):
     return subprocess.run(
-        ["git", "-C", str(catalog), *args], check=True, capture_output=True, text=True
+        ["git", "-C", str(catalog), *args], env=DISTRIBUTION["git_env"](), check=True,
+        capture_output=True, text=True
     ).stdout.strip()
 
 
@@ -52,7 +54,7 @@ class MultiDeviceProbeTests(unittest.TestCase):
             "-c", "commit.gpgsign=false", "-c", "core.hooksPath=" + str(self.root / "no-hooks"),
             "commit", "--allow-empty", "--message=fixture")
         self.commit = git(self.catalog, "rev-parse", "HEAD")
-        distribution = runpy.run_path(str(SCRIPTS / "probe-config-distribution.py"))
+        distribution = dict(DISTRIBUTION)
         distribution["make_report"] = render
         def load_probe(path):
             if Path(path).name == "probe-config-distribution.py":
