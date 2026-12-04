@@ -1,4 +1,5 @@
 default_permissions = "repo-secrets"
+approvals_reviewer = "auto_review"
 
 [windows]
 # Require a backend that enforces denied reads; fail if MXC is unavailable.

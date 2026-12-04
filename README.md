@@ -31,6 +31,17 @@ connectors or approved commands run outside the sandbox. Glob matches are captur
 at process startup, to a maximum depth of 32; start a new process after creating
 matching files. Credentials with unrelated filenames are not covered.
 
+The project uses `approvals_reviewer = "auto_review"` for eligible approval
+requests. The active approval policy still determines which requests can be
+reviewed. Keep `repo-secrets` selected when switching approval modes.
+
+If Codex reports that `[permissions]` is defined without `default_permissions`,
+check the configuration used by the affected client. This repository already
+selects `repo-secrets`. In a user `config.toml` or a named config profile that
+loads a separate `[permissions]` table, put `default_permissions` before the
+first TOML table and set it to the intended profile ID for that configuration.
+Restart the client after saving the fix.
+
 Run `python scripts/check-codex-permissions.py` from a normal terminal outside any
 nested Codex sandbox. It uses an isolated user configuration and a temporary copy
 of the repository's permission rules, reads only synthetic fixtures, and verifies
