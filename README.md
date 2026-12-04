@@ -41,6 +41,8 @@ selects `repo-secrets`. In a user `config.toml` or a named config profile that
 loads a separate `[permissions]` table, put `default_permissions` before the
 first TOML table and set it to the intended profile ID for that configuration.
 Restart the client after saving the fix.
+See [Windows GitHub connectivity and config recovery](docs/codex-windows-github.md)
+for the observed DNS failures and the Git conflict recovery procedure.
 
 Run `python scripts/check-codex-permissions.py` from a normal terminal outside any
 nested Codex sandbox. It uses an isolated user configuration and a temporary copy
