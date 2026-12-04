@@ -21,22 +21,15 @@ demand, see the [opt-in callback probe](docs/codex-callback-probe.md).
 
 Requires Python 3.12+, uv, Node 22.12+, npm and Docker (local PostgreSQL tests).
 
-The repository's trusted-project `.codex/config.toml` selects `repo-secrets`, which
-denies `.env`, `.env.*`, `*.env` and the listed `credentials` / `.credentials`
-filename variants, including matching directories. On Windows it requires MXC;
-the legacy unelevated backend cannot enforce denied reads. Restart Codex to load
-the configuration. Legacy `sandbox_mode` settings or `--sandbox` override permission
-profiles; do not combine them. These rules govern sandboxed commands, not external
-connectors or approved commands run outside the sandbox. Glob matches are captured
-at process startup, to a maximum depth of 32; start a new process after creating
-matching files. Credentials with unrelated filenames are not covered.
+The trusted-project `.codex/config.toml` uses Windows MXC and selects
+`approvals_reviewer = "auto_review"` for eligible requests. It no longer selects
+or defines `repo-secrets`, so the project no longer applies the old read-deny
+rules for matching environment and credential paths. Keep secrets outside the
+workspace or protect them with a separately managed policy; MXC and auto-review
+do not replace those rules.
 
-Run `python scripts/check-codex-permissions.py` from a normal terminal outside any
-nested Codex sandbox. It uses an isolated user configuration and a temporary copy
-of the repository's permission rules, reads only synthetic fixtures, and verifies
-baseline access, denied reads and ordinary read/write controls without network or
-agent hooks. A nested executor may fail with `no home dir` or MXC unavailable;
-that startup failure is not a passing security check.
+See [Windows GitHub connectivity and config recovery](docs/codex-windows-github.md)
+for the fresh-session test and troubleshooting client configuration layers.
 
 To run the local API against your production Neon database without Docker, follow
 [local Neon production setup](docs/local-neon-production.md). It uses a separate

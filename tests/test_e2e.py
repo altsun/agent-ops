@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import httpx
@@ -68,3 +69,82 @@ def test_capture_to_cost_report_and_lost_ack_replay(tmp_path, event, monkeypatch
     assert csv_report.returncode == 0
     assert "0.029600000000" in csv_report.stdout and "api_equivalent" in csv_report.stdout
     assert "cache_write_input_tokens" in csv_report.stdout
+
+def test_failed_native_api_requests_without_usage_do_not_accrue_cost(tmp_path, event):
+    root = tmp_path / "data"
+    endpoint = os.environ["AGENTOPS_E2E_URL"]
+    save_settings(
+        root,
+        Settings(device_id=event["device_id"], api_url=endpoint, environment="test"),
+    )
+    box = Outbox(root)
+    box.initialize()
+    project_id = str(uuid4())
+    (tmp_path / ".agentops.yaml").write_text(json.dumps({
+        "schema_version": 1,
+        "project": {"id": project_id, "slug": "synthetic-failed-api"},
+        "telemetry": {"billing_mode": "api_metered"},
+    }), encoding="utf-8")
+
+    # Synthetic callbacks for two distinct failures. Codex exposes error text
+    # here; the collector must discard it and preserve missing usage.
+    started = datetime.now(UTC)
+    messages = {
+        "synthetic-spend-limit": "Your API project has reached its spend limit.",
+        "synthetic-rate-limit": "Rate limit reached for requests.",
+    }
+    for turn_id, message in messages.items():
+        payload = {
+            "hook_event_name": "PostModelRequest",
+            "cwd": str(tmp_path),
+            "session_id": "synthetic-failed-api",
+            "turn_id": turn_id,
+            "model": event["model"],
+            "status": "failed",
+            "token_usage": None,
+            "error": message,
+        }
+        result = subprocess.run(
+            [sys.executable, "-m", "agentops.capture", "codex"],
+            input=json.dumps(payload).encode(),
+            env={**os.environ, "AGENTOPS_DATA_DIR": str(root)},
+            capture_output=True,
+            timeout=10,
+        )
+        assert result.returncode == 0 and result.stdout == b"" and result.stderr == b""
+
+    captured = box.claim("synthetic-failed-api")
+    assert len(captured) == len(messages)
+    assert {row["native_turn_id"] for row in captured} == messages.keys()
+    for row in captured:
+        assert row["status"] == "failed"
+        assert row["usage"] is None
+        assert "error" not in row
+        assert messages[row["native_turn_id"]] not in json.dumps(row)
+
+    with httpx.Client() as http:
+        response = http.post(
+            endpoint + "/v1/events/batch",
+            json={"schema_version": 1, "batch_id": str(uuid4()), "events": captured},
+            headers={"Authorization": "Bearer synthetic-upload-token"},
+        )
+        assert response.status_code == 200
+        assert {row["event_id"]: row["status"] for row in response.json()["results"]} == {
+            row["event_id"]: "accepted" for row in captured
+        }
+        report = http.get(
+            endpoint + "/v1/costs",
+            params={
+                "from": started.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "to": (datetime.now(UTC) + timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "metric": "api_estimate",
+                "project_id": project_id,
+            },
+            headers={"Authorization": "Bearer synthetic-report-token"},
+        )
+        assert report.status_code == 200
+    row, = report.json()["rows"]
+    assert row["usage_events"] == "2"
+    assert row["unpriced_events"] == "2"
+    assert row["known_amount"] is None
+    assert row["reasons"]["insufficient_usage"] == "2"

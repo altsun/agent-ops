@@ -1,0 +1,4 @@
+interface:
+  display_name: "Capture Knowledge"
+  short_description: "Save durable lessons to the Documents repository"
+  default_prompt: "Use $capture-knowledge to save the important, reusable knowledge from this work in the Documents repository."
