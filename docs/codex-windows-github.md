@@ -1,25 +1,26 @@
 # Codex configuration and GitHub connectivity on Windows
 
-Keep `default_permissions = "repo-secrets"` and
-`approvals_reviewer = "auto_review"` above the first table in
-[`.codex/config.toml`](https://github.com/altsun/agent-ops/blob/ea7616090434f3c56963d5253063b0d721441331/.codex/config.toml). The first setting selects the
-profile that denies reads of matching environment and credential paths. The
-second selects the reviewer for eligible approval requests. The profile
-requires the Windows MXC backend.
+The current [project configuration](../.codex/config.toml) keeps Windows MXC
+and `approvals_reviewer = "auto_review"` but no longer defines or selects
+`repo-secrets`. The repository therefore no longer denies reads of matching
+environment or credential paths by itself. Keep secrets outside the workspace
+or enforce equivalent protections separately.
 
-Codex CLI 0.172.0-alpha.2 loaded both settings together during the earlier
+Codex CLI 0.172.0-alpha.2 loaded the old profile and auto-review during the earlier
 investigation. A configuration layer that defines `[permissions]` without
 `default_permissions` reproduced the feature-override precedence error.
 If Work still reports that error, check the configuration layers loaded by
 that client and restart it after correcting the layer. The affected Work
-layer remains unverified.
+layer remains unverified. If Desktop still reports an undefined `repo-secrets`,
+check for a stale reference in a client-specific configuration layer; changing
+the repository does not change those layers.
 
 ## Git conflict recovery
 
 The stash based on `e9dee48` removed the default profile selection. Main
 commit `ea76160` kept the selection and added auto-review in the same area.
 If applying the stash leaves `.codex/config.toml` unmerged, inspect its
-diff and retain both settings and the current permission rules from main.
+diff and retain the current configuration from main, not the old profile.
 Stage the resolved file with `git add -- .codex/config.toml` and verify that
 `git diff --name-only --diff-filter=U` prints nothing. Check the stash for
 other changes before considering any cleanup.
@@ -45,7 +46,16 @@ chat succeeded with escalation. A fresh agent-ops chat failed under default
 execution and resolved DNS and read GitHub HEAD under escalation, before
 the repository added the explicit reviewer setting.
 
-These observations show a difference between execution sessions. The
+With the revised project configuration, a fresh app-server thread started
+without overrides reported `:workspace` and `auto_review`. Under default
+permissions, DNS and Git both exited 1 (`Access is denied` and
+`getaddrinfo() thread failed to start`, respectively). With `require_escalated`,
+both exited 0: DNS returned `20.6.7.17` and Git read remote `HEAD`. Desktop's
+direct creation path still reported a configuration-layer reference to
+`repo-secrets`; the successful thread was initialized through app-server.
+
+These observations show a difference between execution sessions, not that
+the old profile was the sole cause. The
 Windows component responsible for denying DNS and the effect of changing
 approval mode in an existing chat remain unverified. Repeat the checks in
 a fresh chat when diagnosing recurrence. Keep global Git configuration

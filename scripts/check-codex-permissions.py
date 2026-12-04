@@ -6,7 +6,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import tomllib
 from pathlib import Path
 
 DENIED = [
@@ -31,6 +30,27 @@ DENIED = [
     "nested/.credentials.json",
 ]
 ALLOWED = ["allowed.txt", "nested/allowed.txt"]
+PROTECTED_PROFILE = "fixture-deny"
+FIXTURE_CONFIG = f"""
+default_permissions = "{PROTECTED_PROFILE}"
+
+[windows]
+sandbox = "mxc"
+
+[permissions.{PROTECTED_PROFILE}]
+extends = ":workspace"
+
+[permissions.{PROTECTED_PROFILE}.filesystem.":workspace_roots"]
+"**/.env" = "deny"
+"**/.env.*" = "deny"
+"**/*.env" = "deny"
+"**/credentials" = "deny"
+"**/credentials.*" = "deny"
+"**/credentials-*" = "deny"
+"**/credentials_*" = "deny"
+"**/.credentials" = "deny"
+"**/.credentials.*" = "deny"
+"""
 
 
 def probe(mode: str) -> None:
@@ -54,10 +74,6 @@ def main() -> None:
     if len(sys.argv) == 3 and sys.argv[1] == "--probe":
         probe(sys.argv[2])
         return
-    root = Path(__file__).resolve().parents[1]
-    config = (root / ".codex/config.toml").read_text(encoding="utf-8")
-    default_profile = tomllib.loads(config)["default_permissions"]
-    assert default_profile == "repo-secrets"
     codex = shutil.which("codex")
     if not codex:
         raise RuntimeError("codex must be on PATH")
@@ -70,7 +86,7 @@ def main() -> None:
         (workspace / ".codex").mkdir(parents=True)
         (workspace / ".git").mkdir()
         isolated_codex.mkdir(parents=True)
-        (workspace / ".codex/config.toml").write_text(config, encoding="utf-8")
+        (workspace / ".codex/config.toml").write_text(FIXTURE_CONFIG, encoding="utf-8")
         (isolated_codex / "config.toml").write_text(
             f'[projects.{json.dumps(str(workspace))}]\ntrust_level = "trusted"\n',
             encoding="utf-8",
@@ -106,7 +122,7 @@ def main() -> None:
         for mode in ("baseline", "protected"):
             command = [codex, "sandbox", "-C", str(workspace)]
             # The sandbox CLI requires -P even when the project sets default_permissions.
-            command += ["-P", ":workspace" if mode == "baseline" else default_profile]
+            command += ["-P", ":workspace" if mode == "baseline" else PROTECTED_PROFILE]
             command += [sys.executable, "probe.py", "--probe", mode]
             result = subprocess.run(
                 command,
