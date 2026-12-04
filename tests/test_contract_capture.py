@@ -172,6 +172,21 @@ def test_native_provider_requires_an_exact_codex_config_pair(tmp_path, monkeypat
     assert codex_model_provider(None) is None
 
 
+def test_native_provider_rejects_a_supported_unsupported_ambiguity(tmp_path, monkeypatch):
+    home = tmp_path / "codex-home"
+    home.mkdir()
+    (home / "config.toml").write_text(
+        'model = "shared-model"\n'
+        'model_provider = "openai"\n'
+        '[profiles.local]\n'
+        'model = "shared-model"\n'
+        'model_provider = "local"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    assert codex_model_provider("shared-model") is None
+
+
 def test_native_deepseek_provider_reaches_outbox(tmp_path, event):
     root = tmp_path / "data"
     box = Outbox(root)

@@ -50,9 +50,10 @@ def codex_model_provider(model: Any) -> str | None:
                               profile.get("model_provider", root_provider)))
     matches = {
         provider for candidate, provider in pairs
-        if candidate == model and isinstance(provider, str) and provider in MODEL_PROVIDERS
+        if candidate == model and isinstance(provider, str)
     }
-    return matches.pop() if len(matches) == 1 else None
+    provider = matches.pop() if len(matches) == 1 else None
+    return provider if provider in MODEL_PROVIDERS else None
 
 
 def native_usage(raw: Any) -> dict[str, Any] | None:
