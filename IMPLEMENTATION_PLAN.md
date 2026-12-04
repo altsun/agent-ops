@@ -51,3 +51,9 @@ automatic callback with input 24545 and output 11; its event was acknowledged an
 read back unchanged from the central export after the next scheduled task run.
 No hook/task configuration was changed. Restart/logon and full native acceptance
 remain open. See docs/compatibility.md.
+
+2026-12-04 provider update: exact model/provider pairs from bounded local Codex
+config can now attribute `openai` or `deepseek`; unmatched pairs stay unknown.
+Synthetic outbox, PostgreSQL ingestion and full E2E tests pass. DeepSeek usage is
+collected but remains unpriced until peak/off-peak and holiday pricing can be
+represented exactly. Live DeepSeek callback capture remains unverified.

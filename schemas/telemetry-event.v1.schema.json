@@ -40,7 +40,8 @@
       "anyOf": [
         {
           "enum": [
-            "openai"
+            "openai",
+            "deepseek"
           ]
         },
         {

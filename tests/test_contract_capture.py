@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from jsonschema import ValidationError
 
-from agentops.capture import native_usage, normalize_native
+from agentops.capture import codex_model_provider, native_usage, normalize_native
 from agentops.contract import canonical, validate_event
 from agentops.settings import Settings, save_settings
 from agentops.storage import Outbox
@@ -152,6 +152,54 @@ def capture_process(root: Path, body: bytes, mode="canonical-test"):
     return subprocess.run([sys.executable, "-m", "agentops.capture", mode], input=body,
                           capture_output=True, env={**os.environ, "AGENTOPS_DATA_DIR": str(root)},
                           timeout=10)
+
+
+def test_native_provider_requires_an_exact_codex_config_pair(tmp_path, monkeypatch):
+    home = tmp_path / "codex-home"
+    home.mkdir(exist_ok=True)
+    (home / "config.toml").write_text(
+        'model = "deepseek-flash"\n'
+        'model_provider = "deepseek"\n'
+        '[profiles.openai]\n'
+        'model = "gpt-6.2-sol"\n'
+        'model_provider = "openai"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    assert codex_model_provider("deepseek-flash") == "deepseek"
+    assert codex_model_provider("gpt-6.2-sol") == "openai"
+    assert codex_model_provider("deepseek") is None
+    assert codex_model_provider(None) is None
+
+
+def test_native_deepseek_provider_reaches_outbox(tmp_path, event):
+    root = tmp_path / "data"
+    box = Outbox(root)
+    box.initialize()
+    save_settings(root, Settings(device_id=event["device_id"], api_url="https://example.invalid",
+                                 environment="production"))
+    (tmp_path / ".agentops.yaml").write_text(
+        f"schema_version: 1\nproject:\n  id: {event['project_id']}\n  slug: test\n",
+        encoding="utf-8")
+    codex_home = Path(os.environ["CODEX_HOME"])
+    codex_home.mkdir()
+    (codex_home / "config.toml").write_text(
+        'model = "deepseek-flash"\nmodel_provider = "deepseek"\n',
+        encoding="utf-8")
+    raw = {"hook_event_name": "PostModelRequest", "cwd": str(tmp_path),
+           "session_id": "synthetic-deepseek", "turn_id": "synthetic-turn",
+           "model": "deepseek-flash", "status": "completed",
+           "token_usage": {"input_tokens": 12000, "cached_input_tokens": 8000,
+                           "output_tokens": 2500}}
+    result = capture_process(root, json.dumps(raw).encode(), mode="codex")
+    assert result.returncode == 0 and result.stdout == result.stderr == b""
+    with box.connection() as db:
+        stored = db.execute("SELECT payload_json FROM outbox").fetchone()[0]
+    payload = json.loads(stored)
+    assert payload["model"] == "deepseek-flash"
+    assert payload["model_provider"] == "deepseek"
+    assert payload["usage"]["input_tokens"] == 12000
+    assert os.environ["CODEX_HOME"] not in stored
 
 
 @pytest.mark.parametrize("writes", [0, 3000])
