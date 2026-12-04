@@ -15,6 +15,7 @@ def event():
 def isolated_user_state(tmp_path, monkeypatch):
     monkeypatch.setenv("PYTHON_DOTENV_DISABLED", "1")
     monkeypatch.setenv("AGENTOPS_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex-home"))
     monkeypatch.setenv("PYTHON_KEYRING_BACKEND", "keyring.backends.null.Keyring")
     monkeypatch.delenv("AGENTOPS_UPLOAD_TOKEN", raising=False)
     monkeypatch.delenv("AGENTOPS_REPORT_TOKEN", raising=False)

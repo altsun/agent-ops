@@ -88,6 +88,15 @@ describe.skipIf(!enabled)('real PostgreSQL migrations, ingestion and NUMERIC cos
     expect(data.rows.reduce((n:number,r:{usage_events:string})=>n+Number(r.usage_events),0)).toBe(3);
     expect(data.rows.every((r:{known_amount:unknown})=>r.known_amount===null)).toBe(true);
   });
+  it('accepts DeepSeek usage without inventing a time-tiered price',async()=>{
+    const deepseek=event({model_provider:'deepseek',model:'deepseek-flash'});
+    expect((await ingest([deepseek]))[0].status).toBe('accepted');
+    expect(await evaluations()).toEqual([
+      {status:'unpriced',amount:null,metric:'api_equivalent'}
+    ]);
+    expect((await report()).rows[0]).toMatchObject({usage_events:'1',unpriced_events:'1',
+      known_amount:null});
+  });
   it('reasoning subset never adds cost; failed requests retain reported usage',async()=>{
     await ingest([event(),event({status:'failed',usage:{...fixture.event.usage,reasoning_output_tokens:1200}})]);
     expect((await evaluations()).map(r=>r.amount)).toEqual(['0.029600000000','0.029600000000']);

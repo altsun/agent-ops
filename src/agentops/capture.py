@@ -1,8 +1,10 @@
 """Minimal fail-open hook entrypoint: bounded stdin, sanitization, local durability only."""
 
 import json
+import os
 import re
 import sys
+import tomllib
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -16,9 +18,42 @@ from agentops.paths import data_root
 from agentops.storage import Outbox
 
 MAX_INPUT = 1024 * 1024
+MAX_CODEX_CONFIG = 65536
+MODEL_PROVIDERS = frozenset({"openai", "deepseek"})
 KINDS = {"SessionStart": "session.started", "PostModelRequest": "model.request.finished",
          "Stop": "turn.stopped", "SessionEnd": "session.ended",
          "Interrupt": "session.interrupted"}
+
+
+def codex_model_provider(model: Any) -> str | None:
+    """Resolve only an exact model/provider pair from bounded local Codex config."""
+    if not isinstance(model, str):
+        return None
+    home = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
+    try:
+        with (home / "config.toml").open("rb") as stream:
+            body = stream.read(MAX_CODEX_CONFIG + 1)
+        if len(body) > MAX_CODEX_CONFIG:
+            return None
+        config = tomllib.loads(body.decode("utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError):
+        return None
+    if not isinstance(config, dict):
+        return None
+    root_model, root_provider = config.get("model"), config.get("model_provider")
+    pairs = [(root_model, root_provider)]
+    profiles = config.get("profiles")
+    if isinstance(profiles, dict):
+        for profile in profiles.values():
+            if isinstance(profile, dict):
+                pairs.append((profile.get("model", root_model),
+                              profile.get("model_provider", root_provider)))
+    matches = {
+        provider for candidate, provider in pairs
+        if candidate == model and isinstance(provider, str)
+    }
+    provider = matches.pop() if len(matches) == 1 else None
+    return provider if provider in MODEL_PROVIDERS else None
 
 
 def native_usage(raw: Any) -> dict[str, Any] | None:
@@ -84,16 +119,18 @@ def normalize_native(raw: dict[str, Any], device_id: str) -> dict[str, Any]:
         raise ValueError("unsupported_hook")
     project = project_at(Path(raw.get("cwd", ".")).resolve())
     telemetry = project.get("telemetry", {})
+    model = raw.get("model")
     stamp = datetime.now(UTC).isoformat().replace("+00:00", "Z")
     event: dict[str, Any] = {
         "schema_version": 1, "event_id": str(uuid4()), "event_kind": kind,
         "device_id": device_id, "project_id": project["project"]["id"],
         "project_slug": project["project"]["slug"], "agent_provider": "codex",
-        "model_provider": "openai", "account_alias": telemetry.get("account_alias"),
+        "model_provider": codex_model_provider(model),
+        "account_alias": telemetry.get("account_alias"),
         "native_session_id": raw.get("session_id"), "native_turn_id": raw.get("turn_id"),
         "native_agent_id": raw.get("agent_id"), "native_attempt_id": None,
         "source_record_id": None, "source": "codex_native_hook", "adapter_version": "0.1.0",
-        "agent_version": None, "model": raw.get("model"), "observed_effort": None,
+        "agent_version": None, "model": model, "observed_effort": None,
         "billing_mode": telemetry.get("billing_mode", "unknown"),
         "billing_mode_source": "user_config" if "billing_mode" in telemetry else "unknown",
         "status": raw.get("status", "unknown") if kind == "model.request.finished" else "unknown",

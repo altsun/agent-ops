@@ -80,3 +80,18 @@ Runtime evidence: Python 3.12.0 / SQLite 3.42.0; Node 22.23.4 installed locally 
 this test session; PostgreSQL 17.4 Docker image. SQLite runtime is also reported by `agentops status`.
 Rollback journal + synchronous=FULL is deliberate; no WAL support claim is made.
 See [ADR 001](decisions/001-m0-m1-boundaries.md).
+
+## DeepSeek provider attribution (2026-12-04)
+
+The official `PostModelRequest` input exposes the model but not its provider.
+Capture therefore reads only the bounded `$CODEX_HOME/config.toml` (or the default
+Codex home) and attributes a request only when the observed model exactly matches
+a top-level or profile model/provider pair. Supported wire providers are `openai`
+and `deepseek`; unmatched or ambiguous pairs remain `null`. The config contents
+and path are never added to telemetry, and tests use an isolated `CODEX_HOME`.
+
+DeepSeek usage remains fully collectible. Cost stays `unpriced` because DeepSeek's
+official API price has peak/off-peak windows and Chinese-holiday exclusions, which
+the current exact, calendar-free price evaluator cannot represent without guessing.
+See the official [model-request hook input](https://github.com/openai/codex/blob/70b3bb6d8814ab3f2045238b4ae14c43da99783b/codex-rs/hooks/src/events/model_request.rs)
+and [DeepSeek pricing](https://api-docs.deepseek.com/quick_start/pricing/).

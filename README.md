@@ -15,6 +15,10 @@ counts also matched its reported turn usage. Scheduler restart/logon behavior an
 live retries remain open M2 checks.
 The native receiver preserves unknown usage instead of guessing fields. This
 version-specific evidence is not a claim of full native support.
+Provider attribution is limited to exact OpenAI/DeepSeek model-provider pairs
+read from the bounded local Codex `config.toml`; unmatched models remain unknown.
+DeepSeek token usage is reported, while its time-tiered API price remains unpriced
+until the cost engine supports those tiers and holiday calendars.
 There is no daily `collect` workflow. See [compatibility](docs/compatibility.md)
 and [test evidence](docs/validation.md). To check one installed Codex session on
 demand, see the [opt-in callback probe](docs/codex-callback-probe.md).

@@ -341,3 +341,23 @@ against NextRunTime and retry/lease eligibility. Run a separate observation
 around an already planned reboot to distinguish reboot recovery from logon
 recovery. Separately verify one expected callback per attempt on each
 surface, since delivery idempotency only applies to matching event IDs.
+
+## DeepSeek provider tracking (2026-12-04)
+
+- Added `deepseek` to the canonical event schema and regenerated the TypeScript
+  validators. Capture reads a bounded local Codex `config.toml` and assigns the
+  provider only for an exact model/provider pair; ambiguous or unmatched models
+  remain `null`. Tests isolate `CODEX_HOME`, so user configuration is not read.
+- Synthetic capture-to-outbox test: `deepseek-flash` with
+  `model_provider=deepseek` retained input/cache/output usage, stored the provider,
+  and did not persist the isolated Codex home path.
+- Python non-E2E suite: 167 passed, 2 skipped, 2 E2E deselected; five subtests
+  passed. Ruff and mypy passed. TypeScript/Vitest: 26 passed, 21 database tests
+  skipped in the non-database run. `npm run build` passed.
+- Local PostgreSQL 17.4 integration: 14 passed, including an accepted
+  `deepseek-flash` event with an `unpriced` evaluation and null amount.
+  Synthetic end-to-end HTTP/queue/report test: 2 passed. The disposable test
+  container was stopped afterward; the named test volume was retained.
+- No live DeepSeek provider request, production migration, deployment, global hook
+  or scheduled task was installed. Unit attribution uses official hook structure
+  plus isolated local config; a real DeepSeek hook capture remains a release gate.
