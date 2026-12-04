@@ -1,0 +1,4 @@
+interface:
+  display_name: "GitHub PR Workflow"
+  short_description: "Investigate, fix, test, and review GitHub PRs"
+  default_prompt: "Use $github-pr-workflow to investigate the repository or pull request, verify the evidence, and perform only the authorized changes."
