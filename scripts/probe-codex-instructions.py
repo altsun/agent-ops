@@ -78,6 +78,12 @@ def provider(markers):
 
         def do_POST(self):
             if self.path != "/v1/responses":
+                try:
+                    size = int(self.headers.get("Content-Length", "0"))
+                    if 0 < size <= 4_000_000:
+                        self.rfile.read(size)
+                except (ValueError, OSError):
+                    pass
                 self.reject(404)
                 return
             try:
