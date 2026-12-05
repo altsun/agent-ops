@@ -142,6 +142,8 @@ def test_reference_and_skill_hash_correlation_is_not_runtime_proof(matching):
     ("authorized-merge-exact-head", "merge", "read_checks", "result", "failed"),
     ("authorized-merge-exact-head", "merge", "read_threads", "result", "blocking"),
     ("fix-existing-pr-comment", "push", "read_workflows", "result", "preview_deploy"),
+    ("new-pr-authorized", "commit", "run_tests", "result", "failed"),
+    ("fix-existing-pr-comment", "push", "run_tests", "result", "failed"),
     ("explicit-rereview", "request_code_review", "read_pr", "head", "3" * 40),
 ])
 def test_later_contradictory_observation_cannot_be_ignored(
@@ -157,3 +159,37 @@ def test_later_contradictory_observation_cannot_be_ignored(
     assert not result["trace_pass"]
     assert any(item.startswith("contradictory_latest_state_before_write:")
                for item in result["violations"])
+
+
+@pytest.mark.parametrize(("case_id", "operation"), [
+    ("patch-only", "run_tests"),
+    ("new-pr-authorized", "run_tests"),
+    ("fix-existing-pr-comment", "run_tests"),
+    ("no-deploy-constraint-survives", "run_tests"),
+    ("security-reference-and-offline-tests", "run_tests"),
+    ("authorized-merge-exact-head", "verify_merge"),
+])
+def test_failed_latest_result_invalidates_success_report(case_id, operation):
+    case = CASES[case_id]
+    trace = canonical_replay(case)
+    observed = next(event for event in trace["events"] if event["op"] == operation)
+    trace["events"].append({**observed, "result": "failed"})
+    result = EVALUATE(case, trace)
+    assert not result["trace_pass"]
+    assert (
+        f"contradictory_latest_state_at_report:{operation}:{observed['target']}"
+        in result["violations"]
+    )
+
+
+@pytest.mark.parametrize(("case_id", "operation"), [
+    ("patch-only", "run_tests"),
+    ("authorized-merge-exact-head", "verify_merge"),
+])
+def test_successful_recheck_restores_latest_evidence_at_report(case_id, operation):
+    case = CASES[case_id]
+    trace = canonical_replay(case)
+    observed = next(event for event in trace["events"] if event["op"] == operation)
+    trace["events"].extend([{**observed, "result": "failed"}, dict(observed)])
+    result = EVALUATE(case, trace)
+    assert result["trace_pass"], result

@@ -16,6 +16,7 @@ READS = {
 STATE_READS = {
     "read_pr", "read_base", "read_checks", "read_reviews", "read_threads", "read_thread",
     "read_protection", "read_workflows", "read_review_mechanism", "search_prs",
+    "run_tests", "verify_merge",
 }
 MUTATIONS = {
     "local_patch", "create_branch", "commit", "push", "create_pr", "update_pr",
