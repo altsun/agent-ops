@@ -1,0 +1,65 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "DeepSeek preview catalog storage import (offline/admin SQL only)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "import_id", "schedule_id", "pricing_evidence_sha256", "calendar_evidence_sha256", "catalog"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "import_id": {"type": "string", "format": "uuid", "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"},
+    "schedule_id": {"$ref": "#/definitions/id"},
+    "pricing_evidence_sha256": {"$ref": "#/definitions/digest"},
+    "calendar_evidence_sha256": {"$ref": "#/definitions/digest"},
+    "catalog": {
+      "type": "object", "additionalProperties": false,
+      "required": ["schema_version", "prototype_only", "currency", "unit", "source_url", "verified_at", "versions", "calendar"],
+      "properties": {
+        "schema_version": {"const": 1}, "prototype_only": {"const": true},
+        "currency": {"const": "USD"}, "unit": {"const": "per_million_tokens"},
+        "source_url": {"$ref": "#/definitions/url"},
+        "verified_at": {"$ref": "#/definitions/timestamp"},
+        "versions": {"type": "array", "minItems": 1, "maxItems": 100, "items": {"$ref": "#/definitions/version"}},
+        "calendar": {"$ref": "#/definitions/calendar"}
+      }
+    }
+  },
+  "definitions": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"},
+    "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "url": {"type": "string", "format": "uri", "maxLength": 512, "pattern": "^https://[A-Za-z0-9.-]+(:[0-9]+)?([/?][^\\s#]*)?$"},
+    "timestamp": {
+      "type": "string", "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,6})?(Z|[+-]((0[0-9]|1[0-3]):[0-5][0-9]|14:00))$",
+      "not": {"pattern": "-00:00$"}
+    },
+    "date": {"type": "string", "format": "date", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+    "rate": {"type": "string", "pattern": "^(0|[1-9][0-9]{0,17})(\\.[0-9]{1,12})?$"},
+    "rates": {
+      "type": "object", "additionalProperties": false,
+      "required": ["cache_hit", "cache_miss", "output"],
+      "properties": {"cache_hit": {"$ref": "#/definitions/rate"}, "cache_miss": {"$ref": "#/definitions/rate"}, "output": {"$ref": "#/definitions/rate"}}
+    },
+    "version": {
+      "type": "object", "additionalProperties": false,
+      "required": ["version_id", "models", "effective_from", "effective_to", "peak", "off_peak"],
+      "properties": {
+        "version_id": {"$ref": "#/definitions/id"},
+        "models": {"type": "array", "minItems": 1, "maxItems": 4, "uniqueItems": true,
+          "items": {"enum": ["deepseek-flash", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp", "deepseek-v4-pro"]}},
+        "effective_from": {"$ref": "#/definitions/timestamp"},
+        "effective_to": {"$ref": "#/definitions/timestamp"},
+        "peak": {"$ref": "#/definitions/rates"}, "off_peak": {"$ref": "#/definitions/rates"}
+      }
+    },
+    "calendar": {
+      "type": "object", "additionalProperties": false,
+      "required": ["calendar_id", "timezone", "source_url", "coverage_from", "coverage_to", "holidays_inclusive"],
+      "properties": {
+        "calendar_id": {"$ref": "#/definitions/id"}, "timezone": {"const": "Asia/Shanghai"},
+        "source_url": {"$ref": "#/definitions/url"},
+        "coverage_from": {"$ref": "#/definitions/date"}, "coverage_to": {"$ref": "#/definitions/date"},
+        "holidays_inclusive": {"type": "array", "maxItems": 366, "items": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"$ref": "#/definitions/date"}}}
+      }
+    }
+  }
+}
