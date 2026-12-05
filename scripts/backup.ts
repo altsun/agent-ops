@@ -7,7 +7,11 @@ const tables: Record<string,string[]>={
   schema_migrations:[],devices:[],projects:[],sessions:[],telemetry_events:[],
   pricing_request_attestations:[],price_versions:['input_rate','cached_input_rate','output_rate'],
   cost_evaluations:['amount'],expenses:['amount'],budgets:[],budget_notifications:[],
-  admin_imports:[],reprice_operations:[]
+  admin_imports:[],reprice_operations:[],
+  deepseek_catalog_imports:[],deepseek_calendar_versions:[],deepseek_schedule_versions:[],
+  deepseek_rate_versions:['peak_cache_hit','peak_cache_miss','peak_output',
+    'off_peak_cache_hit','off_peak_cache_miss','off_peak_output'],
+  deepseek_rate_models:[],deepseek_billing_attestations:[]
 };
 const output=process.argv[2];
 if(!output || !process.env.DATABASE_URL) throw new Error('Output and DATABASE_URL required');
