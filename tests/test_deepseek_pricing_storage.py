@@ -22,7 +22,6 @@ DEVICE = '6fc10549-5505-4c66-b706-d19ee6c8db91'
 PROJECT = '44899394-3ff5-4152-ab9c-cdbe4536fc10'
 
 
-
 def test_portable_backup_covers_deepseek_evidence():
     migration = (ROOT / 'db/migrations/006_deepseek_pricing_storage.sql').read_text(
         encoding='utf-8'
@@ -198,16 +197,42 @@ def rejection(statement, code, message=None):
 
 def synthetic_event(eid=EID, **overrides):
     return {
-        'schema_version': 1, 'event_id': eid, 'device_id': DEVICE, 'project_id': PROJECT,
-        'project_slug': 'synthetic', 'event_kind': 'model.request.finished',
-        'occurred_at': '2026-12-07T04:00:02Z', 'billing_mode': 'api_metered',
-        'model_provider': 'deepseek', 'model': 'deepseek-flash', 'agent_provider': 'codex',
-        'source': 'normalized_import', 'status': 'completed',
-        'usage': {'semantics': 'attempt_delta', 'quality': 'reported', 'input_tokens': 12000,
-                  'cached_input_tokens': 8000, 'output_tokens': 2500,
-                  'reasoning_output_tokens': 1000, 'cache_write_input_tokens': 0},
-        **overrides,
+        'synthetic': True,
+        'event': {
+            'schema_version': 1, 'event_id': eid, 'device_id': DEVICE, 'project_id': PROJECT,
+            'project_slug': 'synthetic', 'event_kind': 'model.request.finished',
+            'occurred_at': '2026-12-07T04:00:02Z', 'billing_mode': 'api_metered',
+            'model_provider': 'deepseek', 'model': 'deepseek-flash', 'agent_provider': 'codex',
+            'source': 'normalized_import', 'status': 'completed',
+            'usage': {'semantics': 'attempt_delta', 'quality': 'reported', 'input_tokens': 12000,
+                      'cached_input_tokens': 8000, 'output_tokens': 2500,
+                      'reasoning_output_tokens': 1000, 'cache_write_input_tokens': 0},
+            **overrides,
+        },
     }
+
+
+def unwrap_synthetic_event(fixture):
+    assert fixture['synthetic'] is True
+    assert 'synthetic' not in fixture['event']
+    return fixture['event']
+
+
+@pytest.mark.parametrize('provider,model', [
+    ('deepseek', 'deepseek-flash'),
+    ('openai', 'gpt-6.2-sol'),
+])
+def test_generated_event_has_external_synthetic_metadata(provider, model):
+    fixture = synthetic_event(model_provider=provider, model=model)
+    assert fixture['synthetic'] is True
+    event = unwrap_synthetic_event(fixture)
+    assert event['model_provider'] == provider
+    assert event['model'] == model
+    assert 'synthetic' not in event
+    with pytest.raises(AssertionError):
+        unwrap_synthetic_event({**fixture, 'synthetic': False})
+    with pytest.raises(AssertionError):
+        unwrap_synthetic_event({**fixture, 'event': {**event, 'synthetic': True}})
 
 
 def test_postgresql_storage(pg):
@@ -281,7 +306,7 @@ def test_postgresql_storage(pg):
        + assertion('(SELECT count(*) FROM deepseek_rate_versions)=3'))
 
     # Use real ingest and reprice routines, not just direct event fixture inserts.
-    e = synthetic_event()
+    e = unwrap_synthetic_event(synthetic_event())
     # An envelope timestamp, even if plausible, must not generate an attestation.
     e['billing_timestamp'] = '2026-12-07T01:00:00Z'
     accepted = pg(f"SELECT ingest_events({lit([e])},'{DEVICE}',true);")
@@ -340,7 +365,9 @@ def test_postgresql_storage(pg):
 
     # The existing GPT-6.2 gate still requires its own independent attestation.
     gpt_id = str(UUID(int=202))
-    gpt = synthetic_event(gpt_id, model_provider='openai', model='gpt-6.2-sol')
+    gpt = unwrap_synthetic_event(
+        synthetic_event(gpt_id, model_provider='openai', model='gpt-6.2-sol')
+    )
     openai_rate = {**flat, 'price_id': str(UUID(int=203)), 'model_provider': 'openai',
                    'model_id': 'gpt-6.2-sol'}
     pg(f"SELECT import_admin('pricing',{lit([openai_rate])},false);")
