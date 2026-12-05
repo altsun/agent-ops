@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -19,6 +20,30 @@ ROOT = Path(__file__).resolve().parents[1]
 EID = '1a90db91-0fb0-4908-8b29-57238bfeb714'
 DEVICE = '6fc10549-5505-4c66-b706-d19ee6c8db91'
 PROJECT = '44899394-3ff5-4152-ab9c-cdbe4536fc10'
+
+
+
+def test_portable_backup_covers_deepseek_evidence():
+    migration = (ROOT / 'db/migrations/006_deepseek_pricing_storage.sql').read_text(
+        encoding='utf-8'
+    )
+    backup = (ROOT / 'scripts/backup.ts').read_text(encoding='utf-8')
+    expected = {}
+    for name, definition in re.findall(
+        r'CREATE TABLE (deepseek_\w+)\((.*?)\n\);', migration, re.DOTALL
+    ):
+        expected[name] = set(re.findall(
+            r'^\s*(\w+)\s+numeric\s*\(', definition, re.MULTILINE | re.IGNORECASE
+        ))
+    assert len(expected) == 6
+    assert len(expected['deepseek_rate_versions']) == 6
+    actual = {
+        name: set(re.findall(r"'(\w+)'", columns))
+        for name, columns in re.findall(r'\b(deepseek_\w+):\s*\[([^\]]*)\]', backup)
+    }
+    assert actual == expected
+    # The backup CLI's shared decimal override must preserve NUMERIC as text.
+    assert 'r.${c}::text' in backup
 
 
 def request():
