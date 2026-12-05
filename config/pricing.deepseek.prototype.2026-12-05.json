@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "prototype_only": true,
+  "currency": "USD",
+  "unit": "per_million_tokens",
+  "source_url": "https://api-docs.deepseek.com/quick_start/pricing/",
+  "verified_at": "2026-12-05T01:36:00Z",
+  "versions": [
+    {
+      "version_id": "deepseek-flash-2026-12-05-preview",
+      "models": ["deepseek-flash", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp"],
+      "effective_from": "2026-12-05T01:36:00Z",
+      "effective_to": "2026-12-31T16:00:00Z",
+      "peak": {"cache_hit": "0.006", "cache_miss": "0.30", "output": "1.20"},
+      "off_peak": {"cache_hit": "0.003", "cache_miss": "0.15", "output": "0.60"}
+    },
+    {
+      "version_id": "deepseek-v4-pro-2026-12-05-preview",
+      "models": ["deepseek-v4-pro"],
+      "effective_from": "2026-12-05T01:36:00Z",
+      "effective_to": "2026-12-31T16:00:00Z",
+      "peak": {"cache_hit": "0.044", "cache_miss": "1.32", "output": "3.96"},
+      "off_peak": {"cache_hit": "0.022", "cache_miss": "0.66", "output": "1.98"}
+    }
+  ],
+  "calendar": {
+    "calendar_id": "cn-state-council-2026-preview",
+    "timezone": "Asia/Shanghai",
+    "source_url": "https://en.bjhd.gov.cn/workinginhaidian/supportingservices/publicholidays/202512/t20251211_4797062.shtml",
+    "coverage_from": "2026-01-01",
+    "coverage_to": "2027-01-01",
+    "holidays_inclusive": [
+      ["2026-01-01", "2026-01-03"], ["2026-02-15", "2026-02-23"],
+      ["2026-04-04", "2026-04-06"], ["2026-05-01", "2026-05-05"],
+      ["2026-06-19", "2026-06-21"], ["2026-09-25", "2026-09-27"],
+      ["2026-10-01", "2026-10-07"]
+    ]
+  }
+}
