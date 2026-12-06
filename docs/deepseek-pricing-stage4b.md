@@ -130,3 +130,15 @@ lookups per DeepSeek priced event. A higher-throughput design is not proven.
 
 No paid API, production database access, remote workflow, push, merge or deploy
 is needed or authorized by this patch. Keep DeepSeek production usage unpriced.
+
+## Load measurement companion
+
+[Run the opt-in benchmark and review its evidence](deepseek-stage4b-load-verification.md).
+The harness runs the original stress test and an instrumented disposable cluster;
+it is not added to normal CI. CI run [47608453176](https://github.com/altsun/agent-ops/actions/runs/47608453176)
+passed on the original PR head `e49d7471a0da01bc397a35ff4fbc5188eaccf5aa`:
+Ubuntu reported 387 passed, 2 deselected, including all four Stage 4B tests.
+Windows client and API/database jobs also passed. The load test used its default
+10,001 events. The 100,000-event run and actual performance review remain open
+merge gates; CI evidence for the original head does not establish results for a
+later head. Production remains unpriced.
