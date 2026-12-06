@@ -33,7 +33,7 @@
     "ajv-formats": "3.0.1",
     "esbuild": "0.28.2",
     "tsx": "4.23.15",
-    "typescript": "5.8.2",
+    "typescript": "7.0.2",
     "vitest": "5.1.2"
   }
 }
