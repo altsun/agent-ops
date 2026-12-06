@@ -214,3 +214,29 @@ def test_doctor_checks_scheduler_without_installing(tmp_path, monkeypatch, event
     result = runner.invoke(cli.app, ["doctor"])
     assert result.exit_code == 0, result.output
     assert json.loads(result.stdout)["scheduler"] == state
+
+
+def test_review_report_uses_only_requested_file(tmp_path, monkeypatch):
+    sample = tmp_path / "review.jsonl"
+    sample.write_text(json.dumps({
+        "sample_id": "R1",
+        "workflow": "codex",
+        "change_kind": "fix",
+        "size": "small",
+        "review_state": "complete",
+        "active_review_seconds": 180,
+        "rework_required": True,
+    }) + "\n", encoding="utf-8")
+
+    def disallow(*args, **kwargs):
+        pytest.fail("review-report must not resolve settings, credentials or HTTP clients")
+
+    monkeypatch.setattr(cli, "load_settings", disallow)
+    monkeypatch.setattr(cli, "token", disallow)
+    monkeypatch.setattr(httpx, "Client", disallow)
+    result = runner.invoke(cli.app, ["review-report", str(sample)])
+    assert result.exit_code == 0, result.output
+    cohort, = json.loads(result.stdout)["cohorts"]
+    assert cohort["median_active_review_seconds"] == 180
+    assert cohort["rework_rate_bps"] == 10000
+    assert "sample_id" not in result.stdout

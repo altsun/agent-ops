@@ -72,6 +72,20 @@ def expenses_report(start: Annotated[str, typer.Option("--from")],
     typer.echo(json.dumps(read_report("/v1/expenses", {"from": start, "to": end})))
 
 
+@app.command("review-report")
+def local_review_report(path: Path) -> None:
+    """Summarize manual PR review samples without credentials or network access."""
+    from agentops.review_metrics import ReviewInputError, review_report
+
+    try:
+        result = review_report(path)
+    except ReviewInputError as error:
+        raise typer.BadParameter(str(error)) from None
+    except OSError:
+        raise typer.BadParameter("cannot read review sample") from None
+    typer.echo(json.dumps(result))
+
+
 @app.command("quality")
 def quality_report() -> None:
     from agentops.management import read_report
