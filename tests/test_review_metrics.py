@@ -122,6 +122,19 @@ class ReviewMetricsTests(unittest.TestCase):
         self.assertEqual(failure.stdout, "")
         self.assertNotIn("R1", failure.stderr)
 
+    def test_example_marks_synthetic_outside_strict_row_schema(self) -> None:
+        example = ROOT / "docs" / "examples" / "pr-review-synthetic.jsonl"
+        metadata = json.loads(example.with_suffix(".metadata.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(metadata), {"fixture", "synthetic"})
+        self.assertIs(metadata["synthetic"], True)
+        self.assertEqual(metadata["fixture"], example.name)
+        self.assertEqual(sum(c["samples"] for c in review_report(example)["cohorts"]), 6)
+
+        # A marker inside a report row would fail the strict production input schema.
+        self.write(valid(synthetic=True))
+        with self.assertRaisesRegex(ReviewInputError, "expected exactly"):
+            review_report(self.path)
+
     def test_exhaustive_model_with_independent_reference(self) -> None:
         # Domain includes unknown, zero, both outcomes, two strata and pending reviews.
         row_classes = [

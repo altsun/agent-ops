@@ -9,6 +9,10 @@ uv run agentops review-report docs/examples/pr-review-synthetic.jsonl
 PYTHONPATH=src python -m agentops.review_metrics docs/examples/pr-review-synthetic.jsonl
 ```
 
+The bundled example is marked as synthetic in its
+[companion metadata](examples/pr-review-synthetic.metadata.json). The marker
+stays outside the input schema; pass only the JSONL file to the report.
+
 Use one UTF-8 JSON object per line and one row per PR. Start with a representative
 batch that includes unfinished and abandoned reviews; do not select only merged PRs.
 Review the same kind and size of changes over the same sampling window.
