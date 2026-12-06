@@ -124,6 +124,10 @@ Project tables resolve names from the project registry and retain IDs; names abs
 from the registry response are shown as unknown. Token columns use k (1 k = 1,000
 tokens), with three decimal places. JSON/CSV keep exact original token counts.
 
+Measure active human PR review time and rework with the offline
+[`agentops review-report` guide](docs/pr-review-metrics.md). It reads an explicit local
+sample and does not send telemetry.
+
 Rules/skills distribution is available through `agentops sync <trusted-checkout>`
 and `agentops config status/rollback`; preview is the default. See
 [configuration](docs/configuration.md) for profiles, pinned revisions and adoption,
