@@ -240,3 +240,43 @@ def test_review_report_uses_only_requested_file(tmp_path, monkeypatch):
     assert cohort["median_active_review_seconds"] == 180
     assert cohort["rework_rate_bps"] == 10000
     assert "sample_id" not in result.stdout
+
+
+@pytest.mark.parametrize("live", [False, True])
+def test_dashboard_cli_makes_only_explicit_report_reads(monkeypatch, live):
+    from agentops import dashboard
+
+    calls = []
+    demo = dashboard.demo_data("model")
+
+    def fake_report(metric, group, start, end, timezone, endpoint):
+        calls.append((metric, group, endpoint))
+        return demo.usage if endpoint == "/v1/usage" else demo.costs
+
+    class FakeServer:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return None
+
+        def serve_forever(self):
+            return None
+
+    def fake_server(loader, port):
+        assert port == 0
+        data = loader("model")
+        assert data.synthetic is not live
+        assert data.review is None or not live
+        return FakeServer(), "http://127.0.0.1:1234/private/"
+
+    monkeypatch.setattr(cli, "report_data", fake_report)
+    monkeypatch.setattr(dashboard, "create_dashboard_server", fake_server)
+    args = ["dashboard", "--live"] if live else ["dashboard"]
+    result = runner.invoke(cli.app, args)
+    assert result.exit_code == 0, result.output
+    assert "Open privately on this computer" in result.stdout
+    assert calls == (
+        [("api-equivalent", "model", "/v1/usage"), ("api-equivalent", "model", "/v1/costs")]
+        if live else []
+    )
