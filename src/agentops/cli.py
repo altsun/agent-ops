@@ -86,6 +86,50 @@ def local_review_report(path: Path) -> None:
     typer.echo(json.dumps(result))
 
 
+@app.command()
+def dashboard(
+    live: bool = False,
+    port: Annotated[int, typer.Option(min=0, max=65535)] = 0,
+    start: Annotated[str | None, typer.Option("--from")] = None,
+    end: Annotated[str | None, typer.Option("--to")] = None,
+    timezone: str = "Asia/Ho_Chi_Minh",
+    review_file: Path | None = None,
+) -> None:
+    """Serve a read-only local dashboard; default to synthetic demo data."""
+    from agentops.dashboard import DashboardData, Group, create_dashboard_server, demo_data
+    from agentops.review_metrics import review_report
+
+    if not live and (start is not None or end is not None or review_file is not None):
+        raise typer.BadParameter("date filters and --review-file require --live")
+    if (start is None) != (end is None):
+        raise typer.BadParameter("provide both --from and --to")
+
+    def load(group: Group) -> DashboardData:
+        if not live:
+            return demo_data(group)
+        usage = report_data("api-equivalent", group, start, end, timezone, "/v1/usage")
+        costs = report_data("api-equivalent", group, start, end, timezone, "/v1/costs")
+        names: dict[str, str] = {}
+        if group == "project":
+            from agentops.management import read_report
+
+            names = {p["id"]: p["slug"] for p in read_report("/v1/projects")["rows"]}
+        reviews = dict(review_report(review_file)) if review_file is not None else None
+        return DashboardData(usage, costs, names, reviews)
+
+    try:
+        server, url = create_dashboard_server(load, port)
+    except OSError:
+        raise typer.BadParameter("cannot bind the local dashboard") from None
+    with server:
+        typer.echo(f"Open privately on this computer: {url}")
+        typer.echo("Press Ctrl+C to close. Do not share this URL.")
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
 @app.command("quality")
 def quality_report() -> None:
     from agentops.management import read_report
