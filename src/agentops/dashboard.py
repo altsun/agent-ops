@@ -198,11 +198,11 @@ def render_dashboard(data: DashboardData, group: Group) -> str:
         current = ' aria-current="page"' if group == key else ""
         tabs.append(f'<a href="?group={key}"{current}>{label}</a>')
     cards = []
-    for key, label in (
+    for metric_key, label in (
         ("usage_events", "Lượt gọi đã nhận"), ("usage_available_events", "Có cả input và output"),
         ("input_tokens", "Token vào đã biết"), ("output_tokens", "Token ra đã biết"),
     ):
-        value = _number(_known_sum(usage, key))
+        value = _number(_known_sum(usage, metric_key))
         cards.append(f'<div class="card"><small>{label}</small><strong>{value}</strong></div>')
     source = "Dữ liệu giả lập · xem thử" if data.synthetic else "Riêng tư · dữ liệu đã nhận"
     dates = " → ".join(_text(data.usage[key]) for key in ("from", "to"))
@@ -283,7 +283,8 @@ def _handler(loader: Loader, ticket: str) -> type[BaseHTTPRequestHandler]:
             self.wfile.write(body)
 
         def do_GET(self) -> None:
-            host = f"127.0.0.1:{self.server.server_port}"
+            server = cast(ThreadingHTTPServer, self.server)
+            host = f"127.0.0.1:{server.server_port}"
             group = select_group(
                 self.requestline.split()[1], expected_host=host, ticket=ticket,
                 host=self.headers.get_all("Host") or [],
