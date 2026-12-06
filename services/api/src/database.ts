@@ -4,7 +4,7 @@ export type Row = Record<string, unknown>;
 export interface Database { query(sql: string, params: unknown[]): Promise<Row[]> }
 export function neonDatabase(url: string): Database {
   const sql = neon(url);
-  return {query: async (text, params) => await sql(text, params) as Row[]};
+  return {query: async (text, params) => await sql.query(text, params) as Row[]};
 }
 
 export type Group = 'project'|'device'|'model'|'day'|'config_revision';
