@@ -42,15 +42,10 @@ The observed attempt usage shape now maps input/cache/output/reasoning; malforme
 and unsupported usage stays unknown. Native capture-to-outbox regression passes.
 Live-provider accounting, persistent trust and VS Code/scheduler acceptance remain open.
 
-2026-11-08 live recheck: installed CLI 0.164.0-alpha.11.1 completed one real
-gpt-6.1-sol request with ordinary existing hook trust and no bypass. Exactly one
-automatic callback matched CLI input/cache/output usage and reached the central
-event export unchanged through the existing scheduler, without manual collect or
-sync. A fresh user-driven VS Code request also produced exactly one completed
-automatic callback with input 24545 and output 11; its event was acknowledged and
-read back unchanged from the central export after the next scheduled task run.
-No hook/task configuration was changed. Restart/logon and full native acceptance
-remain open. See docs/compatibility.md.
+2026-11-08 live recheck: one CLI and one user-driven VS Code smoke check
+confirmed automatic capture and delivery on an existing installation. No hook
+or task changes were made. Restart/logon and full native acceptance remain open.
+Published examples use synthetic usage; see docs/compatibility.md.
 
 2026-12-04 provider update: exact model/provider pairs from bounded local Codex
 config can now attribute `openai` or `deepseek`; unmatched pairs stay unknown.

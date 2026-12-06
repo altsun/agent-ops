@@ -1,21 +1,18 @@
 # Compatibility evidence
 
-Checked 2026-11-08, Windows host. Probe code does not read Codex credentials or
-transcripts. The live CLI uses Codex's existing authentication internally.
+The public evidence uses synthetic usage and does not include account/session
+identifiers or live usage counts. See [validation](validation.md) for the
+scope of the smoke checks.
 
-| Surface | Observed version | Hook capability | Trust | Token mapping | Native smoke |
-|---|---|---|---|---|---|
-| Bundled Codex CLI | `codex-cli 0.164.0-alpha.11.1` | PostModelRequest observed with synthetic and live providers | existing persistent trust; live run used no bypass | synthetic input/cache/output/reasoning; live input/cache/output matched CLI usage | live `gpt-6.1-sol` capture and automatic central delivery passed |
-| VS Code extension | `openai.chatgpt-26.1021.22027-win32-x64` | PostModelRequest observed from a fresh user-driven request | existing trust; configuration unchanged | live input/output recorded; cache/reasoning 0 | live `gpt-6.1-sol` capture and automatic central delivery passed |
-| WSL / remote / cloud | not inspected | unverified | unknown | unverified | not run |
+| Surface | Evidence | Limit |
+|---|---|---|
+| Bundled Codex CLI | Local fixture verifies input/cache/output/reasoning mapping; a single live smoke check captured and delivered a completed callback | Not a billing or restart guarantee |
+| VS Code extension | One user-driven smoke check captured and delivered a completed callback | Not a claim across VS Code versions or devices |
+| WSL / remote / cloud | Not inspected for this smoke check | Unverified |
 
-The running VS Code extension's app-server uses the executable in that extension
-directory. A new user-driven request separately confirmed the VS Code callback.
-The isolated synthetic CLI callback used a temporary test home and loopback
-provider. A subsequent live CLI request reused the already-installed global hook
-and its existing trust; this verification did not install or change hooks/tasks.
-Native session `source=vscode` also occurs for Desktop sessions. Attribution checks
-must use `originator=codex_vscode` to distinguish the extension from Codex Desktop.
+Native session `source=vscode` also occurs for Desktop sessions. Attribution
+checks must use `originator=codex_vscode` to distinguish the extension from
+Codex Desktop.
 
 [Official hooks documentation](https://learn.chatgpt.com/docs/hooks), fetched
 2026-11-08, describes PostModelRequest for each attempt, nullable token_usage,
@@ -48,24 +45,10 @@ reviewed test hooks were enabled with invocation-only hook-trust bypass. This pr
 the native CLI serialization. The separate live check below covers provider usage;
 neither CLI check proves VS Code integration.
 
-Live CLI check: one ephemeral, read-only `gpt-6.1-sol` request completed using
-ordinary hook trust, with no trust bypass or manual collect/sync command. Exactly
-one callback for that CLI session was captured. Input 21375, cached input 0 and
-output 10 matched the CLI's `turn.completed` usage; reasoning output was 0.
-The event became locally acknowledged and was read back unchanged from the central
-event export. The existing owner-account scheduler reported a successful run.
-This verifies this installed CLI/configuration and automatic delivery while the
-owner was logged in; it does not prove restart/logon behavior.
-
-Live VS Code check: the user sent a fixed harmless request in a new Codex chat in
-the registered project. Metadata identified the fresh session as
-originator=codex_vscode, CLI 0.164.0-alpha.11.1. Exactly one completed request event
-was captured automatically: gpt-6.1-sol, input 24545, output 11, cached input and
-reasoning output both 0. No collect command, trust bypass or configuration change
-was used. After the existing task's next scheduled run, the event was acknowledged
-locally and read back unchanged from the central event export. No manual sync was
-invoked. This confirms automatic collection and delivery for this installed
-VS Code version/configuration while the owner is logged in.
+Separately, one CLI run and one user-driven VS Code run on Windows validated
+automatic capture and delivery with existing hook trust. Neither required a
+manual sync or changed the hook or scheduler. These are limited smoke checks;
+use synthetic fixtures for detailed, reproducible examples.
 
 M2 release procedure: obtain approved CLI and VS Code hook invocation separately;
 record exact surface/version/trust, sanitized native callback and SHA-256 checksum;

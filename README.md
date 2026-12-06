@@ -9,10 +9,10 @@ reports aggregate PostgreSQL data. Production uses a Cloudflare Worker and Neon
 HTTP adapter, with the same SQL used by the local TCP adapter.
 
 **Release status:** local synthetic pipeline tested; production not deployed.
-Live Codex CLI and user-driven VS Code requests passed automatic hook capture and
-central delivery using existing hook trust and scheduler configuration. CLI token
-counts also matched its reported turn usage. Scheduler restart/logon behavior and
-live retries remain open M2 checks.
+Individual CLI and VS Code smoke checks passed capture and delivery in one
+installation, not a general compatibility or billing guarantee. Published
+fixtures use synthetic usage; scheduler restart/logon and live retries remain
+open M2 checks.
 The native receiver preserves unknown usage instead of guessing fields. This
 version-specific evidence is not a claim of full native support.
 Provider attribution is limited to exact OpenAI/DeepSeek model-provider pairs
@@ -79,6 +79,10 @@ uv run agentops init --slug my-project --billing-mode chatgpt_subscription
 uv run agentops status
 uv run agentops doctor
 ```
+
+This checkout does not ship an active project manifest. Generate your own with
+`agentops init`. If you already registered this checkout, preserve that manifest
+as a local file before upgrading; do not regenerate its project ID.
 
 Setup creates a random persistent device ID and does not install hooks, schedule
 tasks, import historical data or upload events. The test registry has a fixed
