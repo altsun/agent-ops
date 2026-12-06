@@ -248,39 +248,13 @@ On Windows, `uv run mypy --platform linux`, `uv run mypy --platform win32` and
 
 ## Live CLI and VS Code verification (2026-11-08)
 
-- Ran installed Codex CLI 0.164.0-alpha.11.1 with existing authentication and
-  configuration, `exec --ephemeral --json --sandbox read-only`, and a fixed
-  harmless request forbidding tools and edits. No hook trust bypass was used.
-  Probe code retained only usage/status summaries, not prompts, responses,
-  credentials, raw logs or personal paths in telemetry or committed evidence.
-- CLI exited 0. Its session had exactly one completed PostModelRequest event:
-  model gpt-6.1-sol, input 21375, cached input 0, output 10, reasoning output 0.
-  Input/cache/output matched the CLI turn usage. This single attempt does not
-  validate live retry accounting or a nonzero reasoning/cache subset.
-- The existing global receiver and owner-account scheduled task were already
-  configured. No installation, trust changes, task changes or manual sync occurred.
-  Read-only scheduler inspection reported Ready, LastTaskResult=0, with a recent
-  scheduled run. The exact CLI event became acknowledged locally and matched the
-  central event export as parsed JSON.
-- Initial sandboxed CLI startup and scheduler inspection hit access restrictions;
-  reran the same scoped checks with approved elevated execution. No provider
-  request completed during the restricted startup attempts.
-- Confirmed the running VS Code extension app-server uses the bundled
-  0.164.0-alpha.11.1 executable. Native source metadata alone is insufficient:
-  Desktop sessions also use source=vscode; the extension is distinguished by
-  originator=codex_vscode. Read only session attribution metadata, not transcripts.
-- The user then sent the fixed harmless request in a new VS Code Codex chat.
-  Native metadata identified a fresh originator=codex_vscode session, version
-  0.164.0-alpha.11.1. Exactly one completed request was captured automatically:
-  gpt-6.1-sol, input 24545, output 11, cached input 0, reasoning output 0. No
-  collect command, trust bypass or configuration change was used. After the next
-  existing scheduled run, the event was acknowledged locally and matched the
-  central event export as parsed JSON. No manual sync was invoked. The Computer
-  Use skill forbids automating the Codex extension UI, so the user performed the
-  UI request. The scheduled run at 15:50:28 UTC reported LastTaskResult=0.
-- Repeated local checks after the live smoke: 102 passed, 1 skipped, 1 E2E
-  deselected; Ruff and mypy passed. Scheduler restart/logon, live retries and
-  broader native acceptance remain open.
+One read-only CLI smoke check and one separate user-driven VS Code check
+confirmed automatic capture and delivery on an existing installation. Neither
+installed or changed hooks/tasks or used a manual sync. Public reproducible
+examples use the explicitly synthetic fixtures documented above.
+
+This does not verify restart/logon behavior, retries, other installations, or
+provider billing. See [compatibility](compatibility.md) for what was observed.
 
 ## Repository secret-read permissions (2026-11-08)
 

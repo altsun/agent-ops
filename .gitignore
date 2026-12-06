@@ -14,3 +14,6 @@ __pycache__/
 .local/
 .wrangler/
 coverage/
+
+# Local registration for this checkout; do not commit an active project ID.
+/.agentops.yaml
