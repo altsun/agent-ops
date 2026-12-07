@@ -9,6 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts/deepseek_review_pilot.py"
 FIXTURES = ROOT / "tests/fixtures/reviewer-pilot"
+FIXTURE_FILES = ("manifest.json", "fake-responses.json")
 
 
 class PilotCLI(unittest.TestCase):
@@ -35,6 +36,16 @@ class PilotCLI(unittest.TestCase):
 
     def run_fake(self, digest, *, ok=True):
         return self.command("--simulate", "--approval", digest, "--fake-responses", "FAKE", ok=ok)
+
+    def test_fixtures_are_marked_synthetic_outside_payloads(self):
+        metadata = json.loads((FIXTURES / "metadata.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(metadata["fixtures"]), set(FIXTURE_FILES))
+        for name in FIXTURE_FILES:
+            with self.subTest(fixture=name):
+                self.assertIs(metadata["fixtures"][name]["synthetic"], True)
+                payload = json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+                self.assertNotIn("synthetic", payload)
+        self.assertNotIn("synthetic", self.command()["envelope"])
 
     def test_preview_is_default_and_deterministic(self):
         plan = self.command()
@@ -88,7 +99,8 @@ class PilotCLI(unittest.TestCase):
         self.assertFalse(plan["envelope"]["fits_budget"])
         self.assertIn("reservation budget", self.run_fake(plan["approval_sha256"], ok=False))
         self.manifest["budget_microusd"] = 14400
-        self.assertEqual(self.run_fake(self.command()["approval_sha256"])["remaining_reservation_microusd"], 0)
+        result = self.run_fake(self.command()["approval_sha256"])
+        self.assertEqual(result["remaining_reservation_microusd"], 0)
 
     def test_oversized_duplicate_path_duplicate_pr_and_invalid_fields(self):
         original = copy.deepcopy(self.manifest)

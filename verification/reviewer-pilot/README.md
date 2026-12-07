@@ -4,7 +4,8 @@
 
 Run from the repository root with Python 3.10+. No dependencies, credentials,
 network, or GitHub permissions are needed. All sample PR IDs, SHAs and responses
-below are fictional.
+below are fictional. Both fixture files are tagged `synthetic: true` in the
+adjacent test-only `metadata.json`; the marker stays out of the review envelope.
 
 ```sh
 python scripts/deepseek_review_pilot.py tests/fixtures/reviewer-pilot/manifest.json
@@ -37,7 +38,7 @@ simulation can reserve a not-yet-used case and that remaining budget/calls
 never go below zero. It rejected six deliberately weakened predicates.
 
 Observed on Python 3.12: **101 reachable states, 7,272 guard checks, six negative
-controls rejected**. Nine subprocess tests also passed for the actual CLI,
+controls rejected**. Ten tests also passed for the actual CLI and its test-only metadata,
 including stale digest (repo, PR, SHA, diff, context and budget), skipped
 dependency-only input, private/open/unlisted rejection, bad output anchor,
 budget at/just below the threshold and rejection of all live flags.
