@@ -23,6 +23,9 @@
     }},
     "rules": {"$ref": "#/definitions/selection"},
     "skills": {"$ref": "#/definitions/selection"},
+    "verification": {"type": "object", "additionalProperties": false, "properties": {
+      "coderabbit": {"type": "boolean"}
+    }},
     "context": {"type": "object", "additionalProperties": false, "properties": {
       "project_files": {"type": "array", "maxItems": 100, "items": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "^[^\\r\\n]+$"}}
     }},

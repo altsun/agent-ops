@@ -52,3 +52,61 @@ distributed configuration, not proof that the agent read or invoked a skill.
 
 Model policy labels in `config/model-policies.yaml` are preferences only. No model
 selection or effort control is performed.
+
+## Manual-only CodeRabbit verifier (opt-in prototype)
+
+Four repositories adopted the same verifier at `verification/coderabbit/check_policy.py`
+([vibe-cards #17](https://github.com/altsun/vibe-cards/pull/17),
+[relationships #45](https://github.com/altsun/relationships/pull/45),
+[cv-studio #14](https://github.com/altsun/cv-studio/pull/14),
+[manga-reader #18](https://github.com/altsun/manga-reader/pull/18)). The initial
+catalog copy has Git blob SHA `680cb39b5dd3b5124009fd4822257bdd91c8cc7e`
+and raw SHA-256 `5375fba93c5dac77c6ac2107bed1c52e2442d454416ad082c1f9f14ca7ce7ad6`.
+
+Only a project manifest may select this fixed file; profiles and defaults cannot:
+
+```yaml
+verification:
+  coderabbit: true
+```
+
+Omission or `false` means no verifier selection. The source is
+`catalog/verification/coderabbit/check_policy.py`; the destination is fixed. Sync
+copies UTF-8 text with canonical LF (the catalog pins LF through `.gitattributes`).
+There is no arbitrary path, executable, arguments, remote source or trigger in the
+manifest. Sync, preview, status, recovery and rollback treat the script as data;
+none executes or imports it. No workflow, GitHub permissions, CodeRabbit service,
+`.coderabbit.yaml` or project-local verification documentation is modified.
+
+```powershell
+uv run agentops sync C:/Work/agent-ops --project C:/Work/my-project --update
+uv run agentops sync C:/Work/agent-ops --project C:/Work/my-project --update --adopt --no-dry-run
+uv run agentops config status --project C:/Work/my-project
+```
+
+Use `--update` when moving beyond the locked catalog commit and update a pinned
+`catalog.ref` explicitly if present. Preview performs no writes; for an identical
+existing verifier it reports that explicit adoption is required. Apply without
+`--adopt` refuses an unowned existing verifier even if identical. A differing
+unowned verifier is a conflict even with `--adopt`; review and reconcile it manually
+before attempting adoption. If the consumer checkout uses CRLF, compare and
+reconcile it explicitly rather than silently taking ownership. These restrictions
+apply only to the verifier; existing rules/skills adoption behavior is unchanged.
+
+The file participates in the existing config revision, managed-output content hash,
+commit pin, snapshot and recovery journal. Status detects local edits or a missing
+owned verifier; apply and rollback fail on drift. Opting out and applying removes
+only an unchanged, previously managed copy, never an unowned local file. This
+includes an explicitly adopted legacy copy. Rollback to an earlier snapshot uses
+existing ownership checks; restoring a snapshot containing the verifier requires
+current manifest opt-in. Re-enable it deliberately before restoring such a snapshot.
+Older snapshots without this file remain valid. The snapshot and lock are local
+trusted records, not signed attestations; do not edit them to bypass conflicts.
+The existing per-file transaction/recovery model is retained, not a new process
+mutex or protection against simultaneous editors ignoring the ownership checks.
+
+Each repository retains its own manual-only `.coderabbit.yaml` policy. A human may
+separately review the distributed script and choose whether to run it from the
+project checkout. Distribution/status only prove file identity and ownership, not
+policy correctness or hosted CodeRabbit behavior. No automatic review or execution
+is introduced. The distribution tests read the catalog script as text only.

@@ -18,6 +18,7 @@ from agentops.contract import validator
 BEGIN = "<!-- agentops:begin -->"
 END = "<!-- agentops:end -->"
 LOCK = ".agentops.lock.json"
+CODERABBIT_VERIFIER = "verification/coderabbit/check_policy.py"
 IDENTIFIER = re.compile(r"[a-z0-9][a-z0-9_-]*(?:/[a-z0-9][a-z0-9_-]*)*\Z")
 
 
@@ -75,7 +76,7 @@ def resolve(source: Path, project: Path, allow_dirty: bool = False,
     source, project = source.resolve(), project.resolve()
     manifest = read_yaml(safe_path(project, ".agentops.yaml"))
     allowed = {"schema_version", "project", "catalog", "agents", "rules", "skills",
-               "context", "telemetry", "sync"}
+               "context", "telemetry", "sync", "verification"}
     if set(manifest) - allowed or manifest.get("schema_version") != 1:
         raise ValueError("unknown_manifest_key_or_version")
     if not validator("project-manifest").is_valid(manifest):
@@ -155,6 +156,12 @@ def resolve(source: Path, project: Path, allow_dirty: bool = False,
                 distributed[target] = path.read_text(encoding="utf-8")
         files.update(distributed)
         skills.append({"name": name, "content_hash": fingerprint(distributed)})
+    # A verifier is a passive, explicitly selected file, never an executable command.
+    if manifest.get("verification", {}).get("coderabbit") is True:
+        verifier = safe_path(source, f"catalog/{CODERABBIT_VERIFIER}")
+        if not verifier.is_file():
+            raise ValueError("missing_coderabbit_verifier")
+        files[CODERABBIT_VERIFIER] = verifier.read_text(encoding="utf-8")
     revision = fingerprint({"profile": profile, "files": files, "renderer_version": "0.1.0"})
     return {"schema_version": 1, "catalog_commit": commit, "profile": profile,
             "config_revision": revision, "renderer_version": "0.1.0",
@@ -187,7 +194,7 @@ def recover_distribution(project: Path, dry_run: bool) -> None:
     restore: list[tuple[Path, str | None]] = []
     for entry in entries:
         relative = entry["path"]
-        if relative not in ("AGENTS.md", LOCK) and not re.fullmatch(
+        if relative not in ("AGENTS.md", LOCK, CODERABBIT_VERIFIER) and not re.fullmatch(
             r"\.agents/skills/[a-z0-9_-]+/.+", relative
         ):
             raise ValueError("invalid_recovery_path")
@@ -222,11 +229,20 @@ def distribute(project: Path, resolved: dict[str, Any], *, dry_run: bool = True,
                             "renderer_version": resolved["renderer_version"]})
     if expected != resolved["config_revision"]:
         raise ValueError("snapshot_content_hash_mismatch")
+    if CODERABBIT_VERIFIER in files:
+        # Rollback must not bypass the current project's explicit opt-in either.
+        manifest = read_yaml(safe_path(project, ".agentops.yaml"))
+        if not validator("project-manifest").is_valid(manifest) or (
+            manifest.get("verification", {}).get("coderabbit") is not True
+        ):
+            raise ValueError("coderabbit_verifier_opt_in_required")
+        if not isinstance(files[CODERABBIT_VERIFIER], str) or not files[CODERABBIT_VERIFIER]:
+            raise ValueError("invalid_coderabbit_verifier")
     changes: dict[Path, str | None] = {}
     originals: dict[Path, str | None] = {}
     diffs: list[str] = []
     for relative in sorted(set(owned) | set(files)):
-        if relative != "AGENTS.md" and not re.fullmatch(
+        if relative not in ("AGENTS.md", CODERABBIT_VERIFIER) and not re.fullmatch(
             r"\.agents/skills/[a-z0-9_-]+/.+", relative
         ):
             raise ValueError("invalid_managed_output")
@@ -240,8 +256,16 @@ def distribute(project: Path, resolved: dict[str, Any], *, dry_run: bool = True,
         if relative in owned:
             if current is None or fingerprint(current) != owned[relative]["content_hash"]:
                 raise ValueError(f"managed_content_drift:{relative}")
-        elif path.exists() and not adopt and not dry_run:
-            raise ValueError(f"explicit_adopt_required:{relative}")
+        elif path.exists():
+            if relative == CODERABBIT_VERIFIER:
+                # Identical legacy copies can be explicitly adopted; never overwrite
+                # an unowned, locally modified verifier, even with --adopt.
+                if before != files.get(relative):
+                    raise ValueError(f"unowned_verifier_conflict:{relative}")
+                if dry_run:
+                    diffs.append(f"# Explicit adoption required: {relative}\n")
+            if not adopt and not dry_run:
+                raise ValueError(f"explicit_adopt_required:{relative}")
         new = files.get(relative)
         if relative == "AGENTS.md":
             if new is None:
