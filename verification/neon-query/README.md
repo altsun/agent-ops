@@ -4,7 +4,7 @@ Run from the repository root on the Node version in `package.json`:
 
 ```sh
 npm ci
-node verification/neon-query/check.mjs
+npm run verify:neon-query
 npm run build
 npx vitest run services/api/tests/neon-adapter.test.ts
 ```
@@ -24,8 +24,25 @@ cast erase at runtime. Any different term is rejected rather than evaluated.
 The verifier deliberately rejects even equivalent refactors outside this
 small accepted grammar.
 
-**Result.** The adapter satisfies the structural contract and all five
-negative controls are rejected. The separate regression test uses the
+**Toolchain.** The build uses the TypeScript 7 CLI. The proof uses the separately
+pinned `@typescript/typescript6` compatibility API: TypeScript 7.0 does not
+provide the legacy JavaScript compiler API. Because the compatibility dependency can also place a TypeScript 6 binary
+on npm's executable path, `npm run typecheck` invokes
+`./node_modules/typescript/bin/tsc` directly; `npm run build` uses that script.
+Confirm the pinned CLI with `node ./node_modules/typescript/bin/tsc --version`.
+`npm test` runs the checker before
+Vitest, so the existing CI catches parser or forwarding-contract regressions.
+
+The routing check rejects a bare `tsc` in either `typecheck` or `build`.
+Under standard npm script and Node path-resolution semantics, a different
+`tsc` shim on PATH therefore cannot change the compiler selected by these
+scripts (the lockfile and `npm ci` determine the installed package).
+
+**Result.** The adapter satisfies the structural contract. All five forwarding
+and two compiler-routing negative controls are rejected with TypeScript 7.0.2
+installed for the build.
+Using the TypeScript 7.0 package directly as the parser instead fails before
+checking the source. The separate regression test uses the
 pinned Neon driver with a stubbed HTTP transport to check query/body separation
 and that the response is returned as rows.
 
