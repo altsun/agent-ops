@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "budget_microusd": 100000,
+  "cases": [
+    {
+      "repo": "altsun/agent-ops",
+      "pr": 900001,
+      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "public": true,
+      "closed": true,
+      "kind": "behavior",
+      "requirement": "Allow three attempts and then stop.",
+      "verification": "Synthetic model: no dispatch when three attempts have already been made.",
+      "changes": [
+        {
+          "path": "policy.py",
+          "diff": "@@ -1 +1 @@\n-if attempts < maximum:\n+if attempts <= 3:\n",
+          "new_lines": [
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "repo": "altsun/agent-ops",
+      "pr": 900002,
+      "head_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "public": true,
+      "closed": true,
+      "kind": "behavior",
+      "requirement": "Allow three attempts and then stop.",
+      "verification": "Synthetic model: no dispatch when three attempts have already been made.",
+      "changes": [
+        {
+          "path": "policy.py",
+          "diff": "@@ -1 +1 @@\n-if attempts < maximum:\n+if attempts < 3:\n",
+          "new_lines": [
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "repo": "altsun/agent-ops",
+      "pr": 900003,
+      "head_sha": "cccccccccccccccccccccccccccccccccccccccc",
+      "public": true,
+      "closed": true,
+      "kind": "dependency-only",
+      "requirement": "Allow three attempts and then stop.",
+      "verification": "Synthetic model: no dispatch when three attempts have already been made.",
+      "changes": [
+        {
+          "path": "policy.py",
+          "diff": "@@ -1 +1 @@\n-if attempts < maximum:\n+if attempts < maximum:\n",
+          "new_lines": [
+            1
+          ]
+        }
+      ]
+    }
+  ]
+}
