@@ -1,0 +1,7 @@
+{
+  "fixtures": {
+    "verification/reviewer-guard/check.py": {"synthetic": true},
+    "tests/test_guard_deepseek_review_pilot.py": {"synthetic": true},
+    "tests/fixtures/reviewer-pilot/manifest.json": {"synthetic": true}
+  }
+}
