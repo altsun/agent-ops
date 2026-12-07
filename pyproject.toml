@@ -24,7 +24,7 @@ agentops = "agentops.cli:app"
 agentops-capture = "agentops.capture:main"
 
 [dependency-groups]
-dev = ["pytest>=8,<10", "ruff>=0.11,<1", "mypy>=1.15,<2", "types-PyYAML", "types-jsonschema"]
+dev = ["pytest>=8,<10", "ruff>=0.11,<1", "mypy>=1.15,<3", "types-PyYAML", "types-jsonschema"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/agentops"]
