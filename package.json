@@ -9,9 +9,10 @@
   "scripts": {
     "eval:context-mode": "node scripts/eval-context-mode.mjs",
     "schemas:build": "node scripts/build-schemas.mjs",
-    "typecheck": "tsc --noEmit",
-    "build": "npm run schemas:build && tsc --noEmit && esbuild services/api/src/index.ts --bundle --format=esm --platform=browser --outfile=dist/worker.js",
-    "test": "npm run schemas:build && vitest run",
+    "typecheck": "node ./node_modules/typescript/bin/tsc --noEmit",
+    "build": "npm run schemas:build && npm run typecheck && esbuild services/api/src/index.ts --bundle --format=esm --platform=browser --outfile=dist/worker.js",
+    "verify:neon-query": "node verification/neon-query/check.mjs",
+    "test": "npm run schemas:build && npm run verify:neon-query && vitest run",
     "test:integration": "npm run schemas:build && vitest run services/api/tests/database.test.ts",
     "test:e2e": "npm run schemas:build && tsx scripts/run-e2e.ts",
     "db:migrate:local": "tsx scripts/migrate.ts",
@@ -29,11 +30,12 @@
   "devDependencies": {
     "@types/node": "26.6.11",
     "@types/pg": "8.11.11",
+    "@typescript/typescript6": "6.0.2",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
     "esbuild": "0.28.2",
     "tsx": "4.23.15",
-    "typescript": "5.8.2",
+    "typescript": "7.0.2",
     "vitest": "5.1.2"
   }
 }

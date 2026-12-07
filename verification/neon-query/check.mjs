@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import ts from 'typescript';
+import ts from '@typescript/typescript6';
 
 const source = readFileSync(new URL('../../services/api/src/database.ts', import.meta.url), 'utf8');
 const importDriver = "import {neon} from '@neondatabase/serverless';";
@@ -35,6 +35,25 @@ function verify(text) {
   assert.deepEqual(tokens(factories[0]), tokens(spec.statements[1]), 'query forwarding contract');
 }
 
+// Restrict the npm routing to the project-local compiler executable. Under
+// npm's script semantics, no ordering of PATH binary shims changes this route.
+function verifyCompilerRoute(scripts) {
+  assert.equal(scripts.typecheck, 'node ./node_modules/typescript/bin/tsc --noEmit',
+    'compiler routing contract');
+  assert.deepEqual(scripts.build.split(' && '), [
+    'npm run schemas:build',
+    'npm run typecheck',
+    'esbuild services/api/src/index.ts --bundle --format=esm --platform=browser --outfile=dist/worker.js',
+  ], 'compiler routing contract');
+}
+
+const {scripts} = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
+verifyCompilerRoute(scripts);
+assert.throws(() => verifyCompilerRoute({...scripts, typecheck: 'tsc --noEmit'}),
+  /compiler routing contract/);
+assert.throws(() => verifyCompilerRoute({...scripts, build: scripts.build.replace('npm run typecheck', 'tsc --noEmit')}),
+  /compiler routing contract/);
+
 verify(source);
 const mutants = [
   ['automatic semicolon insertion', 'return {query:', 'return\n  {query:'],
@@ -47,4 +66,4 @@ for (const [label, before, after] of mutants) {
   assert.equal(source.split(before).length, 2, 'mutation anchor must be unique');
   assert.throws(() => verify(source.replace(before, after)), /query forwarding contract|invalid TypeScript/, label);
 }
-console.log('Neon forwarding contract verified; 5/5 negative controls rejected.');
+console.log('Neon forwarding contract verified; 5/5 forwarding and 2/2 compiler-routing negative controls rejected.');
