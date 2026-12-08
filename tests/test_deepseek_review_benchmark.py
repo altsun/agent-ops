@@ -75,6 +75,23 @@ class SyntheticGitTests(unittest.TestCase):
         self.assertFalse(excluded)
         return requests[b.identity(self.row)]
 
+    def separated_changes(self, gap):
+        lines = ["value = 0", *(f"unchanged_{i} = {i}" for i in range(gap)), "other = 0"]
+        (self.repo / "code.py").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        base = self.commit()
+        lines[0], lines[-1] = "value = 1", "other = 1"
+        (self.repo / "code.py").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        self.row = case(self.commit(), base)
+
+    def test_prepare_and_score_ignore_local_inter_hunk_context(self):
+        self.separated_changes(10)
+        before = self.prepared()
+        obs = observation(self.row, before)
+        self.git("config", "--local", "diff.interHunkContext", "100")
+        self.assertEqual(before, self.prepared())
+        report = b.evaluate([self.row], self.root, {b.identity(self.row)[:2]: obs})
+        self.assertEqual(report["scored_prs"], 1)
+
     def test_pinned_diff_and_worktree_not_used(self):
         req = self.prepared()
         (self.repo / "code.py").write_text("value = 12345\n", encoding="utf-8")

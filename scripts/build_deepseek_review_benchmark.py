@@ -249,6 +249,9 @@ def validate_known_anchors(findings, changes):
             "known finding not at pinned changed line")
 
 
+PATCH_CONTEXT_FLAGS = ("--unified=3", "--inter-hunk-context=0")
+
+
 def model_request(row, root):
     repo = root / row["repo"]
     base, head = row["base_sha"], row["head_sha"]
@@ -269,7 +272,7 @@ def model_request(row, root):
     for path in changed:
         regular_blob_id(repo, base, path, optional=True)
         regular_blob_id(repo, head, path)
-        patch = git_text(repo, "diff", *flags, "--unified=3", "--src-prefix=a/",
+        patch = git_text(repo, "diff", *flags, *PATCH_CONTEXT_FLAGS, "--src-prefix=a/",
                          "--dst-prefix=b/", base, head, "--", path, max_bytes=remaining)
         remaining -= len(patch.encode("utf-8"))
         changes.append({"path": path, "diff": patch, "new_lines": added_lines(patch)})

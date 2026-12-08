@@ -153,3 +153,20 @@ line and its corrected location against a synthetic repository; correcting
 an eligible location does not put evaluator evidence into the model input.
 The finite check covers location membership, not whether a finding is true
 or the set of known findings is complete.
+
+### Inter-hunk reproducibility
+
+`python verification/reviewer-benchmark/check.py` checks 16 combinations of
+separation between two edits and repository-local `diff.interHunkContext`.
+For pinned commits and inventory, the request digest and added-line anchors
+must remain unchanged when that setting changes. The oracle also checks the
+expected hunk count at the three-line context boundary. Removing the explicit
+zero inter-hunk context must make the negative control fail. A synthetic
+regression checks that scoring still accepts the same request after changing
+the setting. This is a bounded check of one Git setting, not a guarantee of
+identical output across all Git versions, attributes, or repository settings.
+Previously prepared requests with nonzero inter-hunk context may need to be
+prepared again; never relabel an old observation with a new digest.
+
+Local result: all 16 configurations and 14 benchmark regression tests
+passed; the weakened-command negative control detected request drift.

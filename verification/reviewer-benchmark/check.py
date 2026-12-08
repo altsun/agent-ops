@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -176,11 +177,47 @@ def verify_known_anchors(candidate):
     return cases
 
 
+def verify_inter_hunk_context():
+    # At three context lines, zero inter-hunk gaps preserve two separate
+    # hunks when strictly more than six unchanged lines separate the edits.
+    repo = fixture.SyntheticGitTests()
+    rep = 0
+    try:
+        repo.setUp()
+        for gap in (6, 7, 10, 20):
+            repo.separated_changes(gap)
+            repo.git("config", "--local", "diff.interHunkContext", "0")
+            original = repo.prepared()
+            diff = original["review"]["changes"][0]
+            if diff["new_lines"] != [1, gap + 2]:
+                raise AssertionError("unexpected source anchors")
+            if sum(line.startswith("@@ ") for line in diff["diff"].splitlines()) != 1 + (gap > 6):
+                raise AssertionError("prepared hunk shape disagrees with zero-gap oracle")
+            for context in (0, 1, 4, 100):
+                repo.git("config", "--local", "diff.interHunkContext", str(context))
+                if b.digest(repo.prepared()) != b.digest(original):
+                    raise AssertionError("local inter-hunk context changes prepared request")
+                rep += 1
+    finally:
+        repo.doCleanups()
+    return rep
+
+
 if __name__ == "__main__":
     a, o = verify_eligibility(b.eligibility), verify_observation(b.adjudicate)
     lines, limits = verify_source_extraction()
     anchors = verify_known_anchors(b.validate_known_anchors)
+    context_cases = verify_inter_hunk_context()
     controls = 0
+    with patch.object(b, "PATCH_CONTEXT_FLAGS", ("--unified=3",)):
+        try:
+            verify_inter_hunk_context()
+        except AssertionError as error:
+            if str(error) != "local inter-hunk context changes prepared request":
+                raise
+            controls += 1
+        else:
+            raise SystemExit("negative control survived: Git inter-hunk setting")
     try:
         verify_known_anchors(lambda findings, changes: None)
     except AssertionError:
@@ -206,3 +243,4 @@ if __name__ == "__main__":
     print(f"PASS: {a} eligibility combinations; {o} observation combinations; "
           f"{controls} negative controls rejected; {lines} LF fixtures; "
           f"{limits} byte/exit fixtures; one timeout control; {anchors} known-anchor cases")
+    print(f"PASS: {context_cases} local Git inter-hunk configurations")
