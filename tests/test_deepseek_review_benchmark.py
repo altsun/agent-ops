@@ -113,6 +113,20 @@ class SyntheticGitTests(unittest.TestCase):
         self.row = case(self.commit(), self.base)
         self.assertFalse(b.prepare([self.row], self.root)[0])
 
+    def test_context_git_lf_and_crlf_boundaries(self):
+        (self.repo / "requirements.txt").write_bytes("first\fpart\r\nsecond\u2028part\n".encode())
+        self.row = case(self.commit(), self.base)
+        for ref in self.row["context"].values():
+            ref.update(first=2, last=2)
+        self.assertEqual(self.prepared()["review"]["requirement"], "second\u2028part")
+        self.assertEqual(b.git_source_lines("a\r\nb\r"), ["a", "b\r"])
+        self.assertEqual(b.git_source_lines(""), [])
+
+    def test_oversized_context_excluded_without_loading_body(self):
+        (self.repo / "requirements.txt").write_bytes(b"safe\n" + b"x" * b.MAX_GIT_BLOB_BYTES)
+        self.row = case(self.commit(), self.base)
+        self.assertEqual(b.prepare([self.row], self.root)[1], {"source-or-payload-unverified": 1})
+
     def test_actual_scorer_and_missing_or_fake_observations(self):
         request = self.prepared()
         for origin in ("synthetic", "offline-fake-only"):

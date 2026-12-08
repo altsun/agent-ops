@@ -5,6 +5,8 @@ from __future__ import annotations
 import copy
 import importlib
 import itertools
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -107,8 +109,47 @@ def weaken_observation(row, req, obs, knob):
     return b.adjudicate(row, req, obs)
 
 
+def verify_source_extraction():
+    line_cases = 0
+    chunks = ("", "a", "\f", "\u2028", "a\r", "\r")
+    for count in range(1, 4):
+        for pieces in itertools.product(chunks, repeat=count):
+            for final_lf in (False, True):
+                source = "\n".join(pieces) + ("\n" if final_lf else "")
+                expected = [
+                    piece[:-1] if piece.endswith("\r") and (i + 1 < count or final_lf)
+                    else piece
+                    for i, piece in enumerate(pieces) if i + 1 < count or piece or final_lf
+                ]
+                if b.git_source_lines(source) != expected:
+                    raise AssertionError("source range disagrees with independent LF oracle")
+                line_cases += 1
+    byte_cases = 0
+    for length, limit, status in itertools.product(range(9), range(7), (0, 3)):
+        program = f"import os; os.write(1, b'x' * {length}); raise SystemExit({status})"
+        cmd = [sys.executable, "-c", program]
+        try:
+            out = b.bounded_command(cmd, os.environ, limit)
+        except b.PilotError:
+            if length <= limit and status == 0:
+                raise AssertionError("bounded command rejected valid output") from None
+        else:
+            if length > limit or status or out != b"x" * length:
+                raise AssertionError("bounded command accepted invalid output")
+        byte_cases += 1
+    try:
+        b.bounded_command([sys.executable, "-c", "import time; time.sleep(5)"],
+                          os.environ, 8, timeout=0.1)
+    except subprocess.TimeoutExpired:
+        pass
+    else:
+        raise AssertionError("deadline did not stop quiet child")
+    return line_cases, byte_cases
+
+
 if __name__ == "__main__":
     a, o = verify_eligibility(b.eligibility), verify_observation(b.adjudicate)
+    lines, limits = verify_source_extraction()
     controls = 0
     for knob in ("public", "head", "scope", "overlap"):
         try:
@@ -127,4 +168,5 @@ if __name__ == "__main__":
         else:
             raise SystemExit("negative control survived: " + knob)
     print(f"PASS: {a} eligibility combinations; {o} observation combinations; "
-          f"{controls} negative controls rejected")
+          f"{controls} negative controls rejected; {lines} LF fixtures; "
+          f"{limits} byte/exit fixtures; one timeout control")

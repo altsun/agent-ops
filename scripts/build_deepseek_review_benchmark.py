@@ -11,6 +11,7 @@ import subprocess
 import sys
 from collections import Counter
 from pathlib import Path
+from threading import Event, Timer
 
 from deepseek_review_pilot import (
     GUIDANCE,
@@ -31,6 +32,8 @@ from deepseek_review_pilot import (
 from score_deepseek_review_pilot import BASELINE_STATES, MODEL_STATES, VERDICTS, paths, score
 
 REVIEWERS = ("codex", "coderabbit")
+MAX_GIT_METADATA_BYTES = 32_768
+MAX_GIT_BLOB_BYTES = 65_536
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 
 
@@ -141,21 +144,52 @@ def eligibility(row):
     return None
 
 
-def git(repo, *args):
+def bounded_command(command, env, max_bytes, timeout=30):
+    # Read at most one sentinel byte beyond the cap; never buffer stderr.
+    with subprocess.Popen(
+        command, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    ) as child:
+        expired = Event()
+
+        def expire():
+            expired.set()
+            if child.poll() is None:
+                child.kill()
+
+        timer = Timer(timeout, expire)
+        timer.start()
+        try:
+            assert child.stdout is not None
+            output = child.stdout.read(max_bytes + 1)
+            if len(output) > max_bytes:
+                raise PilotError("local git output exceeds limit")
+            code = child.wait()
+        finally:
+            timer.cancel()
+            timer.join()
+            if child.poll() is None:
+                child.kill()
+                child.wait()
+        if expired.is_set():
+            raise subprocess.TimeoutExpired(command, timeout)
+        require(code == 0, "local git object or command unavailable")
+        return output
+
+
+def git(repo, *args, max_bytes=MAX_GIT_METADATA_BYTES):
     # Do not allow lazy fetch, external transport, replace refs, or external diff drivers.
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
                GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="", GIT_TERMINAL_PROMPT="0")
-    result = subprocess.run(
+    return bounded_command(
         ["git", "--no-replace-objects", "--literal-pathspecs", "-C", str(repo), *args],
-        env=env, capture_output=True, timeout=30, check=False,
+        env, max_bytes,
     )
-    require(result.returncode == 0, "local git object or command unavailable")
-    return result.stdout
 
 
-def git_text(repo, *args):
-    return git(repo, *args).decode("utf-8", errors="strict")
+def git_text(repo, *args, **limits):
+    return git(repo, *args, **limits).decode("utf-8", errors="strict")
 
 
 def added_lines(patch):
@@ -177,14 +211,32 @@ def added_lines(patch):
     return anchors
 
 
-def regular_blob(repo, sha, path):
-    entry = git_text(repo, "ls-tree", sha, "--", path)
-    require(entry.startswith(("100644 blob ", "100755 blob ")), "non-regular or missing source")
-    return git_text(repo, "cat-file", "blob", f"{sha}:{path}")
+def regular_blob_id(repo, sha, path, *, optional=False):
+    entry = git_text(repo, "ls-tree", "-z", sha, "--", path)
+    if not entry and optional:
+        return None
+    header, _, name = entry.partition("\t")
+    mode, _, oid = header.rpartition(" blob ")
+    require(name == path + "\0" and mode in ("100644", "100755") and valid_sha(oid),
+            "non-regular or missing source")
+    size = git_text(repo, "cat-file", "-s", oid, max_bytes=32).strip()
+    require(size.isascii() and size.isdecimal() and int(size) <= MAX_GIT_BLOB_BYTES,
+            "source blob exceeds limit")
+    return oid
+
+
+def git_source_lines(source):
+    # Git line ranges count LF only. Remove CR only as part of a CRLF terminator.
+    terminated = source.split("\n")
+    tail = terminated.pop()
+    lines = [line.removesuffix("\r") for line in terminated]
+    return [*lines, tail] if tail else lines
 
 
 def read_context(repo, head, ref):
-    lines = regular_blob(repo, head, ref["path"]).splitlines()
+    oid = regular_blob_id(repo, head, ref["path"])
+    source = git_text(repo, "cat-file", "blob", oid, max_bytes=MAX_GIT_BLOB_BYTES)
+    lines = git_source_lines(source)
     require(ref["last"] <= len(lines), "context outside pinned source")
     value = "\n".join(lines[ref["first"] - 1:ref["last"]])
     require(valid_text(value, 3000), "missing or oversized context")
@@ -207,11 +259,13 @@ def model_request(row, root):
     for ref in row["baselines"].values():
         require(set(ref["paths"]) <= set(changed), "coverage outside pinned diff")
     changes = []
+    remaining = MAX_INPUT_BYTES
     for path in changed:
-        regular_blob(repo, head, path)
+        regular_blob_id(repo, base, path, optional=True)
+        regular_blob_id(repo, head, path)
         patch = git_text(repo, "diff", *flags, "--unified=3", "--src-prefix=a/",
-                         "--dst-prefix=b/", base, head, "--", path)
-        require(len(patch.encode("utf-8")) <= MAX_INPUT_BYTES, "oversized diff")
+                         "--dst-prefix=b/", base, head, "--", path, max_bytes=remaining)
+        remaining -= len(patch.encode("utf-8"))
         changes.append({"path": path, "diff": patch, "new_lines": added_lines(patch)})
     # Only source-side fields enter the model request. No baseline receipts or labels.
     case = {k: row[k] for k in ("repo", "pr", "head_sha", "public", "closed", "kind")}

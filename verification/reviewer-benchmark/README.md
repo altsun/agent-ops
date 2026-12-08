@@ -130,3 +130,17 @@ These checks are bounded, not a proof of genuine review identity, privacy of all
 public code, adversarial Git implementations, completeness of labels, statistical
 representativeness, or model performance. No real benchmark result is shipped
 with this patch. Do not run the historical code. No live runner is implemented.
+
+### Bounded Git source extraction
+
+`python verification/reviewer-benchmark/check.py` additionally checks 516
+synthetic LF fixtures, 126 output-length/exit combinations and one timeout
+control. Git line ranges split only at LF (including CRLF), so embedded form
+feeds and Unicode separators do not shift evidence locations. The reader
+keeps at most cap + 1 bytes of stdout per command, drops stderr, checks
+regular blob sizes before body reads and diff generation, and bounds the
+aggregate raw patches by the input cap. Overflow, timeout or unreadable
+source excludes the case without emitting partial evidence. The verifier
+covers its finite inputs and the direct subprocess contract, not peak
+memory used internally by Git or arbitrary external child trees. Use a
+trusted local Git installation and clone; no network or model call is used.
