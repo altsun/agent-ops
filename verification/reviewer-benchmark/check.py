@@ -147,10 +147,46 @@ def verify_source_extraction():
     return line_cases, byte_cases
 
 
+def verify_known_anchors(candidate):
+    domain = tuple(itertools.product(("a.py", "b.py"), (1, 2)))
+    pairs = (*domain, ("unchanged.py", 1), ("a.py", 3))
+    cases = 0
+    for bits in itertools.product((False, True), repeat=len(domain)):
+        truth = tuple(zip(domain, bits, strict=True))
+        changes = [
+            {"path": path, "new_lines": [line for (file, line), present in truth
+                                         if file == path and present]}
+            for path in ("a.py", "b.py")
+        ]
+        for count in range(3):
+            for claims in itertools.product(pairs, repeat=count):
+                findings = [{"path": path, "line": line} for path, line in claims]
+                # Finite oracle: any claim absent from the four-entry truth table is invalid.
+                expected = not any(pair not in domain or not bits[domain.index(pair)]
+                                   for pair in claims)
+                try:
+                    candidate(findings, changes)
+                except b.PilotError:
+                    observed = False
+                else:
+                    observed = True
+                if observed != expected:
+                    raise AssertionError("known anchor gate disagrees with truth table")
+                cases += 1
+    return cases
+
+
 if __name__ == "__main__":
     a, o = verify_eligibility(b.eligibility), verify_observation(b.adjudicate)
     lines, limits = verify_source_extraction()
+    anchors = verify_known_anchors(b.validate_known_anchors)
     controls = 0
+    try:
+        verify_known_anchors(lambda findings, changes: None)
+    except AssertionError:
+        controls += 1
+    else:
+        raise SystemExit("negative control survived: missing known anchor gate")
     for knob in ("public", "head", "scope", "overlap"):
         try:
             verify_eligibility(lambda row, knob=knob: weaken_eligibility(row, knob))
@@ -169,4 +205,4 @@ if __name__ == "__main__":
             raise SystemExit("negative control survived: " + knob)
     print(f"PASS: {a} eligibility combinations; {o} observation combinations; "
           f"{controls} negative controls rejected; {lines} LF fixtures; "
-          f"{limits} byte/exit fixtures; one timeout control")
+          f"{limits} byte/exit fixtures; one timeout control; {anchors} known-anchor cases")

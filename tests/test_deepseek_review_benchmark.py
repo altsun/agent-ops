@@ -113,6 +113,20 @@ class SyntheticGitTests(unittest.TestCase):
         self.row = case(self.commit(), self.base)
         self.assertFalse(b.prepare([self.row], self.root)[0])
 
+    def test_prepare_excludes_known_finding_without_added_line(self):
+        (self.repo / "code.py").write_text("value = 1\nother = 0\n", encoding="utf-8")
+        base = self.commit()
+        (self.repo / "code.py").write_text("value = 1\nother = 1\n", encoding="utf-8")
+        self.head = self.commit()
+        self.row = case(self.head, base)
+        before = self.prepared()
+        known = self.known()
+        self.row["known_findings"] = [known]
+        rows = b.inventory({"version": 1, "cases": [self.row]})
+        self.assertEqual(b.prepare(rows, self.root), ({}, {"source-or-payload-unverified": 1}))
+        known["line"] = 2
+        self.assertEqual(self.prepared(), before)
+
     def test_context_git_lf_and_crlf_boundaries(self):
         (self.repo / "requirements.txt").write_bytes("first\fpart\r\nsecond\u2028part\n".encode())
         self.row = case(self.commit(), self.base)

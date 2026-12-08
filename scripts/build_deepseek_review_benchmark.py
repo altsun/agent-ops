@@ -243,6 +243,12 @@ def read_context(repo, head, ref):
     return value
 
 
+def validate_known_anchors(findings, changes):
+    anchors = {(change["path"], line) for change in changes for line in change["new_lines"]}
+    require(all((finding["path"], finding["line"]) in anchors for finding in findings),
+            "known finding not at pinned changed line")
+
+
 def model_request(row, root):
     repo = root / row["repo"]
     base, head = row["base_sha"], row["head_sha"]
@@ -267,6 +273,7 @@ def model_request(row, root):
                          "--dst-prefix=b/", base, head, "--", path, max_bytes=remaining)
         remaining -= len(patch.encode("utf-8"))
         changes.append({"path": path, "diff": patch, "new_lines": added_lines(patch)})
+    validate_known_anchors(row["known_findings"], changes)
     # Only source-side fields enter the model request. No baseline receipts or labels.
     case = {k: row[k] for k in ("repo", "pr", "head_sha", "public", "closed", "kind")}
     for field in ("requirement", "verification"):
@@ -333,9 +340,7 @@ def adjudicate(row, request, obs):
     if not obs["model"].lower().startswith("deepseek"):
         return None, "wrong-model"
     try:
-        anchors = {c["path"]: set(c["new_lines"]) for c in request["review"]["changes"]}
-        require(all(f["line"] in anchors.get(f["path"], ()) for f in row["known_findings"]),
-                "known finding not at pinned changed line")
+        validate_known_anchors(row["known_findings"], request["review"]["changes"])
         validate_findings(obs["findings"], request["review"])
         judgments = obs["judgments"]
         require(isinstance(judgments, list) and len(judgments) == len(obs["findings"]),

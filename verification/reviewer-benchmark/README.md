@@ -144,3 +144,12 @@ source excludes the case without emitting partial evidence. The verifier
 covers its finite inputs and the direct subprocess contract, not peak
 memory used internally by Git or arbitrary external child trees. Use a
 trusted local Git installation and clone; no network or model call is used.
+
+The same checker enumerates 688 known-anchor cases over two changed paths,
+plus out-of-domain path/line controls, and rejects an always-accept gate.
+Preparation and adjudication now require every known finding to match a
+pinned added line. A regression test exercises both an unchanged context
+line and its corrected location against a synthetic repository; correcting
+an eligible location does not put evaluator evidence into the model input.
+The finite check covers location membership, not whether a finding is true
+or the set of known findings is complete.
