@@ -1,0 +1,130 @@
+"""Exhaustive finite-domain checks of real benchmark gates; synthetic only."""
+
+from __future__ import annotations
+
+import copy
+import importlib
+import itertools
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "tests"))
+b = importlib.import_module("build_deepseek_review_benchmark")
+fixture = importlib.import_module("test_deepseek_review_benchmark")
+
+
+def verify_eligibility(candidate):
+    n = 0
+    for public, closed, behavior, same_c, same_r, overlap, context in itertools.product(
+            (False, True), repeat=7):
+        for c_state, r_state, c_scope, r_scope in itertools.product(
+                ("complete", "missing", "failed"), ("complete", "missing", "failed"),
+                ("attested", "selected", "unknown"), ("attested", "selected", "unknown")):
+            row = fixture.case()
+            row.update(public=public, closed=closed,
+                       kind="behavior" if behavior else "dependency-only")
+            if not context:
+                row["context"] = None
+            for name, state, scope, same in (("codex", c_state, c_scope, same_c),
+                                              ("coderabbit", r_state, r_scope, same_r)):
+                ref = row["baselines"][name]
+                ref.update(status=state, scope=scope,
+                           head_sha=row["head_sha"] if same else "c" * 40)
+            if not overlap:
+                row["baselines"]["coderabbit"]["paths"] = ["other.py"]
+            # Independent conjunction, not the implementation's priority ordering.
+            expected = all((public, closed, behavior, same_c, same_r, overlap, context,
+                            c_state == r_state == "complete", c_scope == r_scope == "attested"))
+            if (candidate(row) is None) != expected:
+                raise AssertionError("eligibility differs from independent conjunction")
+            n += 1
+    return n
+
+
+def verify_observation(candidate):
+    row = fixture.case()
+    req = {"guidance": "Synthetic", "review": {"changes": [{"path": "code.py", "new_lines": [1]}]}}
+    n = 0
+    for origin, status, same, digest_ok, model_ok, anchor_ok, judged, known, correct_verdict in (
+            itertools.product(("observed", "synthetic", "offline-fake-only"),
+                              ("complete", "failed", "invalid", "truncated"),
+                              *[(False, True)] * 7)):
+        row["known_findings"] = ([{"key": "root", "path": "code.py", "line": 1}] if known else [])
+        obs = fixture.observation(row, req, origin=origin, status=status)
+        if not same:
+            obs["head_sha"] = "c" * 40
+        if not digest_ok:
+            obs["request_sha256"] = "0" * 64
+        if not model_ok:
+            obs["model"] = "not-deepseek"
+        if status == "complete":
+            finding = {"path": "code.py", "line": 1 if anchor_ok else 2,
+                       "trigger": "Synthetic", "impact": "Synthetic"}
+            obs["findings"] = [finding]
+            obs["judgments"] = [{"finding_sha256": b.digest(finding) if judged else "0" * 64,
+                                 "key": "root", "verdict": "known" if correct_verdict else "new",
+                                 "evidence": "Synthetic"}]
+        expected = all((origin == "observed", status == "complete", same, digest_ok,
+                        model_ok, anchor_ok, judged, not known or correct_verdict))
+        actual, _ = candidate(row, req, obs)
+        if (actual is not None) != expected:
+            raise AssertionError("observation differs from independent conjunction")
+        if actual is not None:
+            report = b.score({"version": 1, "cases": [actual]})
+            assert report["scored_prs"] == 1 and report["recommendation"] == "inconclusive"
+            assert report["incremental_findings"] == int(not correct_verdict)
+        n += 1
+    return n
+
+
+def weaken_eligibility(row, knob):
+    row = copy.deepcopy(row)
+    if knob == "public":
+        row["public"] = True
+    elif knob == "head":
+        for ref in row["baselines"].values():
+            ref["head_sha"] = row["head_sha"]
+    elif knob == "scope":
+        for ref in row["baselines"].values():
+            ref["scope"] = "attested"
+    elif knob == "overlap":
+        row["baselines"]["coderabbit"]["paths"] = row["baselines"]["codex"]["paths"]
+    return b.eligibility(row)
+
+
+def weaken_observation(row, req, obs, knob):
+    row, obs = copy.deepcopy(row), copy.deepcopy(obs)
+    if knob == "fake":
+        obs["origin"] = "observed"
+    elif knob == "digest":
+        obs["request_sha256"] = b.digest(req)
+    elif knob == "known":
+        row["known_findings"] = []
+    elif knob == "judgment" and obs["status"] == "complete":
+        obs["judgments"][0]["finding_sha256"] = b.digest(obs["findings"][0])
+    return b.adjudicate(row, req, obs)
+
+
+if __name__ == "__main__":
+    a, o = verify_eligibility(b.eligibility), verify_observation(b.adjudicate)
+    controls = 0
+    for knob in ("public", "head", "scope", "overlap"):
+        try:
+            verify_eligibility(lambda row, knob=knob: weaken_eligibility(row, knob))
+        except AssertionError:
+            controls += 1
+        else:
+            raise SystemExit("negative control survived: " + knob)
+    for knob in ("fake", "digest", "known", "judgment"):
+        try:
+            verify_observation(
+                lambda row, req, obs, knob=knob: weaken_observation(row, req, obs, knob)
+            )
+        except AssertionError:
+            controls += 1
+        else:
+            raise SystemExit("negative control survived: " + knob)
+    print(f"PASS: {a} eligibility combinations; {o} observation combinations; "
+          f"{controls} negative controls rejected")

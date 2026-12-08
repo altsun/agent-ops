@@ -1,0 +1,6 @@
+{
+  "fixtures": {
+    "tests/test_deepseek_review_benchmark.py": {"synthetic": true},
+    "verification/reviewer-benchmark/check.py": {"synthetic": true}
+  }
+}
