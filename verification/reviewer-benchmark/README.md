@@ -170,3 +170,12 @@ prepared again; never relabel an old observation with a new digest.
 
 Local result: all 16 configurations and 14 benchmark regression tests
 passed; the weakened-command negative control detected request drift.
+
+The synthetic Git fixtures also isolate HOME, USERPROFILE and XDG_CONFIG_HOME
+for builder calls and subprocesses. The same 16-case checker runs inside a
+simulated user configuration that marks Python files binary. The fixture stays
+independent; without isolation, the poisoned input invalidates the pinned
+patches. The checker runs that negative control as well. Locally, all 14 tests
+passed with poisoned user attributes after the fix (8 failed before it).
+This is a test-environment guard, not a change to how production
+handles trusted repository attributes.

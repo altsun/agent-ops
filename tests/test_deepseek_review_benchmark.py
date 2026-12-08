@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -39,11 +40,21 @@ def observation(row, request, origin="observed", status="complete"):
             "judgments": [] if status == "complete" else None}
 
 
+def isolated_git_environment(home):
+    return patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home),
+                                   "XDG_CONFIG_HOME": str(home / ".config")})
+
+
 class SyntheticGitTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
+        # Git reads user attributes independently of its global config file.
+        # Isolate direct builder calls and child CLIs for the whole fixture.
+        home = self.root / "home"
+        home.mkdir()
+        self.enterContext(isolated_git_environment(home))
         self.repo = self.root / "altsun/agent-ops"
         self.repo.mkdir(parents=True)
         self.git("init", "-q")

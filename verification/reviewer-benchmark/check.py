@@ -8,6 +8,8 @@ import itertools
 import os
 import subprocess
 import sys
+import tempfile
+from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import patch
 
@@ -207,8 +209,25 @@ if __name__ == "__main__":
     a, o = verify_eligibility(b.eligibility), verify_observation(b.adjudicate)
     lines, limits = verify_source_extraction()
     anchors = verify_known_anchors(b.validate_known_anchors)
-    context_cases = verify_inter_hunk_context()
     controls = 0
+    with tempfile.TemporaryDirectory() as directory:
+        # A user attribute that marks every Python file binary would erase the
+        # hunk/line evidence if the synthetic Git fixture inherited it.
+        home = Path(directory)
+        (home / "git").mkdir()
+        (home / "git" / "attributes").write_text("*.py binary\n", encoding="utf-8")
+        with patch.dict(os.environ, {"HOME": directory, "USERPROFILE": directory,
+                                     "XDG_CONFIG_HOME": directory}):
+            context_cases = verify_inter_hunk_context()
+            with patch.object(fixture, "isolated_git_environment", lambda _home: nullcontext()):
+                try:
+                    verify_inter_hunk_context()
+                except AssertionError as error:
+                    if "source-or-payload-unverified" not in str(error):
+                        raise
+                    controls += 1
+                else:
+                    raise SystemExit("negative control survived: inherited user Git attributes")
     with patch.object(b, "PATCH_CONTEXT_FLAGS", ("--unified=3",)):
         try:
             verify_inter_hunk_context()
