@@ -198,3 +198,7 @@ Passed locally with Git 2.56.1. This bounds checkout-local drift on the tested
 Git renderer; it does not assert equivalence across arbitrary Git versions.
 Observations from the old patch format must not be relabelled or reused with
 an incorrect digest.
+
+For a separate **one-PR synthetic smoke test** (not a measured comparison), see
+[manual reviewer staging](../reviewer-manual/README.md). / Để thử luồng ngoại tuyến trên
+một PR, xem hướng dẫn chạy tay; kết quả không được tính vào benchmark.

@@ -281,7 +281,7 @@ def model_request(row, root):
         return pinned_request(row, read)
 
 
-def pinned_request(row, read):
+def render_pinned_changes(row, read):
     base, head = row["base_sha"], row["head_sha"]
     for sha in (base, head):
         require(read("cat-file", "-t", sha).strip() == "commit", "not a commit")
@@ -293,8 +293,6 @@ def pinned_request(row, read):
     raw_paths = read("diff", *flags, "--name-only", "-z", base, head, "--")
     changed = sorted(raw_paths.rstrip("\0").split("\0"))
     require(1 <= len(changed) <= 25 and all(safe_path(p) for p in changed), "unsupported changes")
-    for ref in row["baselines"].values():
-        require(set(ref["paths"]) <= set(changed), "coverage outside pinned diff")
     changes = []
     remaining = MAX_INPUT_BYTES
     for path in changed:
@@ -305,11 +303,19 @@ def pinned_request(row, read):
                      max_bytes=remaining)
         remaining -= len(patch.encode("utf-8"))
         changes.append({"path": path, "diff": patch, "new_lines": added_lines(patch)})
+    return changes
+
+
+def pinned_request(row, read):
+    changes = render_pinned_changes(row, read)
+    changed = {change["path"] for change in changes}
+    for ref in row["baselines"].values():
+        require(set(ref["paths"]) <= changed, "coverage outside pinned diff")
     validate_known_anchors(row["known_findings"], changes)
     # Only source-side fields enter the model request. No baseline receipts or labels.
     case = {k: row[k] for k in ("repo", "pr", "head_sha", "public", "closed", "kind")}
     for field in ("requirement", "verification"):
-        case[field] = read_context(read, head, row["context"][field])
+        case[field] = read_context(read, row["head_sha"], row["context"][field])
     case["changes"] = changes
     preview = plan({"version": 1, "budget_microusd": 0, "cases": [case]})
     return {"guidance": GUIDANCE, "review": preview["envelope"]["requests"][0]}
