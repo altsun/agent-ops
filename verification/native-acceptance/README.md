@@ -29,7 +29,12 @@ latency guarantee). **Three deliberately broken transitions** are rejected:
 double-counting retries, acknowledging before commit, and treating an abandoned
 lease as delivered. Six decisions exhaust the observable ambiguity of a pair
 with no attempt ID. This models a finite state space, not the OS scheduler,
-arbitrary concurrency or actual callback-generation semantics.
+arbitrary concurrency or actual callback-generation semantics. The checker
+also tests 16 literal privacy-marker cases (ASCII, Unicode, Windows
+backslashes, nested values and keys, and absent markers) plus an old-check
+negative control per escaped path variant. Matching the same JSON encoding
+on both sides detects the complete literal path, not transformed or partial
+paths; this is a fixture assertion, not a general privacy audit.
 
 The real regression uses the existing synthetic CLI-shaped callback, invokes
 the capture entry point twice on identical input, reopens the real SQLite

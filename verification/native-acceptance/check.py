@@ -1,4 +1,5 @@
 """Exhaustive checks of a two-event local-first replay/identity model."""
+import json
 from collections import deque
 from itertools import product
 
@@ -59,7 +60,34 @@ def check_delivery(defect=None):
     return len(seen), edges
 
 
+def contains_marker(events, marker):
+    # The serializer escapes characters inside both the marker and event
+    # string literals identically. Exclude the surrounding quote delimiters.
+    return json.dumps(marker)[1:-1] in json.dumps(events)
+
+
+def check_marker():
+    roots = ("/tmp/native test", "/tmp/thử", r"C:\trial", r"C:\thử\a")
+    count = 0
+    for root, where in product(roots, ("value", "embedded", "key", "absent")):
+        record = {
+            "value": [{"path": root}],
+            "embedded": [{"error": {"labels": [f"before {root} after"]}}],
+            "key": [{root: "synthetic"}],
+            "absent": [{"label": f"{root[:-1]}!"}],
+        }[where]
+        assert contains_marker(record, root) == (where != "absent")
+        count += 1
+    # The previous raw substring check missed precisely these encoded literals.
+    for root in roots[1:]:
+        record = [{"path": root}]
+        assert root not in json.dumps(record)
+        assert contains_marker(record, root)
+    return count
+
+
 def main():
+    marker_cases = check_marker()
     states, edges = check_delivery()
     defects = ("double-count", "early-ack", "lost-local")
     for defect in defects:
@@ -75,7 +103,7 @@ def main():
         for strategy in range(3)
     )
     print(f"{states} states; {edges} transitions; {len(defects)} negative controls; "
-          f"{len(decisions)} indistinguishable-callback decisions")
+          f"{len(decisions)} indistinguishable-callback decisions; {marker_cases} marker cases")
 
 
 if __name__ == "__main__":

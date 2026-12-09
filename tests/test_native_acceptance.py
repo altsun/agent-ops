@@ -2,6 +2,7 @@
 
 import json
 import os
+import runpy
 import subprocess
 import sys
 from copy import deepcopy
@@ -18,10 +19,12 @@ from agentops.settings import Settings, save_settings
 from agentops.storage import Outbox
 from agentops.transport import sync_once
 
+CHECKER = Path(__file__).resolve().parents[1] / "verification/native-acceptance/check.py"
+CONTAINS_MARKER = runpy.run_path(str(CHECKER))["contains_marker"]
+
 
 def test_bounded_native_acceptance_model():
-    script = Path(__file__).resolve().parents[1] / "verification/native-acceptance/check.py"
-    subprocess.run([sys.executable, str(script)], check=True, timeout=10)
+    subprocess.run([sys.executable, str(CHECKER)], check=True, timeout=10)
 
 
 def test_native_receiver_leaves_existing_backlog_intact_when_input_is_malformed(tmp_path, event):
@@ -76,8 +79,8 @@ def test_native_replay_after_restart_preserves_sql_cost_and_usage(tmp_path, even
     originals = queued_events(box)
     assert len(originals) == len({e["event_id"] for e in originals}) == 2
     assert all(e["native_attempt_id"] is None and e["source_record_id"] is None for e in originals)
-    assert "PRIVATE_SYNTHETIC_PROMPT" not in json.dumps(originals)
-    assert str(root) not in json.dumps(originals)
+    assert not CONTAINS_MARKER(originals, "PRIVATE_SYNTHETIC_PROMPT")
+    assert not CONTAINS_MARKER(originals, str(root))
 
     upload = {"Authorization": "Bearer synthetic-upload-token"}
     telemetry = {
