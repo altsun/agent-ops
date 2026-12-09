@@ -66,6 +66,21 @@ def approved_claim(approved, selected, exists, count, spent, reserve, ceiling):
     )
 
 
+def provider_body(case):
+    return {
+        "model": MODEL,
+        "max_tokens": MAX_OUTPUT_TOKENS,
+        "response_format": {"type": "json_object"},
+        "thinking": {"type": "disabled"},
+        "temperature": 0.0,
+        "stream": False,
+        "messages": [
+            {"role": "system", "content": SYSTEM},
+            {"role": "user", "content": canonical(case).decode("ascii")},
+        ],
+    }
+
+
 def prepare(manifest, bounds):
     if not isinstance(bounds, list):
         raise PilotError("expected one proposed input-token bound per eligible case")
@@ -75,18 +90,7 @@ def prepare(manifest, bounds):
     requests = []
     for case, bound in zip(cases, bounds, strict=True):
         require(type(bound) is int and 1 <= bound <= MAX_ESTIMATE, "invalid input-token bound")
-        request = {
-            "model": MODEL,
-            "max_tokens": MAX_OUTPUT_TOKENS,
-            "response_format": {"type": "json_object"},
-            "thinking": {"type": "disabled"},
-            "temperature": 0.0,
-            "stream": False,
-            "messages": [
-                {"role": "system", "content": SYSTEM},
-                {"role": "user", "content": canonical(case).decode("ascii")},
-            ],
-        }
+        request = provider_body(case)
         requests.append({
             "case": case, "body": request, "input_token_bound": bound,
             "reserve_microusd": reserve_at_peak(bound),
