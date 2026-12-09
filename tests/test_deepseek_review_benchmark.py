@@ -103,6 +103,34 @@ class SyntheticGitTests(unittest.TestCase):
         report = b.evaluate([self.row], self.root, {b.identity(self.row)[:2]: obs})
         self.assertEqual(report["scored_prs"], 1)
 
+    def test_prepare_and_score_ignore_clone_local_attributes_and_abbreviation(self):
+        # A blank context line is deliberately adjacent to the only changed line.
+        (self.repo / "code.py").write_text("first = 0\n\nlast = 0\n", encoding="utf-8")
+        base = self.commit()
+        (self.repo / "code.py").write_text("first = 1\n\nlast = 0\n", encoding="utf-8")
+        self.row = case(self.commit(), base)
+        baseline = self.prepared()
+        clone_root = self.root / "clone"
+        clone = clone_root / self.row["repo"]
+        clone.parent.mkdir(parents=True)
+        self.git("-c", "protocol.file.allow=always", "clone", "--quiet",
+                 "--no-local", str(self.repo), str(clone))
+        source = self.repo
+        self.repo = clone
+        try:
+            self.git("config", "--local", "core.abbrev", "4")
+            self.git("config", "--local", "diff.suppressBlankEmpty", "true")
+            (clone / ".git/info/attributes").write_text("*.py binary\n", encoding="utf-8")
+            (clone / ".gitattributes").write_text("*.py -diff\n", encoding="utf-8")
+        finally:
+            self.repo = source
+        self.assertEqual(baseline, b.model_request(self.row, clone_root))
+        obs = observation(self.row, baseline)
+        key = b.identity(self.row)[:2]
+        self.assertEqual(b.evaluate([self.row], clone_root, {key: obs})["scored_prs"], 1)
+        obs["request_sha256"] = "0" * 64
+        self.assertEqual(b.evaluate([self.row], clone_root, {key: obs})["scored_prs"], 0)
+
     def test_pinned_diff_and_worktree_not_used(self):
         req = self.prepared()
         (self.repo / "code.py").write_text("value = 12345\n", encoding="utf-8")

@@ -179,3 +179,22 @@ patches. The checker runs that negative control as well. Locally, all 14 tests
 passed with poisoned user attributes after the fix (8 failed before it).
 This is a test-environment guard, not a change to how production
 handles trusted repository attributes.
+
+### Rebuild the same request from pinned objects
+
+The benchmark renders in a fresh bare Git directory without a checkout or
+index. It shares only the source's object database, disables system and user
+attributes, sets explicit patch options including full object IDs, and leaves
+the exact request-digest gate intact. Git must be able to read the complete
+pinned ancestry without fetching; incomplete local objects fail closed.
+
+Run `python verification/reviewer-benchmark/check.py` and
+`python -m pytest -q tests/test_deepseek_review_benchmark.py`. The checker
+sweeps 16 combinations of local abbreviation, blank-context, hunk-gap and
+binary attributes, verifies paired evidence can still be scored, and rejects a
+negative control that uses the original checkout. A second-clone regression
+also checks byte-identical requests and refusal of a changed observation hash.
+Passed locally with Git 2.56.1. This bounds checkout-local drift on the tested
+Git renderer; it does not assert equivalence across arbitrary Git versions.
+Observations from the old patch format must not be relabelled or reused with
+an incorrect digest.

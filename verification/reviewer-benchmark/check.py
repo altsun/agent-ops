@@ -205,6 +205,36 @@ def verify_inter_hunk_context():
     return rep
 
 
+def verify_renderer_isolation():
+    """Check the Cartesian product of checkout-local metadata settings."""
+    repo = fixture.SyntheticGitTests()
+    total = 0
+    try:
+        repo.setUp()
+        (repo.repo / "code.py").write_text("first = 0\n\nlast = 0\n", encoding="utf-8")
+        base = repo.commit()
+        (repo.repo / "code.py").write_text("first = 1\n\nlast = 0\n", encoding="utf-8")
+        repo.row = fixture.case(repo.commit(), base)
+        original = repo.prepared()
+        obs = fixture.observation(repo.row, original)
+        key = b.identity(repo.row)[:2]
+        for abbrev, blank, context, binary in itertools.product(
+                ("4", "12"), ("false", "true"), ("0", "30"), (False, True)):
+            repo.git("config", "core.abbrev", abbrev)
+            repo.git("config", "diff.suppressBlankEmpty", blank)
+            repo.git("config", "diff.interHunkContext", context)
+            (repo.repo / ".git/info/attributes").write_text(
+                "*.py binary\n" if binary else "", encoding="utf-8")
+            if repo.prepared() != original:
+                raise AssertionError("local Git metadata changes prepared request")
+            if b.evaluate([repo.row], repo.root, {key: obs})["scored_prs"] != 1:
+                raise AssertionError("identical pinned input lost admissible evidence")
+            total += 1
+    finally:
+        repo.doCleanups()
+    return total
+
+
 if __name__ == "__main__":
     a, o = verify_eligibility(b.eligibility), verify_observation(b.adjudicate)
     lines, limits = verify_source_extraction()
@@ -219,24 +249,18 @@ if __name__ == "__main__":
         with patch.dict(os.environ, {"HOME": directory, "USERPROFILE": directory,
                                      "XDG_CONFIG_HOME": directory}):
             context_cases = verify_inter_hunk_context()
-            with patch.object(fixture, "isolated_git_environment", lambda _home: nullcontext()):
-                try:
-                    verify_inter_hunk_context()
-                except AssertionError as error:
-                    if "source-or-payload-unverified" not in str(error):
-                        raise
-                    controls += 1
-                else:
-                    raise SystemExit("negative control survived: inherited user Git attributes")
-    with patch.object(b, "PATCH_CONTEXT_FLAGS", ("--unified=3",)):
+    renderer_cases = verify_renderer_isolation()
+    # Negative control: render pinned objects from the caller's actual checkout.
+    with patch.object(b, "isolated_renderer",
+                      lambda repo: nullcontext(lambda *a, **k: b.git_text(repo, *a, **k))):
         try:
-            verify_inter_hunk_context()
+            verify_renderer_isolation()
         except AssertionError as error:
-            if str(error) != "local inter-hunk context changes prepared request":
+            if "source-or-payload-unverified" not in str(error):
                 raise
             controls += 1
         else:
-            raise SystemExit("negative control survived: Git inter-hunk setting")
+            raise SystemExit("negative control survived: rendering from caller checkout")
     try:
         verify_known_anchors(lambda findings, changes: None)
     except AssertionError:
@@ -263,3 +287,4 @@ if __name__ == "__main__":
           f"{controls} negative controls rejected; {lines} LF fixtures; "
           f"{limits} byte/exit fixtures; one timeout control; {anchors} known-anchor cases")
     print(f"PASS: {context_cases} local Git inter-hunk configurations")
+    print(f"PASS: {renderer_cases} local Git metadata combinations through prepare and score")

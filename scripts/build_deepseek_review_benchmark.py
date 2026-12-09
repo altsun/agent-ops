@@ -10,7 +10,9 @@ import re
 import subprocess
 import sys
 from collections import Counter
+from contextlib import contextmanager
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from threading import Event, Timer
 
 from deepseek_review_pilot import (
@@ -177,19 +179,39 @@ def bounded_command(command, env, max_bytes, timeout=30):
         return output
 
 
-def git(repo, *args, max_bytes=MAX_GIT_METADATA_BYTES):
+def git(repo, *args, max_bytes=MAX_GIT_METADATA_BYTES, object_directory=None):
     # Do not allow lazy fetch, external transport, replace refs, or external diff drivers.
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_ATTR_NOSYSTEM="1",
                GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="", GIT_TERMINAL_PROMPT="0")
+    if object_directory is not None:
+        env["GIT_OBJECT_DIRECTORY"] = str(object_directory)
     return bounded_command(
-        ["git", "--no-replace-objects", "--literal-pathspecs", "-C", str(repo), *args],
+        ["git", "--no-replace-objects", "--literal-pathspecs", "-c",
+         f"core.attributesFile={os.devnull}", "-C", str(repo), *args],
         env, max_bytes,
     )
 
 
 def git_text(repo, *args, **limits):
     return git(repo, *args, **limits).decode("utf-8", errors="strict")
+
+
+@contextmanager
+def isolated_renderer(source):
+    raw = git_text(source, "rev-parse", "--path-format=absolute", "--git-path", "objects")
+    objects = Path(raw.removesuffix("\n"))
+    require(objects.is_absolute() and objects.is_dir(), "local Git object directory unavailable")
+    # A fresh bare metadata directory reads the pinned objects without inheriting
+    # checkout, index, attributes, grafts, or repository-local diff settings.
+    with TemporaryDirectory(prefix="agentops-diff-") as directory:
+        repo = Path(directory)
+        git(repo, "init", "--quiet", "--bare", "--template=", "--object-format=sha1")
+
+        def read(*args, **limits):
+            return git_text(repo, *args, object_directory=objects, **limits)
+
+        yield read
 
 
 def added_lines(patch):
@@ -211,15 +233,15 @@ def added_lines(patch):
     return anchors
 
 
-def regular_blob_id(repo, sha, path, *, optional=False):
-    entry = git_text(repo, "ls-tree", "-z", sha, "--", path)
+def regular_blob_id(read, sha, path, *, optional=False):
+    entry = read("ls-tree", "-z", sha, "--", path)
     if not entry and optional:
         return None
     header, _, name = entry.partition("\t")
     mode, _, oid = header.rpartition(" blob ")
     require(name == path + "\0" and mode in ("100644", "100755") and valid_sha(oid),
             "non-regular or missing source")
-    size = git_text(repo, "cat-file", "-s", oid, max_bytes=32).strip()
+    size = read("cat-file", "-s", oid, max_bytes=32).strip()
     require(size.isascii() and size.isdecimal() and int(size) <= MAX_GIT_BLOB_BYTES,
             "source blob exceeds limit")
     return oid
@@ -233,9 +255,9 @@ def git_source_lines(source):
     return [*lines, tail] if tail else lines
 
 
-def read_context(repo, head, ref):
-    oid = regular_blob_id(repo, head, ref["path"])
-    source = git_text(repo, "cat-file", "blob", oid, max_bytes=MAX_GIT_BLOB_BYTES)
+def read_context(read, head, ref):
+    oid = regular_blob_id(read, head, ref["path"])
+    source = read("cat-file", "blob", oid, max_bytes=MAX_GIT_BLOB_BYTES)
     lines = git_source_lines(source)
     require(ref["last"] <= len(lines), "context outside pinned source")
     value = "\n".join(lines[ref["first"] - 1:ref["last"]])
@@ -254,15 +276,21 @@ PATCH_CONTEXT_FLAGS = ("--unified=3", "--inter-hunk-context=0")
 
 def model_request(row, root):
     repo = root / row["repo"]
-    base, head = row["base_sha"], row["head_sha"]
     require(repo.is_dir(), "local repository unavailable")
+    with isolated_renderer(repo) as read:
+        return pinned_request(row, read)
+
+
+def pinned_request(row, read):
+    base, head = row["base_sha"], row["head_sha"]
     for sha in (base, head):
-        require(git_text(repo, "cat-file", "-t", sha).strip() == "commit", "not a commit")
-    require(git_text(repo, "merge-base", "--all", base, head).strip() == base,
+        require(read("cat-file", "-t", sha).strip() == "commit", "not a commit")
+    require(read("merge-base", "--all", base, head).strip() == base,
             "base is not the unique pinned merge base")
     flags = ("--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", "--no-relative",
-             "--ignore-submodules=none", "--diff-algorithm=myers", "--no-indent-heuristic")
-    raw_paths = git_text(repo, "diff", *flags, "--name-only", "-z", base, head, "--")
+             "--ignore-submodules=none", "--diff-algorithm=myers", "--no-indent-heuristic",
+             "--full-index")
+    raw_paths = read("diff", *flags, "--name-only", "-z", base, head, "--")
     changed = sorted(raw_paths.rstrip("\0").split("\0"))
     require(1 <= len(changed) <= 25 and all(safe_path(p) for p in changed), "unsupported changes")
     for ref in row["baselines"].values():
@@ -270,17 +298,18 @@ def model_request(row, root):
     changes = []
     remaining = MAX_INPUT_BYTES
     for path in changed:
-        regular_blob_id(repo, base, path, optional=True)
-        regular_blob_id(repo, head, path)
-        patch = git_text(repo, "diff", *flags, *PATCH_CONTEXT_FLAGS, "--src-prefix=a/",
-                         "--dst-prefix=b/", base, head, "--", path, max_bytes=remaining)
+        regular_blob_id(read, base, path, optional=True)
+        regular_blob_id(read, head, path)
+        patch = read("-c", "diff.suppressBlankEmpty=false", "diff", *flags, *PATCH_CONTEXT_FLAGS,
+                     "--src-prefix=a/", "--dst-prefix=b/", base, head, "--", path,
+                     max_bytes=remaining)
         remaining -= len(patch.encode("utf-8"))
         changes.append({"path": path, "diff": patch, "new_lines": added_lines(patch)})
     validate_known_anchors(row["known_findings"], changes)
     # Only source-side fields enter the model request. No baseline receipts or labels.
     case = {k: row[k] for k in ("repo", "pr", "head_sha", "public", "closed", "kind")}
     for field in ("requirement", "verification"):
-        case[field] = read_context(repo, head, row["context"][field])
+        case[field] = read_context(read, head, row["context"][field])
     case["changes"] = changes
     preview = plan({"version": 1, "budget_microusd": 0, "cases": [case]})
     return {"guidance": GUIDANCE, "review": preview["envelope"]["requests"][0]}
