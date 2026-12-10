@@ -19,7 +19,7 @@ from xml.etree import ElementTree as ET
 
 from verify import (HEAD, PHASES, RECOVERY, SURFACES, Invalid, boolean, digest,
                     integer, need, rows, shape, stable, strict_load, version, verify_case,
-                    observation as validate_observation)
+                    match_attempt, observation as validate_observation)
 
 HOOK_EVENTS = ('SessionStart','PostModelRequest','Stop','SessionEnd','Interrupt')
 OP_KEYS = ('isolated_account offline_provider actual_client independent_trace '
@@ -344,8 +344,13 @@ def collect(args):
                     need(all(r['attempts']>previous[k]['attempts'] for k,r in current.items()),'wait_for_same_id_retry')
         if args.phase in ('attempt1','attempt2'):
             need(args.observation is not None and args.operator_review is None,'attempt_observation_required')
-            need(not sql and all(r['state'] in ('pending','inflight') for r in local),'ack_before_recovery')
-            evidence['observations'].append(observation(args.observation))
+            need(not sql,'sql_before_recovery')
+            candidate = observation(args.observation)
+            prior = {r['id']: r for r in ss[-1]['local']}
+            current = {r['id']: r for r in local}
+            need(len(current)==len(local),'duplicate_event')
+            match_attempt(prior, current, candidate)
+            evidence['observations'].append(candidate)
         else: need(args.observation is None,'unexpected_observation')
         if args.phase=='cleanup':
             need(args.operator_review is not None,'operator_review_required')

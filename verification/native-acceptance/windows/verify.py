@@ -117,6 +117,16 @@ def observation(o):
     need(o['cost_status'] in ('priced','unpriced','insufficient_usage','unsupported'), 'request_cost_status')
 
 
+def match_attempt(prior, local, candidate):
+    """Validate the attempt prefix before persisting it or attesting the case."""
+    need(all(r['state'] in ('pending','inflight') for r in local.values()), 'ack_before_recovery')
+    need(set(prior) <= set(local) and all(stable(r,local[k]) for k,r in prior.items()), 'changed_event')
+    new = [r for k,r in local.items() if k not in prior and r['kind']==KINDS[0]]
+    need(len(new)==1, 'request_count_per_attempt')
+    need(new[0]['usage']==candidate['expected_usage'], 'usage_mismatch')
+    return new[0]['id']
+
+
 def verify_case(c):
     shape(c, 'schema head origin case_id surface recovery cli_version vscode_version vscode_host_version plan_ok cleanup_ok operator observations snapshots')
     need(type(c['schema']) is int and c['schema'] == 1 and c['head'] == HEAD, 'wrong_head')
@@ -150,13 +160,8 @@ def verify_case(c):
     prior = {}
     for ix in (2,3):
         local = data[ix][0]
-        need(all(r['state'] in ('pending','inflight') for r in local.values()), 'ack_before_recovery')
-        need(set(prior) <= set(local) and all(stable(r,local[k]) for k,r in prior.items()), 'changed_event')
-        new = [r for k,r in local.items() if k not in prior and r['kind']==KINDS[0]]
-        need(len(new)==1, 'request_count_per_attempt')
         o = c['observations'][ix-2]
-        need(new[0]['usage']==o['expected_usage'], 'usage_mismatch')
-        mapping[new[0]['id']] = o
+        mapping[match_attempt(prior, local, o)] = o
         prior = local
     backlog = data[4][0]
     need(set(prior)<=set(backlog) and all(stable(r,backlog[k]) for k,r in prior.items()), 'changed_event')

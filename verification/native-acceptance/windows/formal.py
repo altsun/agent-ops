@@ -9,7 +9,7 @@ from unittest.mock import patch
 from collect import atomic, finish_cleanup, observation as load_observation, save_json
 
 from fixture import make_case
-from verify import Invalid, verify_case, SURFACES, RECOVERY
+from verify import Invalid, verify_case, match_attempt, SURFACES, RECOVERY
 
 # Independent gate fault dimensions, all combinations, not just happy paths.
 FAULTS = (
@@ -197,7 +197,33 @@ def check_attempt_inputs():
     print(f'{vectors} bounded attempt vectors: invalid input and premature ACK rejected')
 
 
+def check_attempt_binding():
+    vectors = 0
+    for index, count, usage_matches, state in product((2,3), range(3), (False,True), ('pending','inflight','acked')):
+        case = make_case('cli','reboot')
+        past = {r['id']:r for r in case['snapshots'][index-1]['local']}
+        now = {r['id']:r for r in case['snapshots'][index]['local']}
+        candidate = case['observations'][index-2]
+        event = next(r for k,r in now.items() if k not in past and r['kind']=='model.request.finished')
+        event['state'] = state
+        if not usage_matches:
+            candidate['expected_usage'] = {**candidate['expected_usage'], 'input_tokens': candidate['expected_usage']['input_tokens'] + 1}
+        if count == 0:
+            del now[event['id']]
+        if count == 2:
+            now['e'*64] = {**event,'id':'e'*64}
+        try:
+            assert match_attempt(past, now, candidate) == event['id']
+            ok = True
+        except Invalid:
+            ok = False
+        assert ok == (count == 1 and usage_matches and state != 'acked'), (index, count, usage_matches, state, ok)
+        vectors += 1
+    print(f'{vectors} bounded attempt binding vectors: same validator at collection and final verification')
+
+
 def main():
+    check_attempt_binding()
     check_attempt_inputs()
     check_cleanup_prefixes()
     check_task_verdict()

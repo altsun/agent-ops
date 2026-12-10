@@ -329,3 +329,8 @@ Invalid input does not advance the checkpoint. While the API is offline, an
 attempt snapshot cannot show a local ACK. The finite checker exercises 40
 attempt vectors using the real parser and verifier; portable regression tests
 reject the unfilled template and early ACKs in both attempt phases.
+
+Both capture and final verification now use the same attempt-prefix matcher:
+exactly one new request event, matching independent usage, with unchanged
+prior events and no offline ACK. A mismatch leaves the attempt checkpoint
+untouched. The bounded verifier explores 36 stage/count/usage/state vectors.
