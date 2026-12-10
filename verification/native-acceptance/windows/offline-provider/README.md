@@ -36,9 +36,13 @@ pseudonymous case ID. One server instance binds only to IPv4 loopback on an
 OS-chosen port. It emits a fixed harmless assistant message and completion usage
 from the existing synthetic probe: 12000 input, 8000 cache read, 0 cache write,
 2500 output, 1000 reasoning, 14500 total. It returns no tool calls. `/v1/models`
-is a minimal discovery response. A completed, body-free, credential-free
+is a minimal discovery response. A completed, well-formed, body-free, credential-free
 `GET /v1/models` is explicitly not a model attempt; one successful Responses
-exchange can coexist with discovery. Every other observed request line is
+exchange can coexist with discovery. Both routes reject parser-marked header
+defects, folded/control-bearing fields, and any occurrence of authorization,
+proxy authorization or transfer encoding (even empty or repeated). A model
+request needs exactly one decimal body length in range and one recognized
+originator. Every other observed request line is
 counted once, even when the HTTP parser or dispatcher rejects it before any
 method handler runs. Predispatch rejection uses a generic non-completed record
 (status 400 as an evidence category, not an assertion about the wire code).
@@ -95,9 +99,12 @@ including duplicate, wrong-origin, invalid, missing and mismatched observations.
 The second exhaustively enumerates a bounded state model (0..2 requests and
 callbacks, independent evidence gates), finds witnesses for eight omitted guards,
 and checks 1024 concrete evidence vectors with the real gate. It also checks
-all 259 traces of up to three synthetic parser outcomes against the actual
+all 820 traces of up to three synthetic parser outcomes against the actual
 handler accounting, independently deriving the expected ordinals and completion
 flags; a negative control drops a pre-dispatch rejection and must disagree.
+The parsed-header model checks 648 vectors across route, parser status,
+credential/encoding presence or ambiguity, and body-length framing. Five
+weakened-policy controls must disagree with the independent model.
 This finite check does not prove socket/parser behavior for every malformed byte
 sequence, the whole Codex runtime, or Windows behavior. It uses fixture mode only.
 

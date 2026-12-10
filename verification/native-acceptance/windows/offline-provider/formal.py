@@ -3,6 +3,8 @@ No TLC dependency. This proves only the stated finite evidence model.
 """
 from collections import deque
 from dataclasses import dataclass, replace
+from email.errors import MessageDefect
+from email.message import Message
 from itertools import product
 from pathlib import Path
 import tempfile
@@ -10,7 +12,7 @@ import tempfile
 from common import Blocked, load, write
 from gate import reviewed_observation, REVIEW_KEYS
 from common import init, sha
-from provider import make_server
+from provider import admitted_content_length, make_server
 from test_provider import dispatch_accounting_fixture, make_attempt, edit
 
 
@@ -125,7 +127,8 @@ def executable_gate_check():
 def request_accounting_check():
     """Refine the bounded request-disposition model against the real handler."""
     dispositions = ('idle', 'discovery', 'undispatched', 'refused',
-                    'failed_discovery', 'responses')
+                    'failed_discovery', 'responses', 'defective_discovery',
+                    'defective_responses', 'ambiguous_responses')
 
     def expected(sequence):
         counted = [item for item in sequence if item not in ('idle', 'discovery')]
@@ -154,7 +157,58 @@ def request_accounting_check():
     print(f'Request accounting: {count} bounded traces; omitted-accounting control rejected')
 
 
+def header_admission_check():
+    """Cross-check finite parsed-header states against an independent policy."""
+    lengths = {
+        'absent': (), 'zero': ('0',), 'valid': ('32',), 'nondecimal': ('+1',),
+        'duplicate': ('32', '32'), 'out_of_range': ('4000001',),
+    }
+    checked = 0
+    negative_controls = set()
+    for discovery, defect, auth, proxy_auth, encoding, length_kind in product(
+        (False, True), (False, True), range(3), range(3), range(3), lengths,
+    ):
+        headers = Message()
+        if defect:
+            headers.defects.append(MessageDefect())
+        for name, count in (('Authorization', auth), ('Proxy-Authorization', proxy_auth),
+                            ('Transfer-Encoding', encoding)):
+            for _ in range(count):
+                headers[name] = ''
+        for value in lengths[length_kind]:
+            headers['Content-Length'] = value
+
+        safe_length = (0 if length_kind in ('absent', 'zero') else None) if discovery else (
+            32 if length_kind == 'valid' else None)
+        expected = None if defect or auth + proxy_auth + encoding else safe_length
+        actual = admitted_content_length(headers, discovery=discovery)
+        assert actual == expected
+        if not auth + proxy_auth + encoding and safe_length != expected:
+            negative_controls.add('ignore_parser_defects')
+        if not defect:
+            # Suppressing presence checks for any one header family must allow
+            # some otherwise valid finite case, including empty duplicates.
+            for name, count, others in (
+                ('ignore_authorization', auth, proxy_auth + encoding),
+                ('ignore_proxy_authorization', proxy_auth, auth + encoding),
+                ('ignore_transfer_encoding', encoding, auth + proxy_auth),
+            ):
+                if count == 2 and others == 0 and safe_length != expected:
+                    negative_controls.add(name)
+            if (auth + proxy_auth + encoding == 0 and not discovery
+                    and length_kind == 'duplicate' and expected is None):
+                negative_controls.add('accept_duplicate_length')
+        checked += 1
+
+    assert negative_controls == {
+        'ignore_parser_defects', 'ignore_authorization', 'ignore_proxy_authorization',
+        'ignore_transfer_encoding', 'accept_duplicate_length',
+    }
+    print(f'Header admission: {checked} finite vectors; {len(negative_controls)} weakened-gate controls rejected')
+
+
 if __name__ == '__main__':
     model_check()
     executable_gate_check()
     request_accounting_check()
+    header_admission_check()

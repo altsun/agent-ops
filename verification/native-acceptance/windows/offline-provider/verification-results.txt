@@ -54,3 +54,16 @@ The follow-up fetched exact blobs from the PR head and ran the tests with an emp
 inherited environment, disposable HOME and synthetic loopback only. Tests and the
 accounting refinement exercise known parser outcomes, not arbitrary wire traffic.
 No native client, hook installation, Windows run, production or paid API was used.
+
+Header-admission follow-up (Python 3.12.16, Linux; base cf126ca5fa67):
+  python test_provider.py             27 tests passed
+  python formal.py                    1,152 states / 4,992 transitions; 1,024 concrete gate vectors;
+                                      820 bounded request-disposition traces;
+                                      648 parsed-header vectors, 5 weakened-policy controls rejected
+  python test_parent_integration.py   1 test passed against pinned #52 verifier/fixture
+
+The exact prerequisite Python blobs were independently checked by Git blob SHA
+before running. Portable verification exercises synthetic parsed headers and
+parser dispositions plus normal synthetic loopback requests. It does not prove
+all wire parsing or native Windows/IDE behavior. No native client, real
+credentials, installation, production access, or paid API was used.

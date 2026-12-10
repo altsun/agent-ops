@@ -3,6 +3,7 @@ import argparse
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 from pathlib import Path
+import re
 import sys
 
 from common import (MODEL, USAGE, MAX_BODY, MODES, SURFACES, RECOVERY, PHASES,
@@ -32,6 +33,27 @@ def events(response_id):
 def sse(response_id):
     return ''.join('event: '+e['type']+'\ndata: '+json.dumps(e)+'\n\n'
                    for e in events(response_id)).encode('ascii')
+
+
+FORBIDDEN_HEADERS = ('Authorization', 'Proxy-Authorization', 'Transfer-Encoding')
+HEADER_NAME = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
+
+
+def admitted_content_length(headers, *, discovery):
+    """Return a safe body length or None; never retain or expose raw headers."""
+    if headers.defects or any(headers.get_all(name) is not None for name in FORBIDDEN_HEADERS):
+        return None
+    for name, value in headers.raw_items():
+        if (not HEADER_NAME.fullmatch(name)
+                or any((ord(ch) < 32 and ch != '\t') or ord(ch) == 127 for ch in value)):
+            return None
+    lengths = headers.get_all('Content-Length')
+    if discovery:
+        return 0 if lengths in (None, ['0']) else None
+    if lengths is None or len(lengths) != 1 or not re.fullmatch(r'[0-9]{1,10}', lengths[0]):
+        return None
+    size = int(lengths[0])
+    return size if 0 < size <= MAX_BODY else None
 
 
 def make_server(directory):
@@ -79,10 +101,7 @@ def make_server(directory):
         def do_GET(self):
             # Only a completed, body-free, credential-free discovery reply is
             # exempt from the model-attempt counter.
-            if (self.path == '/v1/models'
-                    and all(name not in self.headers for name in (
-                        'Authorization', 'Proxy-Authorization', 'Transfer-Encoding'))
-                    and self.headers.get_all('Content-Length') in (None, ['0'])):
+            if self.path == '/v1/models' and admitted_content_length(self.headers, discovery=True) == 0:
                 self.reply(200, json.dumps(dict(object='list', data=[dict(id=MODEL,
                            object='model', created=0, owned_by='synthetic')])).encode(), 'application/json')
                 self._classified = True
@@ -110,16 +129,15 @@ def make_server(directory):
             # Account for dispatched model or rejected requests exactly once.
             ordinal = self.next_ordinal()
             request_id, response_id = 'req_'+unique(), 'resp_'+unique()
-            who = originator(self.headers.get('originator'))
+            originators = self.headers.get_all('originator', [])
+            who = originator(originators[0] if len(originators) == 1 else None)
             status = 400
             flushed = False
             try:
                 if valid_path and self.command == 'POST':
-                    size = int(self.headers.get('Content-Length', '0'))
-                    # No real credentials, redirects, tools or upstream forwarding.
-                    if (0 < size <= MAX_BODY and not self.headers.get('Authorization')
-                            and not self.headers.get('Proxy-Authorization')
-                            and not self.headers.get('Transfer-Encoding')):
+                    size = admitted_content_length(self.headers, discovery=False)
+                    # Only one well-formed, unambiguous, credential-free body.
+                    if size is not None:
                         raw = self.rfile.read(size)
                         body = json.loads(raw) if len(raw) == size else None
                         if (type(body) is dict and body.get('model') == MODEL

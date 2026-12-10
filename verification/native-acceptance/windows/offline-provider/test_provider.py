@@ -1,5 +1,6 @@
 """Portable tests: actual loopback HTTP, synthetic callback input, no native claims."""
 from copy import deepcopy
+from email.errors import MessageDefect
 from email.message import Message
 import http.client
 from http.server import BaseHTTPRequestHandler
@@ -12,7 +13,7 @@ import unittest
 from unittest.mock import patch
 
 from common import MODEL, USAGE, binding, init, load, sha, write, Blocked
-from provider import make_server, config
+from provider import admitted_content_length, make_server, config
 from receiver import capture, isolated_boundary
 from gate import REVIEW_KEYS, SCOPES, read_attempt, reviewed_observation, verify_join
 
@@ -69,21 +70,28 @@ def dispatch_accounting_fixture(server, outcomes, *, omit_undispatched=False):
                     instance._classified = True
                 return
             instance.headers = Message()
-            if outcome == 'discovery':
+            if outcome in ('discovery', 'defective_discovery'):
                 instance.path = '/v1/models'
+                if outcome == 'defective_discovery':
+                    instance.headers.defects.append(MessageDefect())
                 instance.do_GET()
             elif outcome == 'refused':
                 instance.rejected()
             elif outcome == 'failed_discovery':
                 instance.path = '/v1/models'
                 instance.do_GET()
-            elif outcome == 'responses':
+            elif outcome in ('responses', 'defective_responses', 'ambiguous_responses'):
                 instance.path = '/v1/responses'
                 instance.command = 'POST'
                 instance.headers['originator'] = 'codex_cli_rs'
                 raw = json.dumps(dict(model=MODEL, stream=True)).encode()
                 instance.headers['Content-Length'] = str(len(raw))
                 instance.rfile = io.BytesIO(raw)
+                if outcome == 'defective_responses':
+                    instance.headers.defects.append(MessageDefect())
+                if outcome == 'ambiguous_responses':
+                    instance.headers['Authorization'] = ''
+                    instance.headers['authorization'] = ''
                 instance.do_POST()
             else:
                 raise AssertionError(outcome)
@@ -218,6 +226,32 @@ class ProviderTests(unittest.TestCase):
         for p in d.glob('*.json'):
             self.assertNotIn('PRIVATE_SYNTHETIC_LINE', p.read_text())
         with self.assertRaises(Blocked): read_attempt(d, fixture=True)
+
+    def test_pure_header_policy(self):
+        for discovery in (True, False):
+            with self.subTest(discovery=discovery):
+                headers = Message()
+                if not discovery:
+                    headers['Content-Length'] = '32'
+                self.assertEqual(admitted_content_length(headers, discovery=discovery),
+                                 0 if discovery else 32)
+
+                for name in ('Authorization', 'Proxy-Authorization', 'Transfer-Encoding'):
+                    with self.subTest(name=name):
+                        invalid = deepcopy(headers)
+                        invalid[name] = ''
+                        invalid[name.lower()] = ''
+                        self.assertIsNone(admitted_content_length(invalid, discovery=discovery))
+
+                for field, value in (('X-Bad', 'value\twith\x01control'),
+                                     ('X-Folded', 'a\r\n b')):
+                    invalid = deepcopy(headers)
+                    invalid[field] = value
+                    self.assertIsNone(admitted_content_length(invalid, discovery=discovery))
+
+                invalid = deepcopy(headers)
+                invalid.defects.append(MessageDefect())
+                self.assertIsNone(admitted_content_length(invalid, discovery=discovery))
 
     def test_wrong_origin(self):
         d, a, _ = self.make(calls=[{'who':'codex_vscode'}])
