@@ -1,6 +1,12 @@
 """Bounded exhaustive gate/transport verification, not an OS or implementation proof."""
 from collections import deque
 from itertools import product
+from pathlib import Path
+import re
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from collect import atomic, finish_cleanup
 
 from fixture import make_case
 from verify import Invalid, verify_case, SURFACES, RECOVERY
@@ -88,7 +94,74 @@ def check_model(defect=None):
     return len(seen),edges,len(goals)
 
 
+def check_task_verdict():
+    """Bind the bounded verdict model to the observation script's variables."""
+    ps = Path(__file__).with_name('Observe-Windows.ps1').read_text(encoding='utf-8')
+
+    def source_contract(source):
+        reports = re.findall(r'task_matches=\[bool\]\$(\w+)', source)
+        assert len(reports) == 1
+        name = reports[0].casefold()
+        assert name != 'matches'
+        assert re.findall(rf'\${name}\s*=\s*([^\n;]+)', source, re.I) == [
+            '$false', '($sid -eq $identity.User.Value) -and',
+        ]
+        assert not re.search(r'\$matches\s*=', source, re.I)
+
+    source_contract(ps)
+    try:
+        source_contract(re.sub(r'\$taskMatches\b', '$Matches', ps, flags=re.I))
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError('automatic variable alias survived')
+    counterexamples = 0
+    for xml_matches, history_active, regex_succeeds in product((False, True), repeat=3):
+        found = history_active and regex_succeeds
+        automatic = {'0': '0'} if found else xml_matches
+        fixed = xml_matches
+        assert fixed == xml_matches
+        counterexamples += bool(automatic) != xml_matches
+    assert counterexamples == 1
+    print('8 task verdict states; automatic-variable alias rejected by source check and model')
+
+
+def check_cleanup_prefixes():
+    # Exhaust the modeled validity/write-failure choices, running the real
+    # checkpoint and export function. No native process or real data is used.
+    for valid, fail in product((False, True), range(4)):
+        with TemporaryDirectory() as temp:
+            case = Path(temp)
+            checkpoint = case/'state.json'
+            evidence = make_case('cli', 'logon')
+            evidence['operator']['cleanup_reviewed'] = valid
+            state = {'evidence': evidence}
+            writes = 0
+            def interrupted(path, data):
+                nonlocal writes
+                writes += 1
+                if writes == fail:
+                    raise OSError('modeled write failure')
+                atomic(path, data)
+            try:
+                with patch('collect.atomic', side_effect=interrupted):
+                    finish_cleanup(case, checkpoint, state, checkpoint=True)
+            except Invalid:
+                assert not valid and writes == 0
+            except OSError:
+                assert valid and fail != 0 and writes == fail
+            artifacts = ('state.json', 'evidence.json', 'evidence.sha256')
+            completed = 0 if not valid else fail-1 if fail else 3
+            assert tuple((case/p).exists() for p in artifacts) == tuple(i < completed for i in range(3))
+            if valid:
+                finish_cleanup(case, checkpoint, state, checkpoint=completed == 0)
+                assert all((case/p).exists() for p in artifacts)
+    print('8 cleanup validity/write prefixes; invalid terminal and unsafe write ordering rejected')
+
+
 def main():
+    check_cleanup_prefixes()
+    check_task_verdict()
     st,edges,goals=check_model()
     defects=('early_ack','restart_loses_id','double_sql')
     assert all(check_model(d) is None for d in defects)

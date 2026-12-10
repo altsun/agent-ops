@@ -309,3 +309,17 @@ full TypeScript typecheck against repo dependencies, real PostgreSQL migration/A
 actual Codex CLI and VS Code, native reboot/logon, and native task history were
 **not executed**. Existing #51 PostgreSQL tests are prior PR evidence, not a new
 run here. No production access, paid API, hook/task installation, push or merge.
+
+### Task verdict isolation
+
+`python verification/native-acceptance/windows/formal.py` checks that the exported
+Task XML verdict does not use PowerShell's automatic `$Matches` variable and
+checks eight bounded XML/history combinations. The old alias is rejected;
+a successful history regex cannot turn XML drift into a match. This verifies
+source structure and a bounded model, not an actual Windows task or logon.
+
+Cleanup validates evidence before storing the final checkpoint. If writing either
+export file is interrupted, repeat the cleanup command with the same operator
+review. Identical files are not rewritten; conflicting files stop the export.
+Consumers must verify the checksum. Portable tests interrupt each write, test
+retry and reject conflicting bytes; this is not a native Windows crash test.

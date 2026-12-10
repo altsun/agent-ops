@@ -28,7 +28,7 @@ try {
     $tasks = @(Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue)
     if ($tasks.Count -gt 1) { throw 'ambiguous_task' }
     $task = if ($tasks.Count -eq 1) { $tasks[0] } else { $null }
-    $matches = $false; $run = $null; $ok = $false; $history = $false
+    $taskMatches = $false; $run = $null; $ok = $false; $history = $false
     if ($null -ne $task) {
         if ($task.TaskPath -ne '\' -or $task.Description -ne ('agent-ops managed sync ' + $name.Substring(15))) {
             throw 'task_ownership'
@@ -46,7 +46,7 @@ try {
             if ($user.StartsWith('S-1-')) { $sid = $user }
             else { $sid = ([Security.Principal.NTAccount]$user).Translate([Security.Principal.SecurityIdentifier]).Value }
         } catch { $sid = '' }
-        $matches = ($sid -eq $identity.User.Value) -and
+        $taskMatches = ($sid -eq $identity.User.Value) -and
             ($xml.SelectNodes('/t:Task/t:Actions/*', $ns).Count -eq 1) -and
             ($xml.SelectNodes('/t:Task/t:Triggers/*', $ns).Count -eq 1) -and
             ((Read-Node '/t:Task/t:Actions/t:Exec/t:Command') -ceq $r.command) -and
@@ -96,7 +96,7 @@ try {
     if ($r.code_exe) { $hostVersion = (Get-Item -LiteralPath $r.code_exe).VersionInfo.ProductVersion }
     # Private transient pipe only. Caller HMACs logon/boot and discards this object.
     [Console]::Out.Write((@{boot=$boot; logon=$logon; owner=$identity.User.Value;
-        task_matches=[bool]$matches; task_run=$run; task_ok=[bool]$ok;
+        task_matches=[bool]$taskMatches; task_run=$run; task_ok=[bool]$ok;
         history_ok=[bool]$history; vscode_host_version=$hostVersion;
         task_present=($null -ne $task)} | ConvertTo-Json -Compress))
 } catch { [Console]::Error.Write('windows_observation_failed'); exit 1 }

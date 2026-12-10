@@ -1,4 +1,5 @@
 """Portable fixture regression; uses real SQLite but no Windows or PostgreSQL."""
+import hashlib
 import json
 import os
 import sqlite3
@@ -11,13 +12,52 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from collect import local_rows, sql_rows, tag
+from collect import atomic, finish_cleanup, local_rows, sql_rows, tag
 from fixture import make_case, suite, write_case
 from formal import check_model, gate_check
 from verify import Invalid, verify_case, verify_suite, strict_load
 
 
 class AcceptanceTests(unittest.TestCase):
+    def test_cleanup_checkpoint_and_partial_export_recovery(self):
+        for failed_write in (0, 1, 2, 3):
+            with self.subTest(failed_write=failed_write), tempfile.TemporaryDirectory() as tmp:
+                case=Path(tmp); statepath=case/'state.json'
+                evidence=make_case('cli','logon')
+                state={'evidence':evidence}
+                statepath.write_text('old checkpoint',encoding='ascii')
+                evidence['operator']['cleanup_reviewed']=False
+                with self.assertRaises(Invalid):
+                    finish_cleanup(case,statepath,state,checkpoint=True)
+                self.assertEqual(statepath.read_text(),'old checkpoint')
+                self.assertFalse((case/'evidence.json').exists())
+                evidence['operator']['cleanup_reviewed']=True
+                writes=[]
+                def fail_once(path,data):
+                    writes.append(path.name)
+                    if len(writes)==failed_write:
+                        raise OSError('synthetic interrupted write')
+                    atomic(path,data)
+                with patch('collect.atomic',side_effect=fail_once):
+                    if failed_write:
+                        with self.assertRaises(OSError):
+                            finish_cleanup(case,statepath,state,checkpoint=True)
+                    else:
+                        finish_cleanup(case,statepath,state,checkpoint=True)
+                checkpointed=statepath.read_text()!='old checkpoint'
+                self.assertEqual(checkpointed,failed_write!=1)
+                finish_cleanup(case,statepath,state,checkpoint=not checkpointed)
+                self.assertEqual(strict_load(case/'evidence.json'),evidence)
+                raw=(case/'evidence.json').read_bytes()
+                self.assertEqual((case/'evidence.sha256').read_text(),hashlib.sha256(raw).hexdigest()+'\n')
+                with patch('collect.atomic') as write:
+                    finish_cleanup(case,statepath,state,checkpoint=False)
+                    write.assert_not_called()
+                (case/'evidence.json').write_bytes(b'conflicting file')
+                with self.assertRaisesRegex(Invalid,'export_content_conflict'):
+                    finish_cleanup(case,statepath,state,checkpoint=False)
+                self.assertEqual((case/'evidence.json').read_bytes(),b'conflicting file')
+
     def test_fixture_suite(self):
         result=verify_suite(suite()); self.assertEqual(result['status'],'FIXTURE_PASS_NOT_NATIVE')
         self.assertFalse(result['native_attested']); self.assertEqual(len(result['cases']),4)

@@ -205,6 +205,25 @@ def plan(args, env, private, exe, receiver, home):
         return command,arguments
 
 
+def finish_cleanup(case, statepath, state, *, checkpoint):
+    evidence = state['evidence']
+    verify_case(evidence)
+    raw = (json.dumps(evidence, sort_keys=True, ensure_ascii=True, indent=2)+'\n').encode('ascii')
+    outputs = ((case/'evidence.json', raw),
+               (case/'evidence.sha256', (hashlib.sha256(raw).hexdigest()+'\n').encode('ascii')))
+    missing = []
+    for path, data in outputs:
+        no_reparse(path, exists=path.exists())
+        if path.exists():
+            need(read_small(path) == data, 'export_content_conflict')
+        else:
+            missing.append((path, data))
+    if checkpoint:
+        save_json(statepath, state)
+    for path, data in missing:
+        atomic(path, data)
+
+
 def collect(args):
     need(os.name=='nt' and args.confirm_isolated,'windows_isolation_required')
     args.repo=no_reparse(args.repo); args.suite_root=no_reparse(args.suite_root)
@@ -216,7 +235,7 @@ def collect(args):
     keypath=shared/'suite.key'; statepath=private/'state.json'; lock=private/'collector.lock'
     config=data/'config.json'; db=data/'events.db'
     safe_paths=[args.suite_root,case,private,shared,data,home,project,config,db]
-    for p in (keypath,statepath,home/'hooks.json',home/'config.toml',home/'.agentops-hooks.json'):
+    for p in (keypath,statepath,case/'evidence.json',case/'evidence.sha256',home/'hooks.json',home/'config.toml',home/'.agentops-hooks.json'):
         no_reparse(p,exists=p.exists())
         if p.exists(): safe_paths.append(p)
     for p in (args.observation,args.operator_review):
@@ -287,8 +306,14 @@ def collect(args):
                 arguments=root.findtext('t:Actions/t:Exec/t:Arguments',namespaces=ns)
             need(tag(key,'task-plan',command+'\0'+arguments)==state['plan_hash'],'task_plan_drift')
         evidence=state['evidence']; ss=evidence['snapshots']
-        need(len(ss)<len(PHASES) and args.phase==PHASES[len(ss)],'phase_order')
         need((cli,vs,host,case_id)==(evidence['cli_version'],evidence['vscode_version'],evidence['vscode_host_version'],evidence['case_id']),'identity_or_version_drift')
+        if args.phase == 'cleanup' and len(ss) == len(PHASES):
+            need(args.observation is None and args.operator_review is not None,'operator_review_required')
+            need(operator(args.operator_review) == evidence['operator'],'operator_review_changed')
+            finish_cleanup(case, statepath, state, checkpoint=False)
+            print('COLLECTED cleanup; not a native attestation')
+            return
+        need(len(ss)<len(PHASES) and args.phase==PHASES[len(ss)],'phase_order')
         since=state['started']+ss[-1]['tick'] if ss else None
         observed=observer(args,env,safe_paths,task,command,arguments,since)
         status=load_output(run([exe,'scheduler','status'],env,cwd=args.repo))
@@ -332,18 +357,15 @@ def collect(args):
             evidence['operator']=operator(args.operator_review)
             evidence['cleanup_ok']=fingerprints==state['fingerprints']
         else: need(args.operator_review is None,'unexpected_operator_review')
-        ss.append(snap); save_json(statepath,state)
+        ss.append(snap)
         if args.phase=='cleanup':
-            export=case/'evidence.json'; checksum=case/'evidence.sha256'
-            need(not export.exists() and not checksum.exists(),'export_exists')
-            # Do not export an incomplete/modified private state. A failing case
-            # retains private observations and a fixed-code blocker only.
             try:
-                verify_case(evidence)
+                finish_cleanup(case, statepath, state, checkpoint=True)
             except Invalid as exc:
                 save_json(case/'blocked.json',{'origin':'windows_observation','status':'BLOCKED','code':str(exc),'surface':args.surface,'recovery':args.recovery})
                 raise
-            raw=save_json(export,evidence); atomic(checksum,(hashlib.sha256(raw).hexdigest()+'\n').encode('ascii'))
+        else:
+            save_json(statepath, state)
         print('COLLECTED '+args.phase+'; not a native attestation')
     finally:
         lock.unlink(missing_ok=True)
