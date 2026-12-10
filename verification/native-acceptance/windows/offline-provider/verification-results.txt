@@ -1,0 +1,44 @@
+Executed locally: Python 3.13.5, Linux, standard library only.
+All HTTP test requests used 127.0.0.1. Callback inputs and forward function are synthetic.
+No Codex executable, VS Code, PowerShell, Windows scheduler or disposable PostgreSQL exercised.
+Full repository clone was unavailable (github.com DNS failure); parent integration test is supplied but not executed.
+
+test_crash_between_callback_start_and_finish (__main__.ProviderTests.test_crash_between_callback_start_and_finish) ... ok
+test_duplicate_callbacks (__main__.ProviderTests.test_duplicate_callbacks) ... ok
+test_duplicate_requests (__main__.ProviderTests.test_duplicate_requests) ... ok
+test_duplicate_scope (__main__.ProviderTests.test_duplicate_scope) ... ok
+test_failed_receiver (__main__.ProviderTests.test_failed_receiver) ... ok
+test_fixture_cannot_use_native_gate (__main__.ProviderTests.test_fixture_cannot_use_native_gate) ... ok
+test_mismatched_usage (__main__.ProviderTests.test_mismatched_usage) ... ok
+test_missing_counter (__main__.ProviderTests.test_missing_counter) ... ok
+test_missing_review (__main__.ProviderTests.test_missing_review) ... ok
+test_no_callback (__main__.ProviderTests.test_no_callback) ... ok
+test_null_usage (__main__.ProviderTests.test_null_usage) ... ok
+test_priced_synthetic (__main__.ProviderTests.test_priced_synthetic) ... ok
+test_real_auth_rejected (__main__.ProviderTests.test_real_auth_rejected) ... ok
+test_receiver_mismatch_binding (__main__.ProviderTests.test_receiver_mismatch_binding) ... ok
+test_receiver_refuses_production_boundary (__main__.ProviderTests.test_receiver_refuses_production_boundary) ... ok
+test_refuse_second_server (__main__.ProviderTests.test_refuse_second_server) ... ok
+test_suite_join (__main__.ProviderTests.test_suite_join) ... ok
+test_unclosed_window (__main__.ProviderTests.test_unclosed_window) ... ok
+test_unknown_endpoint (__main__.ProviderTests.test_unknown_endpoint) ... ok
+test_vscode_origin_is_separate (__main__.ProviderTests.test_vscode_origin_is_separate) ... ok
+test_wire_and_privacy (__main__.ProviderTests.test_wire_and_privacy) ... ok
+test_wrong_model (__main__.ProviderTests.test_wrong_model) ... ok
+test_wrong_origin (__main__.ProviderTests.test_wrong_origin) ... ok
+
+----------------------------------------------------------------------
+Ran 23 tests in 0.547s
+
+OK
+
+Finite model: 1152 states, 4992 transitions, 1 accepting states
+Negative control: binding counterexample: provider_request -> receiver_start -> receiver_finish -> seal_provider -> observe_reviewed -> observe_surface_matches -> observe_usage_matches -> observe_native_origin
+Negative control: origin counterexample: provider_request -> receiver_start -> receiver_finish -> seal_provider -> observe_reviewed -> observe_surface_matches -> observe_usage_matches -> observe_bound
+Negative control: receiver counterexample: provider_request -> seal_provider -> observe_reviewed -> observe_surface_matches -> observe_usage_matches -> observe_native_origin -> observe_bound
+Negative control: request counterexample: receiver_start -> receiver_finish -> seal_provider -> observe_reviewed -> observe_surface_matches -> observe_usage_matches -> observe_native_origin -> observe_bound
+Negative control: review counterexample: provider_request -> receiver_start -> receiver_finish -> seal_provider -> observe_surface_matches -> observe_usage_matches -> observe_native_origin -> observe_bound
+Negative control: sealed counterexample: provider_request -> receiver_start -> receiver_finish -> observe_reviewed -> observe_surface_matches -> observe_usage_matches -> observe_native_origin -> observe_bound
+Negative control: surface counterexample: provider_request -> receiver_start -> receiver_finish -> seal_provider -> observe_reviewed -> observe_usage_matches -> observe_native_origin -> observe_bound
+Negative control: usage counterexample: provider_request -> receiver_start -> receiver_finish -> seal_provider -> observe_reviewed -> observe_surface_matches -> observe_native_origin -> observe_bound
+Executable gate: 1024 vectors; 1 accepted, 1023 rejected (fixtures only)

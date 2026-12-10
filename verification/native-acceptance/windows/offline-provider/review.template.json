@@ -1,0 +1,16 @@
+{
+  "binding": null,
+  "egress_blocked": false,
+  "no_credentials": false,
+  "actual_surface_observed": false,
+  "effective_hooks_reviewed": false,
+  "one_receiver_observed": false,
+  "one_request_window_observed": false,
+  "trace_complete": false,
+  "cleanup_reviewed": false,
+  "global_receivers": 0,
+  "user_receivers": 0,
+  "project_receivers": 0,
+  "inline_receivers": 0,
+  "cost_status": "unpriced"
+}
