@@ -42,3 +42,15 @@ Negative control: sealed counterexample: provider_request -> receiver_start -> r
 Negative control: surface counterexample: provider_request -> receiver_start -> receiver_finish -> seal_provider -> observe_reviewed -> observe_usage_matches -> observe_native_origin -> observe_bound
 Negative control: usage counterexample: provider_request -> receiver_start -> receiver_finish -> seal_provider -> observe_reviewed -> observe_surface_matches -> observe_native_origin -> observe_bound
 Executable gate: 1024 vectors; 1 accepted, 1023 rejected (fixtures only)
+
+Request-accounting follow-up (Python 3.12.16, Linux):
+  python test_provider.py             26 tests passed
+  python formal.py                    1,152 states / 4,992 transitions; 8 existing negative controls;
+                                      1,024 concrete gate vectors; 259 bounded request-disposition
+                                      traces and omitted pre-dispatch accounting control rejected
+  python test_parent_integration.py   1 test passed against pinned #52 verifier/fixture
+
+The follow-up fetched exact blobs from the PR head and ran the tests with an empty
+inherited environment, disposable HOME and synthetic loopback only. Tests and the
+accounting refinement exercise known parser outcomes, not arbitrary wire traffic.
+No native client, hook installation, Windows run, production or paid API was used.

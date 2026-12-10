@@ -1,11 +1,15 @@
 """Portable tests: actual loopback HTTP, synthetic callback input, no native claims."""
 from copy import deepcopy
+from email.message import Message
 import http.client
+from http.server import BaseHTTPRequestHandler
+import io
 import json
 from pathlib import Path
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 
 from common import MODEL, USAGE, binding, init, load, sha, write, Blocked
 from provider import make_server, config
@@ -20,6 +24,8 @@ def request(port, method='POST', path='/v1/responses', who='codex_cli_rs',
     if auth is not None:
         headers['Authorization'] = auth
     body = json.dumps({'model': model, 'stream': True, 'input': 'PRIVATE_PROMPT'})
+    if method == 'GET':
+        body = None
     try:
         conn.request(method, path, body=body, headers=headers)
         r = conn.getresponse()
@@ -45,6 +51,54 @@ def run_server(d, calls):
             t.join()
     write(d / 'provider-stopped.json', dict(binding=load(d/'binding.json'), request_count=s.request_count))
     return answers
+
+
+def dispatch_accounting_fixture(server, outcomes, *, omit_undispatched=False):
+    """Drive the handler boundary with synthetic parser outcomes, not wire data."""
+    handler = object.__new__(server.RequestHandlerClass)
+    handler.server = server
+    replies = []
+    for outcome in outcomes:
+        def synthetic_parse(instance):
+            if outcome == 'idle':
+                return
+            instance.raw_requestline = b'PRIVATE_SYNTHETIC_LINE'
+            if outcome == 'undispatched':
+                # Negative control: emulate losing an unclassified request.
+                if omit_undispatched:
+                    instance._classified = True
+                return
+            instance.headers = Message()
+            if outcome == 'discovery':
+                instance.path = '/v1/models'
+                instance.do_GET()
+            elif outcome == 'refused':
+                instance.rejected()
+            elif outcome == 'failed_discovery':
+                instance.path = '/v1/models'
+                instance.do_GET()
+            elif outcome == 'responses':
+                instance.path = '/v1/responses'
+                instance.command = 'POST'
+                instance.headers['originator'] = 'codex_cli_rs'
+                raw = json.dumps(dict(model=MODEL, stream=True)).encode()
+                instance.headers['Content-Length'] = str(len(raw))
+                instance.rfile = io.BytesIO(raw)
+                instance.do_POST()
+            else:
+                raise AssertionError(outcome)
+
+        def reply(code, *_args):
+            if outcome == 'failed_discovery':
+                raise BrokenPipeError
+            replies.append(code)
+        handler.reply = reply
+        with patch.object(BaseHTTPRequestHandler, 'handle_one_request', synthetic_parse):
+            try:
+                handler.handle_one_request()
+            except BrokenPipeError:
+                assert outcome == 'failed_discovery'
+    return replies
 
 
 def make_attempt(root, surface='cli', recovery='reboot', phase='attempt1', *,
@@ -127,6 +181,42 @@ class ProviderTests(unittest.TestCase):
     def test_duplicate_requests(self):
         d, answers, _ = self.make(calls=[{},{}])
         self.assertEqual([a[0] for a in answers], [200,400])
+        with self.assertRaises(Blocked): read_attempt(d, fixture=True)
+
+    def test_bodiless_discovery_is_not_a_model_attempt(self):
+        d, answers, _ = self.make(calls=[
+            {'method':'GET','path':'/v1/models'}, {},
+            {'method':'GET','path':'/v1/models'},
+        ])
+        self.assertEqual([a[0] for a in answers], [200,200,200])
+        self.assertEqual(load(d/'provider-stopped.json')['request_count'], 1)
+        read_attempt(d, fixture=True)
+
+    def test_discovery_with_authorization_is_counted(self):
+        d, answers, _ = self.make(calls=[
+            {'method':'GET','path':'/v1/models','auth':'Bearer PRIVATE_SYNTHETIC_TOKEN'}, {},
+        ])
+        self.assertEqual([a[0] for a in answers], [400,400])
+        self.assertEqual(load(d/'provider-stopped.json')['request_count'], 2)
+        with self.assertRaises(Blocked): read_attempt(d, fixture=True)
+        for p in d.glob('*.json'):
+            self.assertNotIn('PRIVATE_SYNTHETIC_TOKEN', p.read_text())
+
+    def test_unclassified_parser_result_blocks_later_model_request(self):
+        d = self.root / 'unclassified'
+        b = init(d, case_id=sha('unclassified'), surface='cli', recovery='reboot',
+                 phase='attempt1', mode='fixture')
+        with make_server(d) as server:
+            self.assertEqual(dispatch_accounting_fixture(
+                server, ['idle','undispatched','responses']), [400])
+            write(d/'provider-stopped.json', dict(binding=b, request_count=server.request_count))
+        records = [load(p) for p in d.glob('provider-*.json') if p.name not in
+                   ('provider-started.json','provider-stopped.json')]
+        self.assertEqual(sorted(r['ordinal'] for r in records), [1,2])
+        first = next(r for r in records if r['ordinal'] == 1)
+        self.assertEqual((first['completed'], first['originator'], first['usage']), (False,None,None))
+        for p in d.glob('*.json'):
+            self.assertNotIn('PRIVATE_SYNTHETIC_LINE', p.read_text())
         with self.assertRaises(Blocked): read_attempt(d, fixture=True)
 
     def test_wrong_origin(self):

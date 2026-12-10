@@ -44,6 +44,27 @@ def make_server(directory):
         def log_message(self, *_args):
             pass
 
+        def handle_one_request(self):
+            # The standard-library parser/dispatcher may reject a request
+            # without entering do_*. Observe its outcome, not its raw bytes.
+            self.raw_requestline = b''
+            self._classified = False
+            try:
+                super().handle_one_request()
+            finally:
+                if self.raw_requestline and not self._classified:
+                    ordinal = self.next_ordinal()
+                    record(directory, 'provider', dict(
+                        binding=b, ordinal=ordinal, originator=None,
+                        request_id=sha('req_'+unique()), response_id=None,
+                        status=400, completed=False, usage=None,
+                    ))
+
+        def next_ordinal(self):
+            self._classified = True
+            self.server.request_count += 1
+            return self.server.request_count
+
         def reply(self, status, body, content_type, request_id=None):
             self.send_response(status)
             self.send_header('Content-Type', content_type)
@@ -56,9 +77,15 @@ def make_server(directory):
             self.wfile.flush()
 
         def do_GET(self):
-            if self.path == '/v1/models' and not self.headers.get('Authorization'):
+            # Only a completed, body-free, credential-free discovery reply is
+            # exempt from the model-attempt counter.
+            if (self.path == '/v1/models'
+                    and all(name not in self.headers for name in (
+                        'Authorization', 'Proxy-Authorization', 'Transfer-Encoding'))
+                    and self.headers.get_all('Content-Length') in (None, ['0'])):
                 self.reply(200, json.dumps(dict(object='list', data=[dict(id=MODEL,
                            object='model', created=0, owned_by='synthetic')])).encode(), 'application/json')
+                self._classified = True
             else:
                 self.rejected()
 
@@ -80,9 +107,8 @@ def make_server(directory):
         do_PATCH = do_HEAD = do_OPTIONS = do_DELETE
 
         def observe(self, valid_path):
-            # Log every attempted request separately, even rejected or interrupted requests.
-            self.server.request_count += 1
-            ordinal = self.server.request_count
+            # Account for dispatched model or rejected requests exactly once.
+            ordinal = self.next_ordinal()
             request_id, response_id = 'req_'+unique(), 'resp_'+unique()
             who = originator(self.headers.get('originator'))
             status = 400

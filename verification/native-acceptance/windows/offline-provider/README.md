@@ -36,9 +36,17 @@ pseudonymous case ID. One server instance binds only to IPv4 loopback on an
 OS-chosen port. It emits a fixed harmless assistant message and completion usage
 from the existing synthetic probe: 12000 input, 8000 cache read, 0 cache write,
 2500 output, 1000 reasoning, 14500 total. It returns no tool calls. `/v1/models`
-is a minimal discovery response; other routes are not supported. A second
-request, wrong model, wrong originator, credential-bearing request, incomplete
-stream or malformed request blocks the window. No forwarding or redirects.
+is a minimal discovery response. A completed, body-free, credential-free
+`GET /v1/models` is explicitly not a model attempt; one successful Responses
+exchange can coexist with discovery. Every other observed request line is
+counted once, even when the HTTP parser or dispatcher rejects it before any
+method handler runs. Predispatch rejection uses a generic non-completed record
+(status 400 as an evidence category, not an assertion about the wire code).
+A second counted request, wrong model, wrong originator, credential-bearing
+request, incomplete stream or malformed request blocks the window. Idle
+connections or bytes the server never reads as a request line are not inferred
+to be requests; the operator must still confirm isolation and completeness.
+No forwarding or redirects.
 
 The provider records sanitized request/response identities, outcome, ordinal,
 originator class and usage, never HTTP bodies or headers. It has no code that
@@ -53,7 +61,8 @@ capture fail-open; the *acceptance verdict*, not the Codex turn, fails closed.
 The wrapper is bounded (4 MB); an oversized callback is unsupported and blocks
 acceptance. It is not a production replacement for the native capture command.
 
-The attempt gate requires one completed HTTP request, one completed receiver
+The attempt gate requires exactly one counted request (a completed Responses
+exchange), one completed receiver
 invocation, matching full synthetic usage, a closed server window, and separately
 reviewed effective hooks, isolation and actual client identity. Use one fresh
 client turn/process/window for each attempt. Do not infer mapping from equal token
@@ -85,8 +94,12 @@ The first exercises a real loopback HTTP socket and synthetic callback input,
 including duplicate, wrong-origin, invalid, missing and mismatched observations.
 The second exhaustively enumerates a bounded state model (0..2 requests and
 callbacks, independent evidence gates), finds witnesses for eight omitted guards,
-and checks 1024 concrete evidence vectors with the real gate. It is not a proof
-of the whole Codex runtime or Windows behavior. It uses fixture mode only.
+and checks 1024 concrete evidence vectors with the real gate. It also checks
+all 259 traces of up to three synthetic parser outcomes against the actual
+handler accounting, independently deriving the expected ordinals and completion
+flags; a negative control drops a pre-dispatch rejection and must disagree.
+This finite check does not prove socket/parser behavior for every malformed byte
+sequence, the whole Codex runtime, or Windows behavior. It uses fixture mode only.
 
 On a real checkout containing the parent kit, additionally run the integration
 check `python test_parent_integration.py`. This uses the existing #52 fixture

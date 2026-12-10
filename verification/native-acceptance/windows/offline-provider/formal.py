@@ -9,7 +9,9 @@ import tempfile
 
 from common import Blocked, load, write
 from gate import reviewed_observation, REVIEW_KEYS
-from test_provider import make_attempt, edit
+from common import init, sha
+from provider import make_server
+from test_provider import dispatch_accounting_fixture, make_attempt, edit
 
 
 @dataclass(frozen=True)
@@ -120,6 +122,39 @@ def executable_gate_check():
         print(f'Executable gate: {count} vectors; {accepted} accepted, {rejected} rejected (fixtures only)')
 
 
+def request_accounting_check():
+    """Refine the bounded request-disposition model against the real handler."""
+    dispositions = ('idle', 'discovery', 'undispatched', 'refused',
+                    'failed_discovery', 'responses')
+
+    def expected(sequence):
+        counted = [item for item in sequence if item not in ('idle', 'discovery')]
+        trace = [(i, i == 1 and item == 'responses') for i, item in enumerate(counted, 1)]
+        return len(counted), trace
+
+    def observe(root, sequence, *, omit_undispatched=False):
+        d = root / 'attempt'
+        init(d, case_id=sha('accounting'), surface='cli', recovery='reboot',
+             phase='attempt1', mode='fixture')
+        with make_server(d) as server:
+            dispatch_accounting_fixture(server, sequence, omit_undispatched=omit_undispatched)
+            records = [load(p) for p in d.glob('provider-*.json')
+                       if p.name != 'provider-started.json']
+            return server.request_count, sorted((r['ordinal'], r['completed']) for r in records)
+
+    count = 0
+    for length in range(4):
+        for sequence in product(dispositions, repeat=length):
+            with tempfile.TemporaryDirectory() as tmp:
+                assert observe(Path(tmp), sequence) == expected(sequence), sequence
+            count += 1
+    witness = ('undispatched', 'responses')
+    with tempfile.TemporaryDirectory() as tmp:
+        assert observe(Path(tmp), witness, omit_undispatched=True) != expected(witness)
+    print(f'Request accounting: {count} bounded traces; omitted-accounting control rejected')
+
+
 if __name__ == '__main__':
     model_check()
     executable_gate_check()
+    request_accounting_check()
