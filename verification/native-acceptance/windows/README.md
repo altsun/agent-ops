@@ -323,3 +323,9 @@ export file is interrupted, repeat the cleanup command with the same operator
 review. Identical files are not rewritten; conflicting files stop the export.
 Consumers must verify the checksum. Portable tests interrupt each write, test
 retry and reject conflicting bytes; this is not a native Windows crash test.
+
+Attempt observations use the same validator at collection and final verification.
+Invalid input does not advance the checkpoint. While the API is offline, an
+attempt snapshot cannot show a local ACK. The finite checker exercises 40
+attempt vectors using the real parser and verifier; portable regression tests
+reject the unfilled template and early ACKs in both attempt phases.

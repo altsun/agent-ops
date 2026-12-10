@@ -17,16 +17,14 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from xml.etree import ElementTree as ET
 
-from verify import (HEAD, PHASES, RECOVERY, SURFACES, Invalid, boolean, cost, digest,
-                    integer, need, rows, shape, stable, strict_load, usage, version, verify_case)
+from verify import (HEAD, PHASES, RECOVERY, SURFACES, Invalid, boolean, digest,
+                    integer, need, rows, shape, stable, strict_load, version, verify_case,
+                    observation as validate_observation)
 
 HOOK_EVENTS = ('SessionStart','PostModelRequest','Stop','SessionEnd','Interrupt')
 OP_KEYS = ('isolated_account offline_provider actual_client independent_trace '
            'effective_hooks_reviewed no_manual_sync api_stopped_until_offline_after '
            'ack_drop_proxy_used no_new_attempts_after_backlog test_database cleanup_reviewed')
-OBS_KEYS = ('attempts independent_attempt_trace effective_review_complete global_receivers '
-            'user_receivers project_receivers inline_receivers receiver_invocations '
-            'expected_usage cost_status amount')
 SQL = """
 BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SET LOCAL statement_timeout = '10s';
@@ -176,12 +174,8 @@ def sql_rows(args, env, key,device):
 
 
 def observation(path):
-    obj=strict_load(path); shape(obj,OBS_KEYS)
-    for f in ('attempts','global_receivers','user_receivers','project_receivers','inline_receivers','receiver_invocations'):
-        need(integer(obj[f],0,100),'observation_count')
-    for f in ('independent_attempt_trace','effective_review_complete'):
-        need(boolean(obj[f]),'observation_flag')
-    usage(obj['expected_usage']); cost(obj['cost_status'],obj['amount'])
+    obj = strict_load(path)
+    validate_observation(obj)
     return obj
 
 
@@ -350,6 +344,7 @@ def collect(args):
                     need(all(r['attempts']>previous[k]['attempts'] for k,r in current.items()),'wait_for_same_id_retry')
         if args.phase in ('attempt1','attempt2'):
             need(args.observation is not None and args.operator_review is None,'attempt_observation_required')
+            need(not sql and all(r['state'] in ('pending','inflight') for r in local),'ack_before_recovery')
             evidence['observations'].append(observation(args.observation))
         else: need(args.observation is None,'unexpected_observation')
         if args.phase=='cleanup':

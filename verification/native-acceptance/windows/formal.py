@@ -6,7 +6,7 @@ import re
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from collect import atomic, finish_cleanup
+from collect import atomic, finish_cleanup, observation as load_observation, save_json
 
 from fixture import make_case
 from verify import Invalid, verify_case, SURFACES, RECOVERY
@@ -159,7 +159,46 @@ def check_cleanup_prefixes():
     print('8 cleanup validity/write prefixes; invalid terminal and unsafe write ordering rejected')
 
 
+def check_attempt_inputs():
+    """Exercise actual capture validation and evidence verification."""
+    obs_faults = (
+        lambda o: o.update(independent_attempt_trace=False),
+        lambda o: o.update(user_receivers=2),
+        lambda o: o.update(receiver_invocations=0),
+        lambda o: o.update(expected_usage=None),
+    )
+    vectors = 0
+    for surface, recovery, phase, state in product(SURFACES, RECOVERY, (2,3), ('pending','inflight','acked')):
+        case = make_case(surface,recovery)
+        for r in case['snapshots'][phase]['local']:
+            r['state'] = state
+        try:
+            verify_case(case)
+            accepted = True
+        except Invalid as exc:
+            assert str(exc) == 'ack_before_recovery'
+            accepted = False
+        assert accepted == (state != 'acked')
+        vectors += 1
+    with TemporaryDirectory() as temp:
+        path = Path(temp)/'input.json'
+        for mask in product((False,True), repeat=len(obs_faults)):
+            row = make_case('cli','reboot')['observations'][0]
+            for bit, defect in zip(mask,obs_faults,strict=True):
+                if bit: defect(row)
+            save_json(path,row)
+            try:
+                assert load_observation(path) == row
+                accepted = True
+            except Invalid:
+                accepted = False
+            assert accepted == (not any(mask))
+            vectors += 1
+    print(f'{vectors} bounded attempt vectors: invalid input and premature ACK rejected')
+
+
 def main():
+    check_attempt_inputs()
     check_cleanup_prefixes()
     check_task_verdict()
     st,edges,goals=check_model()

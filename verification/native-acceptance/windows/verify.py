@@ -150,6 +150,7 @@ def verify_case(c):
     prior = {}
     for ix in (2,3):
         local = data[ix][0]
+        need(all(r['state'] in ('pending','inflight') for r in local.values()), 'ack_before_recovery')
         need(set(prior) <= set(local) and all(stable(r,local[k]) for k,r in prior.items()), 'changed_event')
         new = [r for k,r in local.items() if k not in prior and r['kind']==KINDS[0]]
         need(len(new)==1, 'request_count_per_attempt')

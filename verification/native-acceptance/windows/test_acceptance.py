@@ -12,7 +12,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from collect import atomic, finish_cleanup, local_rows, sql_rows, tag
+from collect import atomic, finish_cleanup, local_rows, observation, save_json, sql_rows, tag
 from fixture import make_case, suite, write_case
 from formal import check_model, gate_check
 from verify import Invalid, verify_case, verify_suite, strict_load
@@ -57,6 +57,22 @@ class AcceptanceTests(unittest.TestCase):
                 with self.assertRaisesRegex(Invalid,'export_content_conflict'):
                     finish_cleanup(case,statepath,state,checkpoint=False)
                 self.assertEqual((case/'evidence.json').read_bytes(),b'conflicting file')
+
+    def test_attempt_correction_and_no_early_ack(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'attempt.json'
+            save_json(path, strict_load(Path(__file__).with_name('attempt.template.json')))
+            with self.assertRaisesRegex(Invalid,'attempt_not_independent'):
+                observation(path)
+            case=make_case('cli','reboot')
+            row=case['observations'][0]
+            save_json(path,row)
+            self.assertEqual(observation(path),row)
+        for phase in (2,3):
+            case=make_case('cli','reboot')
+            case['snapshots'][phase]['local'][1]['state']='acked'
+            with self.assertRaisesRegex(Invalid,'ack_before_recovery'):
+                verify_case(case)
 
     def test_fixture_suite(self):
         result=verify_suite(suite()); self.assertEqual(result['status'],'FIXTURE_PASS_NOT_NATIVE')
