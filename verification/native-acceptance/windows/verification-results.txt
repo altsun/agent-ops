@@ -1,0 +1,54 @@
+test_checksum_and_duplicate_json_key (__main__.AcceptanceTests.test_checksum_and_duplicate_json_key) ... ok
+test_fixture_suite (__main__.AcceptanceTests.test_fixture_suite) ... ok
+test_model (__main__.AcceptanceTests.test_model) ... ok
+test_negative_controls (__main__.AcceptanceTests.test_negative_controls) ... ok
+test_real_sqlite_privacy_projection (__main__.AcceptanceTests.test_real_sqlite_privacy_projection) ... ok
+test_sql_projection_and_boundary_mock (__main__.AcceptanceTests.test_sql_projection_and_boundary_mock) ... ok
+test_suite_scope (__main__.AcceptanceTests.test_suite_scope) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 2.160s
+
+OK
+34 targeted verifier negative controls rejected
+44 protocol states, 52 transitions, 4 drained terminal states; 3 model negative controls rejected
+16384 gate vectors across CLI/VS Code x reboot/logon; 4 accepted fixture baselines; 16380 rejected
+4 FIXTURE cases only; no Windows, native client, task, or SQL server used
+{
+  "status": "FIXTURE_PASS_NOT_NATIVE",
+  "cases": [
+    {
+      "surface": "cli",
+      "recovery": "logon",
+      "origin": "fixture",
+      "events": 4,
+      "request_events": 2,
+      "recovery_seconds_upper_bound": 1200
+    },
+    {
+      "surface": "cli",
+      "recovery": "reboot",
+      "origin": "fixture",
+      "events": 4,
+      "request_events": 2,
+      "recovery_seconds_upper_bound": 1200
+    },
+    {
+      "surface": "vscode",
+      "recovery": "logon",
+      "origin": "fixture",
+      "events": 4,
+      "request_events": 2,
+      "recovery_seconds_upper_bound": 1200
+    },
+    {
+      "surface": "vscode",
+      "recovery": "reboot",
+      "origin": "fixture",
+      "events": 4,
+      "request_events": 2,
+      "recovery_seconds_upper_bound": 1200
+    }
+  ],
+  "native_attested": false
+}
