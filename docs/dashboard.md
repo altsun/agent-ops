@@ -7,6 +7,7 @@ uv run agentops dashboard
 uv run agentops dashboard --live
 uv run agentops dashboard --live --from 2026-11-01 --to 2026-12-01
 uv run agentops dashboard --live --review-file /path/to/local-review-sample.jsonl
+uv run agentops dashboard --engineering-file docs/examples/engineering-synthetic.json
 ```
 
 Open the URL printed in the terminal. It is private to the current server
@@ -23,6 +24,9 @@ not subscription payments, and its event counts need not match the usage pane.
 No balance checks that could record budget notices are performed. The optional
 PR review pane summarizes an explicitly supplied local sample file and never
 uploads it. Change groups by model, project or day in the browser.
+The optional [Engineering Intelligence pane](engineering-intelligence.md) reads
+a local PR snapshot without credentials, even in demo mode. Its source and
+snapshot time are displayed separately from the token/cost reporting window.
 
 The server binds only to `127.0.0.1` and generates an independent 256-bit URL
 ticket per run. Only GET with the exact loopback Host, correct ticket, an allowed
