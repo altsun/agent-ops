@@ -8,9 +8,10 @@ import hmac
 import re
 import secrets
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any, Literal, cast
 
 Group = Literal["model", "project", "day"]
@@ -48,6 +49,23 @@ class DashboardData:
     review: dict[str, Any] | None = None
     synthetic: bool = False
     engineering: dict[str, Any] | None = None
+    engineering_unavailable: bool = False
+
+
+_ENGINEERING_UNAVAILABLE = "Không đọc được ảnh chụp PR. Các báo cáo khác vẫn hiển thị."
+
+
+def with_engineering_snapshot(data: DashboardData, path: Path | None) -> DashboardData:
+    """Isolate local snapshot input failures from the core dashboard."""
+    from agentops.engineering import SnapshotError, load_snapshot
+
+    if path is None:
+        return replace(data, engineering=None, engineering_unavailable=False)
+    try:
+        engineering = load_snapshot(path)
+    except (SnapshotError, OSError):
+        return replace(data, engineering=None, engineering_unavailable=True)
+    return replace(data, engineering=engineering, engineering_unavailable=False)
 
 
 def select_group(
@@ -187,6 +205,9 @@ def _reviews(report: dict[str, Any] | None) -> str:
 def render_dashboard(data: DashboardData, group: Group) -> str:
     from agentops.engineering import render_engineering
 
+    engineering = (f'<p class="note">{_ENGINEERING_UNAVAILABLE}</p>' if data.engineering_unavailable
+                   else render_engineering(data.engineering))
+
     usage = _rows(data.usage)
     if data.usage.get("metric") != "usage" or data.costs.get("metric") != "api_equivalent":
         raise ValueError("unexpected dashboard report metric")
@@ -228,7 +249,7 @@ Các hàng có giá và chưa có giá thuộc báo cáo quy đổi, không ph�
 <section><h2>Công review PR</h2><p class="note">Thời gian người thật review, chỉ từ mẫu đã đo.</p>
 {_reviews(data.review)}</section>
 <section><h2>Engineering Intelligence · GitHub PR</h2>
-{render_engineering(data.engineering)}</section>
+{engineering}</section>
 <footer class="note">Agent Ops · Chỉ đọc · Tải lại trang để lấy số liệu mới.</footer>
 </main></body></html>"""
 

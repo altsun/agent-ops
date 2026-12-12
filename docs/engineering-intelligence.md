@@ -89,3 +89,24 @@ reverting only the import layout. It checks that the Python AST is unchanged and
 that three controls are rejected: the original Ruff-rejected layout, a reordered
 import and a change to a test constant. The verification is specific to this
 format-only correction and does not replace the full Ruff and test workflow.
+
+### Snapshot failure isolation
+
+The dashboard does not display stale PR data after a missing, invalid or
+unreadable snapshot. It shows a fixed message only in the Engineering
+Intelligence pane; core usage, cost and review reports remain available.
+An unconfigured snapshot remains distinct from a configured but unavailable
+snapshot. A later successful authorized reload displays fresh data. Core
+report failures still follow the existing dashboard failure policy, and the
+standalone `engineering-report` command still returns an error on bad input.
+
+Run `PYTHONPATH=src python verification/engineering/check-pane-isolation.py`.
+On Python 3.12, all 150 transitions matched the independent outcome table across three groupings
+and ordered pairs of five input states. Invalid inputs cannot replace, hide
+or change the core reports, leak error text/path/payload, or reuse previously
+loaded PR data. Three controls reject abort-on-error, stale data and silent
+failure. Permission failure is injected; malformed and missing files use
+disposable files. This does not prove arbitrary filesystem race behavior,
+native browser behavior, or external service availability. The dashboard
+regression also goes through the actual authorized loopback HTTP handler
+using a synthetic snapshot.
