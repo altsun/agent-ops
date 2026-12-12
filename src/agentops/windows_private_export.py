@@ -28,8 +28,15 @@ INHERIT_ONLY = 0x08
 INHERITED = 0x10
 
 
+def require_file_form(value: str) -> None:
+    raw = value.replace("\\", "/")
+    if not raw or raw == "." or raw.endswith(("/", "/.")):
+        raise ValueError("windows_export_ambiguous_path")
+
+
 def check_path(value: str) -> PureWindowsPath:
     """Accept only ordinary drive-absolute paths, not devices, ADS or UNC."""
+    require_file_form(value)
     p = PureWindowsPath(value)
     if not re.fullmatch(r"[A-Za-z]:", p.drive) or p.root != "\\" or len(p.parts) < 2:
         raise ValueError("windows_export_requires_local_drive_path")
@@ -216,10 +223,28 @@ class Win32:
         return info
 
 
+def stage_path(output: PureWindowsPath) -> PureWindowsPath:
+    token = uuid4().hex
+    candidate = output.with_name(f".agentops-{token}.tmp")
+    if candidate == output:
+        return output.with_name(f".agentops-alternate-{token}.tmp")
+    return candidate
+
+
+def require_absent(output: PureWindowsPath) -> None:
+    try:
+        os.lstat(output)
+    except FileNotFoundError:
+        return
+    raise FileExistsError("export_output_exists")
+
+
 class WindowsPrivateExport:
     """Own the staging handle from CREATE_NEW through exclusive rename/cleanup."""
     def __init__(self, output: os.PathLike[str] | str) -> None:
-        original = PureWindowsPath(output)
+        raw = os.fspath(output)
+        require_file_form(raw)
+        original = PureWindowsPath(raw)
         if ".." in original.parts or (original.drive and not original.is_absolute()):
             raise ValueError("windows_export_ambiguous_path")
         if original.is_absolute():
@@ -249,12 +274,14 @@ class WindowsPrivateExport:
                 if (info.attributes & REPARSE or not info.attributes & DIRECTORY or
                         not directory_policy(owner, aces, self.user, i == len(parents) - 1)):
                     raise OSError("windows_export_unsafe_directory")
+            # Fast rejection only: publish still uses the non-replacing rename.
+            require_absent(self.path)
             descriptor = c.c_void_p()
             self.win.require(self.win.sddl(f"O:{self.user}D:P(A;;FA;;;{self.user})", 1,
                                           c.byref(descriptor), None))
             try:
                 sa = SecurityAttributes(c.sizeof(SecurityAttributes), descriptor, False)
-                name = self.path.with_name(f".{self.path.name}.{uuid4().hex}.tmp")
+                name = stage_path(self.path)
                 self.handle = self.win.open(name, 0x40030080, 0, c.byref(sa), 1, 0x00200080)
             finally:
                 self.win.free(descriptor)

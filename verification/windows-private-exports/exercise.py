@@ -43,17 +43,21 @@ def python_case(root, scenario, event, ps):
     from agentops.management import export_events
     output = root / 'events.jsonl'
     calls = 0
+    observed = 0
+    reached = False
     def report(endpoint, params):
-        nonlocal calls
+        nonlocal calls, observed, reached
         calls += 1
         assert endpoint == '/v1/events/export'
         staged, = root.glob('*.tmp')
         inspect_acl(staged, ps)
+        observed += 1
         assert not output.exists()
         if calls == 1:
             return {'events': [event], 'as_of': STAMP, 'next_cursor': 'second'}
         assert params['cursor'] == 'second' and params['as_of'] == STAMP
         if scenario == 'failure':
+            reached = True
             raise RuntimeError('synthetic failure')
         if scenario == 'race':
             output.write_bytes(RACE)
@@ -70,19 +74,21 @@ def python_case(root, scenario, event, ps):
             assert json.loads(raw) == event
             assert result == {'events': 1, 'sha256': hashlib.sha256(raw).hexdigest(),
                               'as_of': STAMP}
-    assert calls == 2 and not list(root.glob('*.tmp'))
+    assert calls == observed == 2 and not list(root.glob('*.tmp'))
     if scenario == 'race':
         assert output.read_bytes() == RACE
     if scenario == 'failure':
-        assert not output.exists()
+        assert reached and not output.exists()
 
 
 PG = r"""
-import {readdir,stat,writeFile} from 'node:fs/promises';
+import {appendFile,readdir,stat,writeFile} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
 import {execFileSync} from 'node:child_process';
 const output=process.argv[2], scenario=process.env.FIXTURE_SCENARIO;
+const receipt = mark => appendFile(process.env.FIXTURE_RECEIPTS, mark+'\n');
 async function inspect(){
+ await receipt('acl-start');
  const root=dirname(output), names=(await readdir(root)).filter(n=>n.endsWith('.tmp'));
  if(names.length!==1)throw Error('stage missing');
  const staged=join(root,names[0]);
@@ -90,17 +96,18 @@ async function inspect(){
    const result=execFileSync(process.env.FIXTURE_PS,['-NoProfile','-NonInteractive','-File',process.env.FIXTURE_ACL,staged],{encoding:'utf8'});
    if(result.trim()!=='ACL_OK') throw Error('ACL check failed');
  }else if((await stat(staged)).mode&0o077)throw Error('public stage');
+ await receipt('acl-ok');
 }
 export default {Pool:class{
  async connect(){
   await inspect();
-  if(scenario==='connect-failure')throw Error('synthetic connect failure');
+  if(scenario==='connect-failure'){await receipt('connect-failure');throw Error('synthetic connect failure');}
   let fetched=false;
   return {async query(sql){
    await inspect();
    if(sql.startsWith('FETCH')&&!fetched){fetched=true;return {rowCount:1,rows:[{row:'{"value":"SYNTHETIC_METADATA"}'}]};}
-   if(sql==='CLOSE backup_rows'&&scenario==='failure')throw Error('synthetic failure');
-   if(sql==='COMMIT'&&scenario==='race')await writeFile(output,'SYNTHETIC_EXISTING_FILE',{flag:'wx'});
+   if(sql==='CLOSE backup_rows'&&scenario==='failure'){await receipt('failure');throw Error('synthetic failure');}
+   if(sql==='COMMIT'&&scenario==='race'){await writeFile(output,'SYNTHETIC_EXISTING_FILE',{flag:'wx'});await receipt('race');}
    return {rowCount:0,rows:[]};
   },release(){}};
  }
@@ -123,13 +130,16 @@ def node_case(root, scenario, node, ps, output=None):
     output = output or root / 'db.jsonl'
     env = {k: os.environ[k] for k in ('PATH', 'SystemRoot', 'WINDIR', 'TEMP', 'TMP')
            if k in os.environ}
-    env.update(DATABASE_URL='synthetic:never-connect', FIXTURE_SCENARIO=scenario,
+    receipts = root / 'fixture-receipts.txt'
+    env.update(FIXTURE_RECEIPTS=str(receipts), DATABASE_URL='synthetic:never-connect', FIXTURE_SCENARIO=scenario,
                AGENTOPS_WINDOWS_PYTHON=sys.executable,
                FIXTURE_PS=ps or '', FIXTURE_ACL=str(Path(__file__).with_name('assert-acl.ps1')))
     run = subprocess.run([node, '--experimental-strip-types', str(scripts / 'backup.mts'),
                           str(output)], env=env, capture_output=True, text=True, timeout=180)
     assert not list(output.parent.glob('*.tmp')), 'stage left after ordinary failure'
     assert 'SYNTHETIC_METADATA' not in run.stdout + run.stderr
+    marks = receipts.read_text(encoding='ascii').splitlines() if receipts.exists() else []
+    assert_receipts(scenario, marks)
     if scenario == 'success':
         assert run.returncode == 0, 'Node success failed'
         inspect_acl(output, ps)
@@ -144,6 +154,25 @@ def node_case(root, scenario, node, ps, output=None):
             assert output.read_bytes() == RACE
         else:
             assert not output.exists()
+
+
+def assert_receipts(scenario, marks):
+    if scenario in ('unsafe', 'existing'):
+        assert marks == [], 'report source reached before destination rejection'
+        return
+    observed = 0
+    reached = False
+    i = 0
+    while i < len(marks):
+        if marks[i:i + 2] == ['acl-start', 'acl-ok']:
+            observed += 1
+            i += 2
+        elif scenario != 'success' and marks[i] == scenario and observed and not reached:
+            reached = True
+            i += 1
+        else:
+            raise AssertionError('missing, failed or unordered ACL observation')
+    assert observed and reached == (scenario != 'success'), 'scenario milestone not witnessed'
 
 
 def native_extra(root, ps):
@@ -163,14 +192,11 @@ def native_extra(root, ps):
     sentinel.write_bytes(RACE)
     link = root / 'existing.jsonl'
     os.link(sentinel, link)
-    with WindowsPrivateExport(link) as stage:
-        stage.write(b'{"synthetic":true}\n')
-        try:
-            stage.publish()
-        except OSError:
-            pass
-        else:
-            raise AssertionError('existing hard link overwritten')
+    try:
+        with WindowsPrivateExport(link):
+            raise AssertionError('existing hard link was accepted for staging')
+    except FileExistsError:
+        pass
     assert link.read_bytes() == sentinel.read_bytes() == RACE
     # Independent negative control: a normal inherited file must not pass.
     public = root / 'unsafe' / 'inherited.jsonl'

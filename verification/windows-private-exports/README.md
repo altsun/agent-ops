@@ -132,3 +132,22 @@ project typecheck were not run because the complete checkout and pinned dev
 packages are unavailable. Verify them before push/merge. This patch is based on
 main `d6aca83f6c25948bc15d1b5624b015e3370669a8`; three edited originals were
 verified by exact Git blob hash against the GitHub connector.
+
+### Preflight and independent fixture receipts
+
+Run `PYTHONPATH=src python verification/windows-private-exports/check-preflight.py`.
+The 24 path cases preserve ordinary drive-absolute file paths and reject
+directory-form strings before normalization. Staging names remain short,
+same-directory, and distinct from the final filename even in a mocked name
+collision. The preflight fails closed on existing/inaccessible targets and
+allows a known missing target. It is an early exit only: CREATE_NEW, handle
+ACL checks, and the final non-replacing publish remain mandatory.
+
+The simulated Node server records start/success pairs separately from the
+backup exit status. Required witnesses must include the intended failure
+point and no unfinished ACL check. Negative controls reject a missing
+milestone, a failed/misordered inspection, and source activity after an
+early rejection. Python's fixture also counts completed observations.
+The bounded checker and the POSIX fixture (3 Python and 4 Node scenarios)
+passed. They do not establish native Windows ACL or filesystem behavior;
+run the existing native acceptance harness separately before merge.
