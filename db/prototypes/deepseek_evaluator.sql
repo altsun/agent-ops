@@ -153,6 +153,30 @@ REVOKE ALL ON FUNCTION public.ds_offline_ingest_base(jsonb,uuid,boolean,boolean)
  public.ds_offline_reprice_base(jsonb,boolean),public.ingest_events(jsonb,uuid,boolean,boolean),
  public.reprice_events(jsonb,boolean) FROM PUBLIC;
 
+-- Private commit step, called only after apply_decision validates and locks.
+-- The optional stage 4B experiment replaces this step, not the validation.
+CREATE FUNCTION deepseek_offline.commit_decision(request jsonb,aid uuid,prior_id uuid,
+ vid text,eid uuid,act text) RETURNS jsonb LANGUAGE plpgsql
+ SET search_path=pg_catalog,public,deepseek_offline,pg_temp AS $$
+DECLARE affected_ids uuid[]; n integer;
+BEGIN
+ -- Bound the explicit mutation before inserting the decision. Never partly
+ -- invalidate; roll back the entire decision on a conflict or large scope.
+ SELECT ARRAY(SELECT c.event_id FROM current_cost_evaluations c
+   WHERE c.status='priced' AND ((vid IS NOT NULL AND c.assumptions#>>'{deepseek,version_id}'=vid)
+    OR (eid IS NOT NULL AND c.event_id=eid)) ORDER BY c.event_id LIMIT 10001) INTO affected_ids;
+ IF act='activate' THEN affected_ids:=ARRAY[]::uuid[]; END IF;
+ n:=cardinality(affected_ids);
+ IF n>10000 THEN RAISE EXCEPTION 'offline_decision_scope_too_large'; END IF;
+ INSERT INTO deepseek_offline.decisions(action_id,previous_action_id,version_id,event_id,action,payload,affected)
+ VALUES(aid,prior_id,vid,eid,act,request,n);
+ INSERT INTO cost_evaluations(event_id,revision,calculation_run_id,metric,status,amount,currency,price_id,assumptions)
+ SELECT c.event_id,c.revision+1,aid,c.metric,'unpriced',NULL,NULL,NULL,
+  jsonb_build_object('text_only',true,'reasoning_in_output',true,'offline_decision_id',aid)
+ FROM current_cost_evaluations c WHERE c.event_id=ANY(affected_ids) ORDER BY c.event_id;
+ RETURN jsonb_build_object('affected',n,'duplicate',false);
+END $$;
+
 -- Explicit operator action. Activation never backfills. A correction/revocation
 -- atomically appends revisions for currently priced affected events. Historical
 -- revisions remain immutable, reports/budget read the existing current view.
@@ -160,7 +184,7 @@ CREATE FUNCTION deepseek_offline.apply_decision(request jsonb) RETURNS jsonb
  LANGUAGE plpgsql SET search_path=pg_catalog,public,deepseek_offline,pg_temp AS $$
 DECLARE aid uuid; prior_id uuid; vid text; eid uuid; act text; evidence jsonb;
  old deepseek_offline.decisions%ROWTYPE; last_decision deepseek_offline.decisions%ROWTYPE;
- base deepseek_billing_attestations%ROWTYPE; affected_ids uuid[]; n integer; item jsonb;
+ base deepseek_billing_attestations%ROWTYPE; item jsonb;
 BEGIN
  IF NOT ds_storage_exact_object(request,ARRAY['schema_version','scope','action_id','previous_action_id',
   'version_id','event_id','action','review_sha256','evidence'])
@@ -225,21 +249,7 @@ BEGIN
    RAISE EXCEPTION 'offline_attestation_conflict'; END IF;
   PERFORM ds_storage_timestamp(evidence->'billing_timestamp');
  END IF;
- -- Bound the explicit mutation before inserting the decision. Never partly
- -- invalidate; roll back the entire decision on a conflict or large scope.
- SELECT ARRAY(SELECT c.event_id FROM current_cost_evaluations c
-   WHERE c.status='priced' AND ((vid IS NOT NULL AND c.assumptions#>>'{deepseek,version_id}'=vid)
-    OR (eid IS NOT NULL AND c.event_id=eid)) ORDER BY c.event_id LIMIT 10001) INTO affected_ids;
- IF act='activate' THEN affected_ids:=ARRAY[]::uuid[]; END IF;
- n:=cardinality(affected_ids);
- IF n>10000 THEN RAISE EXCEPTION 'offline_decision_scope_too_large'; END IF;
- INSERT INTO deepseek_offline.decisions(action_id,previous_action_id,version_id,event_id,action,payload,affected)
- VALUES(aid,prior_id,vid,eid,act,request,n);
- INSERT INTO cost_evaluations(event_id,revision,calculation_run_id,metric,status,amount,currency,price_id,assumptions)
- SELECT c.event_id,c.revision+1,aid,c.metric,'unpriced',NULL,NULL,NULL,
-  jsonb_build_object('text_only',true,'reasoning_in_output',true,'offline_decision_id',aid)
- FROM current_cost_evaluations c WHERE c.event_id=ANY(affected_ids) ORDER BY c.event_id;
- RETURN jsonb_build_object('affected',n,'duplicate',false);
+ RETURN deepseek_offline.commit_decision(request,aid,prior_id,vid,eid,act);
 END $$;
 REVOKE ALL ON ALL TABLES IN SCHEMA deepseek_offline FROM PUBLIC;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA deepseek_offline FROM PUBLIC;
