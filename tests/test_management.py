@@ -1,6 +1,8 @@
 import hashlib
 import json
+import os
 import sqlite3
+import stat
 from pathlib import Path
 
 import pytest
@@ -75,6 +77,8 @@ def test_paginated_export_checksum_and_ids(tmp_path, monkeypatch, event):
     monkeypatch.setattr("agentops.management.read_report", report)
     output = tmp_path / "events.jsonl"
     result = export_events(output, "2026-11-01T00:00:00Z", "2026-12-01T00:00:00Z")
+    if os.name == "posix":
+        assert stat.S_IMODE(output.stat().st_mode) & 0o077 == 0
     assert result["sha256"] == hashlib.sha256(output.read_bytes()).hexdigest()
     assert json.loads(output.read_text())["event_id"] == event["event_id"]
     assert calls[1]["as_of"] == "2026-11-08T00:00:00Z"

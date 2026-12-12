@@ -120,6 +120,13 @@ administrative imports and reports; they are never inferred from token usage.
 Usage and cost commands display a readable table by default, including the reporting
 range and data coverage. Unknown values remain unknown. Use `--format json` for
 scripts or `--format csv` for spreadsheets.
+Event exports and logical database backups contain private telemetry metadata
+(such as project and session IDs) even though they omit credentials. On POSIX,
+new JSONL files allow access only to their owner. On Windows, choose a folder
+whose permissions are restricted to you. Previously created exports are not
+changed. Avoid shared folders unless sharing is intentional. / Tệp đã xuất
+trước đây không tự đổi quyền; trên Windows hãy chọn thư mục chỉ mình truy cập.
+
 Project tables resolve names from the project registry and retain IDs; names absent
 from the registry response are shown as unknown. Token columns use k (1 k = 1,000
 tokens), with three decimal places. JSON/CSV keep exact original token counts.

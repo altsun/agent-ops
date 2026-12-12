@@ -8,7 +8,6 @@ from contextlib import closing
 from pathlib import Path
 from tempfile import mkstemp
 from typing import Any
-from uuid import uuid4
 
 import httpx
 import yaml
@@ -52,13 +51,16 @@ def read_report(endpoint: str, params: dict[str, str] | None = None) -> dict[str
 def export_events(output: Path, start: str, end: str) -> dict[str, Any]:
     if output.exists():
         raise ValueError("export_output_exists")
-    temporary = output.with_name(f".{output.name}.{uuid4()}.tmp")
     params = {"from": start, "to": end}
     count = 0
     checksum = hashlib.sha256()
     seen: set[str] = set()
+    # Create with owner-only access from the first write on POSIX. A hard
+    # link reuses the same inode and cannot replace a concurrent export.
+    fd, name = mkstemp(prefix=f".{output.name}.", suffix=".tmp", dir=output.parent)
+    temporary = Path(name)
     try:
-        with temporary.open("xb") as stream:
+        with os.fdopen(fd, "wb") as stream:
             while True:
                 page = read_report("/v1/events/export", params)
                 params["as_of"] = page["as_of"]
