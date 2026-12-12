@@ -133,6 +133,9 @@ tokens), with three decimal places. JSON/CSV keep exact original token counts.
 
 For a browser view of model/project/day, run `uv run agentops dashboard` (synthetic demo).
 See the [local dashboard guide](docs/dashboard.md) before opting into real reports.
+For PR backlog, observed CI and declared verification evidence, use the offline
+[Engineering Intelligence guide](docs/engineering-intelligence.md) and optional
+`--engineering-file` dashboard pane.
 
 Measure active human PR review time and rework with the offline
 [`agentops review-report` guide](docs/pr-review-metrics.md). It reads an explicit local

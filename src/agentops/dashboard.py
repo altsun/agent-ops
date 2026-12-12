@@ -47,6 +47,7 @@ class DashboardData:
     project_names: dict[str, str] = field(default_factory=dict)
     review: dict[str, Any] | None = None
     synthetic: bool = False
+    engineering: dict[str, Any] | None = None
 
 
 def select_group(
@@ -184,6 +185,8 @@ def _reviews(report: dict[str, Any] | None) -> str:
 
 
 def render_dashboard(data: DashboardData, group: Group) -> str:
+    from agentops.engineering import render_engineering
+
     usage = _rows(data.usage)
     if data.usage.get("metric") != "usage" or data.costs.get("metric") != "api_equivalent":
         raise ValueError("unexpected dashboard report metric")
@@ -204,7 +207,9 @@ def render_dashboard(data: DashboardData, group: Group) -> str:
     ):
         value = _number(_known_sum(usage, metric_key))
         cards.append(f'<div class="card"><small>{label}</small><strong>{value}</strong></div>')
-    source = "Dữ liệu giả lập · xem thử" if data.synthetic else "Riêng tư · dữ liệu đã nhận"
+    source = (
+        "Dữ liệu giả lập · token/cost" if data.synthetic else "Riêng tư · token/cost đã nhận"
+    )
     dates = " → ".join(_text(data.usage[key]) for key in ("from", "to"))
     zone = _text(data.usage["timezone"])
     return f"""<!doctype html>
@@ -222,6 +227,8 @@ Các hàng có giá và chưa có giá thuộc báo cáo quy đổi, không ph�
 {_costs(data, group)}</section>
 <section><h2>Công review PR</h2><p class="note">Thời gian người thật review, chỉ từ mẫu đã đo.</p>
 {_reviews(data.review)}</section>
+<section><h2>Engineering Intelligence · GitHub PR</h2>
+{render_engineering(data.engineering)}</section>
 <footer class="note">Agent Ops · Chỉ đọc · Tải lại trang để lấy số liệu mới.</footer>
 </main></body></html>"""
 

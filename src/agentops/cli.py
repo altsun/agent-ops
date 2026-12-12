@@ -87,6 +87,20 @@ def local_review_report(path: Path) -> None:
     typer.echo(json.dumps(result))
 
 
+@app.command("engineering-report")
+def local_engineering_report(path: Path) -> None:
+    """Summarize a local PR snapshot without credentials or network access."""
+    from agentops.engineering import SnapshotError, load_snapshot
+
+    try:
+        result = load_snapshot(path)
+    except SnapshotError as error:
+        raise typer.BadParameter(str(error)) from None
+    except OSError:
+        raise typer.BadParameter("cannot read engineering snapshot") from None
+    typer.echo(json.dumps(result))
+
+
 @app.command()
 def dashboard(
     live: bool = False,
@@ -95,9 +109,13 @@ def dashboard(
     end: Annotated[str | None, typer.Option("--to")] = None,
     timezone: str = "Asia/Ho_Chi_Minh",
     review_file: Path | None = None,
+    engineering_file: Path | None = None,
 ) -> None:
     """Serve a read-only local dashboard; default to synthetic demo data."""
+    from dataclasses import replace
+
     from agentops.dashboard import DashboardData, Group, create_dashboard_server, demo_data
+    from agentops.engineering import load_snapshot
     from agentops.review_metrics import review_report
 
     if not live and (start is not None or end is not None or review_file is not None):
@@ -106,8 +124,9 @@ def dashboard(
         raise typer.BadParameter("provide both --from and --to")
 
     def load(group: Group) -> DashboardData:
+        engineering = load_snapshot(engineering_file) if engineering_file is not None else None
         if not live:
-            return demo_data(group)
+            return replace(demo_data(group), engineering=engineering)
         usage = report_data("api-equivalent", group, start, end, timezone, "/v1/usage")
         costs = report_data("api-equivalent", group, start, end, timezone, "/v1/costs")
         names: dict[str, str] = {}
@@ -116,7 +135,7 @@ def dashboard(
 
             names = {p["id"]: p["slug"] for p in read_report("/v1/projects")["rows"]}
         reviews = dict(review_report(review_file)) if review_file is not None else None
-        return DashboardData(usage, costs, names, reviews)
+        return DashboardData(usage, costs, names, reviews, engineering=engineering)
 
     try:
         server, url = create_dashboard_server(load, port)
