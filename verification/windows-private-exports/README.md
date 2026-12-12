@@ -54,6 +54,15 @@ controls must fail (directory policy, protected DACL, write-before-ACL,
 EOF-as-commit, replacement, multiple links). This is bounded model checking;
 the transition model is not a refinement proof of Win32 calls.
 
+The verifier also executes the repository's actual Windows management bridge
+function against a symbolic writer (stdlib-only AST extraction) and an
+independent failure-precedence oracle. All 128 traces check that an admission
+failure exposes no writer, that write or report failure cannot publish, and
+that one publish is attempted only after the body completes, before closing
+the stage. Three bridge mutations must fail: early publish, publish in a
+finally block, and omission of publish. On Linux all 128 bridge cases and all
+nine total controls passed; the model says nothing about OS-level ACL decisions.
+
 ## Regression fixtures
 
 ```sh
@@ -66,6 +75,21 @@ synthetic events. In partial source checkouts it explicitly stubs project import
 it does not prove actual event validation. The second is the original #55 suite,
 requiring the complete checkout and dependencies. Node 22.12+ with type stripping
 and Python 3.12+ required; Node 24 recommended for consistency with #55.
+
+The generic pytest test `test_paginated_export_checksum_and_ids` exercises the
+real backend on POSIX, and a separate platform-neutral fixture exercises the
+Windows routing branch with an in-memory writer and an exclusive synthetic-file
+publish in `tmp_path`. Both fixtures check paginated
+JSONL, cursor and checksum semantics, no early publication, and no replacement.
+This substitution is test-only; it is **not** evidence of native ACL behavior.
+
+GitHub Actions run [48992716924](https://github.com/altsun/agent-ops/actions/runs/48992716924)
+rejected its inherited pytest temp-directory chain with
+`windows_export_unsafe_directory`. That is a real compatibility limit of the
+conservative production policy, not a flaky test or permission to relax it.
+A Windows user needs a destination whose full local NTFS path meets the
+policy. Passing the generic pytest test neither validates that runner's temp
+directory nor satisfies the native acceptance gate.
 
 ## Native NTFS acceptance (not executed by author)
 
