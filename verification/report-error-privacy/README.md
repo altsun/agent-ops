@@ -4,7 +4,8 @@
 instead of rendering HTTP exception details. A non-success status can report
 only its numeric status, transport failure a fixed code, and a malformed
 success body a fixed code. Successful JSON objects still go to the same
-renderer. Redirects remain disabled.
+renderer. Project-name lookup uses the same safe boundary before any output.
+Redirects remain disabled.
 
 Run from the repository root with the project installed:
 
@@ -24,6 +25,7 @@ user-selected aliases contain no private data.
 **VI.** Hai lệnh `cost` và `usage` chỉ in mã lỗi an toàn, không in chi tiết
 ngoại lệ HTTP. Lỗi HTTP có mã trạng thái số, lỗi kết nối và phản hồi không
 hợp lệ có mã cố định. Đối tượng JSON thành công vẫn được hiển thị như cũ.
+Tra cứu tên project dùng cùng bộ xử lý lỗi trước khi in kết quả.
 Không tự đi theo chuyển hướng.
 
 Chạy hai lệnh ở trên sau khi cài dự án. Bộ kiểm chứng duyệt 6.000 tổ hợp

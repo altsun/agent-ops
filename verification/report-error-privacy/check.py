@@ -2,7 +2,7 @@
 
 import httpx
 
-from agentops.cli import ReportUnavailable, report_json
+from agentops.report_response import ReportUnavailable, report_json
 
 
 def verify(classify=report_json):

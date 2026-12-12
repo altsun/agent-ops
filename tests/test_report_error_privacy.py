@@ -36,3 +36,38 @@ def test_cli_reports_only_operator_safe_code(monkeypatch, event, command, mode, 
     result = CliRunner().invoke(cli.app, [command])
     assert result.exit_code == 1 and len(requests) == 1
     assert result.stdout == "" and result.stderr == f"{code}\n"
+
+
+@pytest.mark.parametrize("command", ["cost", "usage"])
+@pytest.mark.parametrize(("mode", "code"), [
+    ("redirect", "report_http_302"), ("service", "report_http_503"),
+    ("malformed", "report_invalid_response"), ("bad_rows", "report_invalid_response"),
+    ("transport", "report_transport_failure"),
+])
+def test_project_lookup_does_not_print_partial_output(monkeypatch, event, command, mode, code):
+    from agentops import management
+
+    settings = Settings(device_id=event["device_id"], api_url="https://reports.example.invalid")
+    for module in (cli, management):
+        monkeypatch.setattr(module, "load_settings", lambda _: settings)
+        monkeypatch.setattr(module, "token", lambda *_: "synthetic-token")
+    paths = []
+
+    def handler(request):
+        paths.append(request.url.path)
+        if request.url.path != "/v1/projects":
+            return httpx.Response(200, json={"rows": [{"group_key": "fixture"}]})
+        if mode == "transport":
+            raise httpx.ConnectError("Synthetic context", request=request)
+        if mode == "bad_rows":
+            return httpx.Response(200, json={"rows": [{"id": "fixture"}]})
+        return httpx.Response({"redirect": 302, "service": 503, "malformed": 200}[mode],
+                              text="Synthetic context")
+
+    make_client = httpx.Client
+    monkeypatch.setattr(cli.httpx, "Client", lambda **opts: make_client(
+        transport=httpx.MockTransport(handler), **opts,
+    ))
+    result = CliRunner().invoke(cli.app, [command])
+    assert result.exit_code == 1 and len(paths) == 2 and paths[1] == "/v1/projects"
+    assert result.stdout == "" and result.stderr == f"{code}\n"

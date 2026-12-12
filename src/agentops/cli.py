@@ -15,6 +15,7 @@ import typer
 import yaml
 from rich.cells import cell_len
 
+from agentops.report_response import ReportUnavailable, report_json
 from agentops.settings import Settings, data_root, load_settings, save_settings, token
 from agentops.storage import Outbox
 from agentops.transport import sync_once
@@ -338,22 +339,6 @@ def queue() -> None:
     status()
 
 
-class ReportUnavailable(RuntimeError):
-    """An operator-safe error from the central report request."""
-
-
-def report_json(response: httpx.Response) -> dict[str, Any]:
-    if not response.is_success:
-        raise ReportUnavailable(f"report_http_{response.status_code}")
-    try:
-        body = response.json()
-    except ValueError:
-        raise ReportUnavailable("report_invalid_response") from None
-    if not isinstance(body, dict):
-        raise ReportUnavailable("report_invalid_response")
-    return body
-
-
 def report_data(metric: str, group_by: str, start: str | None, end: str | None,
                 timezone: str, endpoint: str) -> dict[str, Any]:
     zone = ZoneInfo(timezone)
@@ -384,6 +369,17 @@ def report_data(metric: str, group_by: str, start: str | None, end: str | None,
 
 def render(data: dict[str, Any], format: str, group_by: str = "") -> None:
     if format == "table":
+        project_names = {}
+        if group_by == "project" and data["rows"]:
+            from agentops.management import read_report
+
+            rows = read_report("/v1/projects").get("rows")
+            if not isinstance(rows, list) or any(
+                not isinstance(row, dict) or not isinstance(row.get("id"), str)
+                or not isinstance(row.get("slug"), str) for row in rows
+            ):
+                raise ReportUnavailable("report_invalid_response")
+            project_names = {row["id"]: row["slug"] for row in rows}
         typer.echo(f"Khoảng thời gian: {data['from']} → {data['to']} (không gồm mốc cuối)")
         typer.echo(f"Múi giờ: {data['timezone']} | Chỉ gồm dữ liệu đã nhận trên server.")
         columns = [("group_key", "Nhóm"), ("usage_events", "Lượt gọi"),
@@ -402,10 +398,7 @@ def render(data: dict[str, Any], format: str, group_by: str = "") -> None:
         if not data["rows"]:
             typer.echo("Không có dữ liệu trong khoảng thời gian này.")
             return
-        project_names = {}
         if group_by == "project":
-            from agentops.management import read_report
-            project_names = {p["id"]: p["slug"] for p in read_report("/v1/projects")["rows"]}
             columns.insert(0, ("project_name", "Project"))
         table_rows = [["Chưa biết" if row.get(key) is None else str(row[key])
                  for key, _ in columns] for row in data["rows"]]
@@ -456,10 +449,10 @@ def display_central_report(metric: str, group_by: str, start: str | None, end: s
                            timezone: str, endpoint: str, format: str) -> None:
     try:
         data = report_data(metric, group_by, start, end, timezone, endpoint)
+        render(data, format, group_by)
     except ReportUnavailable as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from None
-    render(data, format, group_by)
 
 
 @app.command()
