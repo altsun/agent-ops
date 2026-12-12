@@ -1,0 +1,69 @@
+Executed locally: Python 3.13.5, Linux, standard library only.
+All HTTP test requests used 127.0.0.1. Callback inputs and forward function are synthetic.
+No Codex executable, VS Code, PowerShell, Windows scheduler or disposable PostgreSQL exercised.
+Full repository clone was unavailable (github.com DNS failure); parent integration test is supplied but not executed.
+
+test_crash_between_callback_start_and_finish (__main__.ProviderTests.test_crash_between_callback_start_and_finish) ... ok
+test_duplicate_callbacks (__main__.ProviderTests.test_duplicate_callbacks) ... ok
+test_duplicate_requests (__main__.ProviderTests.test_duplicate_requests) ... ok
+test_duplicate_scope (__main__.ProviderTests.test_duplicate_scope) ... ok
+test_failed_receiver (__main__.ProviderTests.test_failed_receiver) ... ok
+test_fixture_cannot_use_native_gate (__main__.ProviderTests.test_fixture_cannot_use_native_gate) ... ok
+test_mismatched_usage (__main__.ProviderTests.test_mismatched_usage) ... ok
+test_missing_counter (__main__.ProviderTests.test_missing_counter) ... ok
+test_missing_review (__main__.ProviderTests.test_missing_review) ... ok
+test_no_callback (__main__.ProviderTests.test_no_callback) ... ok
+test_null_usage (__main__.ProviderTests.test_null_usage) ... ok
+test_priced_synthetic (__main__.ProviderTests.test_priced_synthetic) ... ok
+test_real_auth_rejected (__main__.ProviderTests.test_real_auth_rejected) ... ok
+test_receiver_mismatch_binding (__main__.ProviderTests.test_receiver_mismatch_binding) ... ok
+test_receiver_refuses_production_boundary (__main__.ProviderTests.test_receiver_refuses_production_boundary) ... ok
+test_refuse_second_server (__main__.ProviderTests.test_refuse_second_server) ... ok
+test_suite_join (__main__.ProviderTests.test_suite_join) ... ok
+test_unclosed_window (__main__.ProviderTests.test_unclosed_window) ... ok
+test_unknown_endpoint (__main__.ProviderTests.test_unknown_endpoint) ... ok
+test_vscode_origin_is_separate (__main__.ProviderTests.test_vscode_origin_is_separate) ... ok
+test_wire_and_privacy (__main__.ProviderTests.test_wire_and_privacy) ... ok
+test_wrong_model (__main__.ProviderTests.test_wrong_model) ... ok
+test_wrong_origin (__main__.ProviderTests.test_wrong_origin) ... ok
+
+----------------------------------------------------------------------
+Ran 23 tests in 0.547s
+
+OK
+
+Finite model: 1152 states, 4992 transitions, 1 accepting states
+Negative control: binding counterexample: provider_request -> receiver_start -> receiver_finish -> seal_provider -> observe_reviewed -> observe_surface_matches -> observe_usage_matches -> observe_native_origin
+Negative control: origin counterexample: provider_request -> receiver_start -> receiver_finish -> seal_provider -> observe_reviewed -> observe_surface_matches -> observe_usage_matches -> observe_bound
+Negative control: receiver counterexample: provider_request -> seal_provider -> observe_reviewed -> observe_surface_matches -> observe_usage_matches -> observe_native_origin -> observe_bound
+Negative control: request counterexample: receiver_start -> receiver_finish -> seal_provider -> observe_reviewed -> observe_surface_matches -> observe_usage_matches -> observe_native_origin -> observe_bound
+Negative control: review counterexample: provider_request -> receiver_start -> receiver_finish -> seal_provider -> observe_surface_matches -> observe_usage_matches -> observe_native_origin -> observe_bound
+Negative control: sealed counterexample: provider_request -> receiver_start -> receiver_finish -> observe_reviewed -> observe_surface_matches -> observe_usage_matches -> observe_native_origin -> observe_bound
+Negative control: surface counterexample: provider_request -> receiver_start -> receiver_finish -> seal_provider -> observe_reviewed -> observe_usage_matches -> observe_native_origin -> observe_bound
+Negative control: usage counterexample: provider_request -> receiver_start -> receiver_finish -> seal_provider -> observe_reviewed -> observe_surface_matches -> observe_native_origin -> observe_bound
+Executable gate: 1024 vectors; 1 accepted, 1023 rejected (fixtures only)
+
+Request-accounting follow-up (Python 3.12.16, Linux):
+  python test_provider.py             26 tests passed
+  python formal.py                    1,152 states / 4,992 transitions; 8 existing negative controls;
+                                      1,024 concrete gate vectors; 259 bounded request-disposition
+                                      traces and omitted pre-dispatch accounting control rejected
+  python test_parent_integration.py   1 test passed against pinned #52 verifier/fixture
+
+The follow-up fetched exact blobs from the PR head and ran the tests with an empty
+inherited environment, disposable HOME and synthetic loopback only. Tests and the
+accounting refinement exercise known parser outcomes, not arbitrary wire traffic.
+No native client, hook installation, Windows run, production or paid API was used.
+
+Header-admission follow-up (Python 3.12.16, Linux; base cf126ca5fa67):
+  python test_provider.py             27 tests passed
+  python formal.py                    1,152 states / 4,992 transitions; 1,024 concrete gate vectors;
+                                      820 bounded request-disposition traces;
+                                      648 parsed-header vectors, 5 weakened-policy controls rejected
+  python test_parent_integration.py   1 test passed against pinned #52 verifier/fixture
+
+The exact prerequisite Python blobs were independently checked by Git blob SHA
+before running. Portable verification exercises synthetic parsed headers and
+parser dispositions plus normal synthetic loopback requests. It does not prove
+all wire parsing or native Windows/IDE behavior. No native client, real
+credentials, installation, production access, or paid API was used.

@@ -37,6 +37,13 @@ The local API is a **telemetry** endpoint, not a Codex model-provider simulator.
 If an actual CLI or VS Code client cannot use an approved isolated offline model
 provider, mark that surface BLOCKED rather than send a real request.
 
+See [offline-provider/README.md](offline-provider/README.md) for the separate,
+opt-in synthetic Responses/SSE loopback provider, independent receiver trace,
+portable regression and bounded formal checks. For provider-backed acceptance,
+run its combined suite gate after the original verifier; missing or ambiguous
+native request/callback evidence remains BLOCKED. Fixture results do not
+establish native compatibility or replace independent operator review.
+
 ## 2. Portable verification (can run without Windows, network or dependencies)
 
 Copy this folder to the same relative path of the pinned checkout, or run the
