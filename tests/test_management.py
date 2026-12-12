@@ -1,9 +1,11 @@
 import hashlib
+import io
 import json
 import os
 import sqlite3
 import stat
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from typer.testing import CliRunner
@@ -65,11 +67,32 @@ def test_sqlite_backup_restore_preserves_canonical_ids(tmp_path, monkeypatch, ev
         backup_local(output)
 
 
-def test_paginated_export_checksum_and_ids(tmp_path, monkeypatch, event):
+@pytest.mark.parametrize("backend", [
+    pytest.param("posix", marks=pytest.mark.skipif(os.name != "posix", reason="POSIX only")),
+    "windows-fixture",
+])
+def test_paginated_export_checksum_and_ids(tmp_path, monkeypatch, event, backend):
+    # Pytest's Windows temp directory is not a private NTFS acceptance fixture.
+    # Exercise the Windows publication boundary with synthetic bytes only; the
+    # real NTFS backend is covered separately by the explicit native harness.
+    if backend == "windows-fixture":
+        class SyntheticWinStage(io.BytesIO):
+            def __init__(self, target):
+                super().__init__()
+                self.target = target
+
+            def publish(self):
+                with self.target.open("xb") as destination:
+                    destination.write(self.getvalue())
+
+        monkeypatch.setattr("agentops.management.os", SimpleNamespace(name="nt"))
+        monkeypatch.setattr("agentops.management.WindowsPrivateExport", SyntheticWinStage)
     calls = []
 
     def report(endpoint, params):
         calls.append(dict(params))
+        if len(calls) <= 2:
+            assert not output.exists(), "publication must follow the final page"
         return {"events": [event] if len(calls) == 1 else [],
                 "as_of": "2026-11-08T00:00:00Z",
                 "next_cursor": event["event_id"] if len(calls) == 1 else None}
@@ -77,14 +100,17 @@ def test_paginated_export_checksum_and_ids(tmp_path, monkeypatch, event):
     monkeypatch.setattr("agentops.management.read_report", report)
     output = tmp_path / "events.jsonl"
     result = export_events(output, "2026-11-01T00:00:00Z", "2026-12-01T00:00:00Z")
-    if os.name == "posix":
+    if backend == "posix":
         assert stat.S_IMODE(output.stat().st_mode) & 0o077 == 0
     assert result["sha256"] == hashlib.sha256(output.read_bytes()).hexdigest()
     assert json.loads(output.read_text())["event_id"] == event["event_id"]
     assert calls[1]["as_of"] == "2026-11-08T00:00:00Z"
     assert calls[1]["cursor"] == event["event_id"]
-    with pytest.raises(ValueError):
+    before_retry = output.read_bytes()
+    expected_collision = FileExistsError if backend == "windows-fixture" else ValueError
+    with pytest.raises(expected_collision):
         export_events(output, "start", "end")
+    assert output.read_bytes() == before_retry
 
 
 def test_sqlite_backup_publishes_only_after_copy_and_preserves_racing_file(tmp_path, monkeypatch):

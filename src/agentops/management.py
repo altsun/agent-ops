@@ -4,10 +4,11 @@ import hashlib
 import json
 import os
 import sqlite3
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
 from tempfile import mkstemp
-from typing import Any
+from typing import Any, BinaryIO
 
 import httpx
 import yaml
@@ -15,6 +16,7 @@ import yaml
 from agentops.contract import validate_event, validator
 from agentops.report_response import ReportUnavailable, report_json
 from agentops.settings import data_root, load_settings, token
+from agentops.windows_private_export import WindowsPrivateExport
 
 IMPORTS = {"pricing": ("pricing-import", "/v1/pricing/import"),
            "expenses": ("expense-import", "/v1/expenses/import"),
@@ -52,43 +54,52 @@ def read_report(endpoint: str, params: dict[str, str] | None = None) -> dict[str
         raise ReportUnavailable("report_transport_failure") from None
 
 
-def export_events(output: Path, start: str, end: str) -> dict[str, Any]:
+@contextmanager
+def _event_output(output: Path) -> Iterator[BinaryIO | WindowsPrivateExport]:
+    if os.name == "nt":
+        with WindowsPrivateExport(output) as stage:
+            yield stage
+            stage.publish()
+        return
     if output.exists():
         raise ValueError("export_output_exists")
-    params = {"from": start, "to": end}
-    count = 0
-    checksum = hashlib.sha256()
-    seen: set[str] = set()
-    # Create with owner-only access from the first write on POSIX. A hard
-    # link reuses the same inode and cannot replace a concurrent export.
+    # The POSIX publication path and permission/cleanup behavior are unchanged.
     fd, name = mkstemp(prefix=f".{output.name}.", suffix=".tmp", dir=output.parent)
     temporary = Path(name)
     try:
         with os.fdopen(fd, "wb") as stream:
-            while True:
-                page = read_report("/v1/events/export", params)
-                params["as_of"] = page["as_of"]
-                for event in page["events"]:
-                    validate_event(event)
-                    line = (json.dumps(event, sort_keys=True,
-                                       separators=(",", ":")) + "\n").encode()
-                    checksum.update(line)
-                    stream.write(line)
-                    count += 1
-                cursor = page["next_cursor"]
-                if cursor is None:
-                    break
-                if cursor in seen:
-                    raise ValueError("repeated_export_cursor")
-                seen.add(cursor)
-                params["cursor"] = cursor
+            yield stream
             stream.flush()
             os.fsync(stream.fileno())
-        # Exclusive final creation refuses to overwrite a concurrent export.
         os.link(temporary, output)
-        return {"events": count, "sha256": checksum.hexdigest(), "as_of": params["as_of"]}
     finally:
         temporary.unlink(missing_ok=True)
+
+
+def export_events(output: Path, start: str, end: str) -> dict[str, Any]:
+    params = {"from": start, "to": end}
+    count = 0
+    checksum = hashlib.sha256()
+    seen: set[str] = set()
+    with _event_output(output) as stream:
+        while True:
+            page = read_report("/v1/events/export", params)
+            params["as_of"] = page["as_of"]
+            for event in page["events"]:
+                validate_event(event)
+                line = (json.dumps(event, sort_keys=True,
+                                   separators=(",", ":")) + "\n").encode()
+                checksum.update(line)
+                stream.write(line)
+                count += 1
+            cursor = page["next_cursor"]
+            if cursor is None:
+                break
+            if cursor in seen:
+                raise ValueError("repeated_export_cursor")
+            seen.add(cursor)
+            params["cursor"] = cursor
+    return {"events": count, "sha256": checksum.hexdigest(), "as_of": params["as_of"]}
 
 
 def backup_local(output: Path) -> None:
