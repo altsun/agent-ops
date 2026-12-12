@@ -5,7 +5,11 @@ import unittest
 from pathlib import Path
 
 from agentops.engineering import (
-    MAX_BYTES, SnapshotError, load_snapshot, render_engineering, snapshot_report,
+    MAX_BYTES,
+    SnapshotError,
+    load_snapshot,
+    render_engineering,
+    snapshot_report,
 )
 
 HEAD = "a" * 40

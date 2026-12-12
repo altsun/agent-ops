@@ -80,3 +80,12 @@ real billing, native browser behavior, or arbitrary inputs. Unit tests cover
 invalid/duplicate data, bounded file reading, coverage/null distinctions,
 ordering, provenance and HTML escaping. Existing loopback authorization tests
 remain required. Run the full repository lint/type/test suite before merging.
+
+### Import-format CI correction
+
+Run `python verification/engineering/check-lint-only.py`. The verifier
+reconstructs the exact pre-fix `tests/test_engineering.py` Git blob by
+reverting only the import layout. It checks that the Python AST is unchanged and
+that three controls are rejected: the original Ruff-rejected layout, a reordered
+import and a change to a test constant. The verification is specific to this
+format-only correction and does not replace the full Ruff and test workflow.
