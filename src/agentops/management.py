@@ -13,6 +13,7 @@ import httpx
 import yaml
 
 from agentops.contract import validate_event, validator
+from agentops.report_response import ReportUnavailable, report_json
 from agentops.settings import data_root, load_settings, token
 
 IMPORTS = {"pricing": ("pricing-import", "/v1/pricing/import"),
@@ -40,12 +41,15 @@ def import_file(kind: str, path: Path, dry_run: bool = True) -> dict[str, Any]:
 
 def read_report(endpoint: str, params: dict[str, str] | None = None) -> dict[str, Any]:
     settings = load_settings(data_root())
-    with httpx.Client(timeout=30, follow_redirects=False) as client:
-        response = client.get(settings.api_url + endpoint, params=params,
-                              headers={"Authorization": f"Bearer {token(settings, 'report')}"})
-        if response.status_code != 200:
-            raise ValueError(f"report_http_{response.status_code}")
-        return dict(response.json())
+    try:
+        with httpx.Client(timeout=30, follow_redirects=False) as client:
+            response = client.get(settings.api_url + endpoint, params=params,
+                                  headers={"Authorization": f"Bearer {token(settings, 'report')}"})
+            if response.status_code != 200:
+                raise ReportUnavailable(f"report_http_{response.status_code}")
+            return report_json(response)
+    except httpx.HTTPError:
+        raise ReportUnavailable("report_transport_failure") from None
 
 
 def export_events(output: Path, start: str, end: str) -> dict[str, Any]:

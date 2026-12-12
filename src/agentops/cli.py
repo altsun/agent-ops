@@ -15,6 +15,7 @@ import typer
 import yaml
 from rich.cells import cell_len
 
+from agentops.report_response import ReportUnavailable, report_json
 from agentops.settings import Settings, data_root, load_settings, save_settings, token
 from agentops.storage import Outbox
 from agentops.transport import sync_once
@@ -353,19 +354,32 @@ def report_data(metric: str, group_by: str, start: str | None, end: str | None,
     lower = lower.replace(tzinfo=zone) if lower.tzinfo is None else lower
     upper = upper.replace(tzinfo=zone) if upper.tzinfo is None else upper
     settings = load_settings(data_root())
-    with httpx.Client(timeout=20, follow_redirects=False) as http:
-        result = http.get(settings.api_url + endpoint,
-                          params={"from": lower.astimezone(UTC).isoformat(),
-                                  "to": upper.astimezone(UTC).isoformat(),
-                                  "metric": metric.replace("-", "_"), "group_by": group_by,
-                                  "timezone": timezone},
-                          headers={"Authorization": f"Bearer {token(settings, 'report')}"})
-        result.raise_for_status()
-        return dict(result.json())
+    try:
+        with httpx.Client(timeout=20, follow_redirects=False) as http:
+            result = http.get(settings.api_url + endpoint,
+                              params={"from": lower.astimezone(UTC).isoformat(),
+                                      "to": upper.astimezone(UTC).isoformat(),
+                                      "metric": metric.replace("-", "_"), "group_by": group_by,
+                                      "timezone": timezone},
+                              headers={"Authorization": f"Bearer {token(settings, 'report')}"})
+            return report_json(result)
+    except httpx.HTTPError:
+        raise ReportUnavailable("report_transport_failure") from None
 
 
 def render(data: dict[str, Any], format: str, group_by: str = "") -> None:
     if format == "table":
+        project_names = {}
+        if group_by == "project" and data["rows"]:
+            from agentops.management import read_report
+
+            rows = read_report("/v1/projects").get("rows")
+            if not isinstance(rows, list) or any(
+                not isinstance(row, dict) or not isinstance(row.get("id"), str)
+                or not isinstance(row.get("slug"), str) for row in rows
+            ):
+                raise ReportUnavailable("report_invalid_response")
+            project_names = {row["id"]: row["slug"] for row in rows}
         typer.echo(f"Khoảng thời gian: {data['from']} → {data['to']} (không gồm mốc cuối)")
         typer.echo(f"Múi giờ: {data['timezone']} | Chỉ gồm dữ liệu đã nhận trên server.")
         columns = [("group_key", "Nhóm"), ("usage_events", "Lượt gọi"),
@@ -384,10 +398,7 @@ def render(data: dict[str, Any], format: str, group_by: str = "") -> None:
         if not data["rows"]:
             typer.echo("Không có dữ liệu trong khoảng thời gian này.")
             return
-        project_names = {}
         if group_by == "project":
-            from agentops.management import read_report
-            project_names = {p["id"]: p["slug"] for p in read_report("/v1/projects")["rows"]}
             columns.insert(0, ("project_name", "Project"))
         table_rows = [["Chưa biết" if row.get(key) is None else str(row[key])
                  for key, _ in columns] for row in data["rows"]]
@@ -434,6 +445,16 @@ def render(data: dict[str, Any], format: str, group_by: str = "") -> None:
         raise typer.BadParameter("format must be table, json or csv")
 
 
+def display_central_report(metric: str, group_by: str, start: str | None, end: str | None,
+                           timezone: str, endpoint: str, format: str) -> None:
+    try:
+        data = report_data(metric, group_by, start, end, timezone, endpoint)
+        render(data, format, group_by)
+    except ReportUnavailable as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from None
+
+
 @app.command()
 def cost(metric: str = "api-equivalent", group_by: str = "project",
          start: Annotated[str | None, typer.Option("--from")] = None,
@@ -442,7 +463,7 @@ def cost(metric: str = "api-equivalent", group_by: str = "project",
          period: str = "month") -> None:
     if period != "month":
         raise typer.BadParameter("only month supported; use --from/--to for explicit range")
-    render(report_data(metric, group_by, start, end, timezone, "/v1/costs"), format, group_by)
+    display_central_report(metric, group_by, start, end, timezone, "/v1/costs", format)
 
 
 @app.command()
@@ -450,8 +471,7 @@ def usage(group_by: str = "project",
           start: Annotated[str | None, typer.Option("--from")] = None,
           end: Annotated[str | None, typer.Option("--to")] = None,
           timezone: str = "Asia/Ho_Chi_Minh", format: str = "table") -> None:
-    render(report_data("api-equivalent", group_by, start, end, timezone, "/v1/usage"),
-           format, group_by)
+    display_central_report("api-equivalent", group_by, start, end, timezone, "/v1/usage", format)
 
 
 if __name__ == "__main__":
