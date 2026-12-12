@@ -1,0 +1,65 @@
+{
+  "synthetic": false,
+  "distinct_prs": 5,
+  "paired_prs": 5,
+  "paired_heads": 8,
+  "excluded": {},
+  "scope_verified_heads": 0,
+  "shared_valid_same_head_roots": 1,
+  "shared_valid_pr_roots_any_head": 1,
+  "reviewers": {
+    "coderabbit": {
+      "observations": 16,
+      "valid": 13,
+      "risk": 1,
+      "conditional": 2,
+      "false": 0,
+      "unjudged": 0,
+      "within_review_duplicate_valid": 0,
+      "severity_weighted_valid_occurrences": 28,
+      "kind:architecture": 10,
+      "kind:inline": 6,
+      "severity:major": 5,
+      "severity:minor": 9,
+      "severity:trivial": 2,
+      "valid_unique_pr_roots": 13,
+      "exclusive_valid_pr_roots": 12,
+      "conditional_unique_pr_roots": 1,
+      "valid_exclusive_prs": 3,
+      "adjudicated_defect_precision": 1.0,
+      "adjudicated_defect_denominator": 13,
+      "valid_per_published_review": 1.625
+    },
+    "codex": {
+      "observations": 1,
+      "valid": 1,
+      "risk": 0,
+      "conditional": 0,
+      "false": 0,
+      "unjudged": 0,
+      "within_review_duplicate_valid": 0,
+      "severity_weighted_valid_occurrences": 3,
+      "kind:inline": 1,
+      "severity:P1": 1,
+      "valid_unique_pr_roots": 1,
+      "exclusive_valid_pr_roots": 0,
+      "conditional_unique_pr_roots": 0,
+      "valid_exclusive_prs": 0,
+      "adjudicated_defect_precision": 1.0,
+      "adjudicated_defect_denominator": 1,
+      "valid_per_published_review": 0.125
+    }
+  },
+  "decision": "manual_only; no paid recommendation from this non-blind sample",
+  "limitations": [
+    "Same HEAD does not establish identical file coverage.",
+    "Adjudication is curated; no ground-truth recall or absolute model superiority.",
+    "No assumption about quota remaining now; no plan/billing change.",
+    "Maintainer-reported tests were not rerun."
+  ],
+  "unpaired_finding_count": 3,
+  "quota_receipt_count": 8,
+  "observed_included_hourly_limits": [
+    10
+  ]
+}
