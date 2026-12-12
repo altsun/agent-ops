@@ -1,0 +1,26 @@
+{
+  "synthetic": true,
+  "responses": [
+    {
+      "repo": "altsun/agent-ops",
+      "pr": 901001,
+      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "findings": [
+        {
+          "category": "private-data",
+          "path": "export.py",
+          "line": 1,
+          "trigger": "Export is created with group and other read bits.",
+          "impact": "Another local account could read telemetry in a traversable directory.",
+          "fix": "Create the export owner-only before writing data."
+        }
+      ]
+    },
+    {
+      "repo": "altsun/agent-ops",
+      "pr": 901002,
+      "head_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "findings": []
+    }
+  ]
+}
