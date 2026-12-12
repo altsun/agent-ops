@@ -338,6 +338,22 @@ def queue() -> None:
     status()
 
 
+class ReportUnavailable(RuntimeError):
+    """An operator-safe error from the central report request."""
+
+
+def report_json(response: httpx.Response) -> dict[str, Any]:
+    if not response.is_success:
+        raise ReportUnavailable(f"report_http_{response.status_code}")
+    try:
+        body = response.json()
+    except ValueError:
+        raise ReportUnavailable("report_invalid_response") from None
+    if not isinstance(body, dict):
+        raise ReportUnavailable("report_invalid_response")
+    return body
+
+
 def report_data(metric: str, group_by: str, start: str | None, end: str | None,
                 timezone: str, endpoint: str) -> dict[str, Any]:
     zone = ZoneInfo(timezone)
@@ -353,15 +369,17 @@ def report_data(metric: str, group_by: str, start: str | None, end: str | None,
     lower = lower.replace(tzinfo=zone) if lower.tzinfo is None else lower
     upper = upper.replace(tzinfo=zone) if upper.tzinfo is None else upper
     settings = load_settings(data_root())
-    with httpx.Client(timeout=20, follow_redirects=False) as http:
-        result = http.get(settings.api_url + endpoint,
-                          params={"from": lower.astimezone(UTC).isoformat(),
-                                  "to": upper.astimezone(UTC).isoformat(),
-                                  "metric": metric.replace("-", "_"), "group_by": group_by,
-                                  "timezone": timezone},
-                          headers={"Authorization": f"Bearer {token(settings, 'report')}"})
-        result.raise_for_status()
-        return dict(result.json())
+    try:
+        with httpx.Client(timeout=20, follow_redirects=False) as http:
+            result = http.get(settings.api_url + endpoint,
+                              params={"from": lower.astimezone(UTC).isoformat(),
+                                      "to": upper.astimezone(UTC).isoformat(),
+                                      "metric": metric.replace("-", "_"), "group_by": group_by,
+                                      "timezone": timezone},
+                              headers={"Authorization": f"Bearer {token(settings, 'report')}"})
+            return report_json(result)
+    except httpx.HTTPError:
+        raise ReportUnavailable("report_transport_failure") from None
 
 
 def render(data: dict[str, Any], format: str, group_by: str = "") -> None:
@@ -434,6 +452,16 @@ def render(data: dict[str, Any], format: str, group_by: str = "") -> None:
         raise typer.BadParameter("format must be table, json or csv")
 
 
+def display_central_report(metric: str, group_by: str, start: str | None, end: str | None,
+                           timezone: str, endpoint: str, format: str) -> None:
+    try:
+        data = report_data(metric, group_by, start, end, timezone, endpoint)
+    except ReportUnavailable as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from None
+    render(data, format, group_by)
+
+
 @app.command()
 def cost(metric: str = "api-equivalent", group_by: str = "project",
          start: Annotated[str | None, typer.Option("--from")] = None,
@@ -442,7 +470,7 @@ def cost(metric: str = "api-equivalent", group_by: str = "project",
          period: str = "month") -> None:
     if period != "month":
         raise typer.BadParameter("only month supported; use --from/--to for explicit range")
-    render(report_data(metric, group_by, start, end, timezone, "/v1/costs"), format, group_by)
+    display_central_report(metric, group_by, start, end, timezone, "/v1/costs", format)
 
 
 @app.command()
@@ -450,8 +478,7 @@ def usage(group_by: str = "project",
           start: Annotated[str | None, typer.Option("--from")] = None,
           end: Annotated[str | None, typer.Option("--to")] = None,
           timezone: str = "Asia/Ho_Chi_Minh", format: str = "table") -> None:
-    render(report_data("api-equivalent", group_by, start, end, timezone, "/v1/usage"),
-           format, group_by)
+    display_central_report("api-equivalent", group_by, start, end, timezone, "/v1/usage", format)
 
 
 if __name__ == "__main__":
