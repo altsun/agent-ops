@@ -1,4 +1,5 @@
 // No database binding or browser-side credentials: reuse the read-only report API.
+import validateDashboard from "../api/src/validation/dashboard-response.cjs";
 import { DASHBOARD_ROUTES, DASHBOARD_TIMEZONE as TIMEZONE, monthOptions } from "./report-policy.mjs";
 export { monthOptions } from "./report-policy.mjs";
 const GROUPS = { model: "Model", project: "Dự án", day: "Ngày" };
@@ -111,12 +112,13 @@ async function reports(env, view, transport) {
   }));
   const [usage, costs, projects] = await Promise.all([
     get(DASHBOARD_ROUTES.usage, `?${query}`), get(DASHBOARD_ROUTES.costs, `?${query}`),
-    view.group === "project" ? get(DASHBOARD_ROUTES.projects) : {rows:[]},
+    view.group === "project" ? get(DASHBOARD_ROUTES.projects) : {schema_version:1,limit:1000,rows:[]},
   ]);
   for (const [result, metric] of [[usage,"usage"], [costs,"api_equivalent"]]) {
-    if (result?.metric !== metric || result.from !== view.from || result.to !== view.to ||
+    if (!validateDashboard(result) || result.metric !== metric || result.from !== view.from || result.to !== view.to ||
         result.timezone !== TIMEZONE || result.coverage !== "received_events_only") throw Error("report window");
   }
+  if (!validateDashboard(projects) || projects.limit !== 1000) throw Error("project report format");
   return {usage:rows(usage),costs:rows(costs),projects:new Map(rows(projects).map(p=>[p.id,p.slug]))};
 }
 

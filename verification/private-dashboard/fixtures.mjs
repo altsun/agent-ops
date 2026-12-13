@@ -11,13 +11,15 @@ export const env = {
 export const context = {access:{aud:AUD,async getIdentity(){return {email:EMAIL};}}};
 export function fakeReport(input) {
   const url = new URL(input);
-  if (url.pathname === "/v1/dashboard/projects") return Response.json({rows:[{id:"fixture-project",slug:"Demo <example>"}]});
+  const group_key="11111111-1111-4111-8111-111111111111";
+  if (url.pathname === "/v1/dashboard/projects")
+    return Response.json({schema_version:1,limit:1000,rows:[{id:group_key,slug:"Demo <example>"}]});
+  const usage=url.pathname==="/v1/dashboard/usage";
   return Response.json({
-    metric:url.pathname==="/v1/dashboard/usage"?"usage":"api_equivalent",
+    schema_version:1,metric:usage?"usage":"api_equivalent",
     from:url.searchParams.get("from"),to:url.searchParams.get("to"),timezone:url.searchParams.get("timezone"),
     coverage:"received_events_only",
-    rows:[{group_key:"fixture-project",usage_events:"12",input_tokens:"90071992547409930001",
-      output_tokens:null,known_amount:"1.123456789012345678901234",currency:"USD",
-      priced_events:"10",unpriced_events:"2",raw:"private-unrelated-field"}],
+    rows:[usage ? {group_key,usage_events:"12",input_tokens:"90071992547409930001",output_tokens:null} :
+      {group_key,known_amount:"1.123456789012345678901234",currency:"USD",priced_events:"10",unpriced_events:"2"}],
   });
 }

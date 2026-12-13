@@ -50,7 +50,9 @@ for(const path of paths) for(const method of methods) for(const config of config
 }
 const workerURL=new URL("../../services/dashboard/worker.mjs",import.meta.url);
 const source=readFileSync(workerURL,"utf8").replaceAll(
-  '"./report-policy.mjs"', JSON.stringify(new URL("./report-policy.mjs",workerURL).href));
+  '"./report-policy.mjs"', JSON.stringify(new URL("./report-policy.mjs",workerURL).href))
+  .replaceAll('"../api/src/validation/dashboard-response.cjs"',
+    JSON.stringify(new URL("../api/src/validation/dashboard-response.cjs",workerURL).href));
 const base={mode:"live",aud:AUD,identity:"owner",path:"/",method:"GET",config:configs[0]};
 for(const [old,bad,model] of [
   ['if (!allowed) return fail(403);','if (false) return fail(403);',{...base,identity:"other"}],

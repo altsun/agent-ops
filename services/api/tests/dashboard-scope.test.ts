@@ -14,7 +14,7 @@ const names = {
   revoked:'synthetic-dashboard-revoked-token-0000',
 };
 async function fixture() {
-  const record = {id:'fixture-project',slug:'Demo project',group_key:'fixture-project',
+  const record = {id:'11111111-1111-4111-8111-111111111111',slug:'Demo project',group_key:'11111111-1111-4111-8111-111111111111',
     usage_events:'12',input_tokens:'340',output_tokens:null,known_amount:'1.00001',currency:'USD',
     priced_events:'7',unpriced_events:'5',as_of_received_at:'synthetic-not-dashboard-data',
     created_at:'synthetic-not-dashboard-data'};
@@ -38,19 +38,30 @@ describe('private dashboard-only capability',()=>{
     const summary=await send(`/v1/dashboard/usage?${filters}`);
     expect(summary.status).toBe(200);
     expect(summary.headers.get('cache-control')).toBe('private, no-store');
-    await expect(summary.json()).resolves.toEqual({metric:'usage',from,to,timezone,
+    await expect(summary.json()).resolves.toEqual({schema_version:1,metric:'usage',from,to,timezone,
       coverage:'received_events_only',rows:[
-        {group_key:'fixture-project',usage_events:'12',input_tokens:'340',output_tokens:null},
+        {group_key:'11111111-1111-4111-8111-111111111111',usage_events:'12',input_tokens:'340',output_tokens:null},
       ]});
     const costs=await send(`/v1/dashboard/costs?${filters}`);
     expect((await costs.json()).rows).toEqual([
-      {group_key:'fixture-project',known_amount:'1.00001',currency:'USD',priced_events:'7',unpriced_events:'5'},
+      {group_key:'11111111-1111-4111-8111-111111111111',known_amount:'1.00001',currency:'USD',priced_events:'7',unpriced_events:'5'},
     ]);
     const projects=await send('/v1/dashboard/projects');
-    expect((await projects.json()).rows).toEqual([{id:'fixture-project',slug:'Demo project'}]);
-    expect(query.mock.calls[0]?.[1]).toEqual([from,to,'all',timezone,null,null]);
+    expect((await projects.json()).rows).toEqual([{id:'11111111-1111-4111-8111-111111111111',slug:'Demo project'}]);
+    expect(query.mock.calls[0]?.[0]).toMatch(/FROM telemetry_events e[\s\S]+GROUP BY 1 ORDER BY 1/);
+    expect(query.mock.calls[0]?.[0]).not.toMatch(/currency|cost_evaluations/);
+    expect(query.mock.calls[1]?.[0]).toMatch(/JOIN current_cost_evaluations[\s\S]+GROUP BY 1,2/);
+    expect(query.mock.calls[0]?.[1]).toEqual([from,to,timezone]);
     expect(query.mock.calls[1]?.[1]).toEqual([from,to,'api_equivalent',timezone,null,null]);
     expect(query).toHaveBeenCalledTimes(3);
+  });
+  test('a malformed database projection fails closed',async()=>{
+    const {send,query}=await fixture();
+    query.mockResolvedValueOnce([{group_key:'synthetic',usage_events:5,input_tokens:'9',output_tokens:null}]);
+    const response=await send(`/v1/dashboard/usage?${filters}`);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({code:'service_unavailable'});
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
   });
   test('denials cannot query the database, and legacy CLI access still works',async()=>{
     const {send,query}=await fixture();

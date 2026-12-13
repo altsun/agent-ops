@@ -1,6 +1,7 @@
 import eventValidator from './validation/telemetry-event.cjs';
 import requestValidator from './validation/ingest-request.cjs';
-import {costReport, neonDatabase, type Database, type Group, type Row} from './database.js';
+import dashboardValidator from './validation/dashboard-response.cjs';
+import {costReport, dashboardUsageReport, neonDatabase, type Database, type Group, type Row} from './database.js';
 import {DASHBOARD_PREFIX, DASHBOARD_SCOPE, DASHBOARD_TIMEZONE,
   dashboardReadPolicy} from '../../dashboard/report-policy.mjs';
 import {managementReads, managementRead, managementWrites, managementWrite} from './management.js';
@@ -11,8 +12,12 @@ export interface Env {DATABASE_URL: string; TOKEN_REGISTRY: string;
 type Event = Record<string, unknown>;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const json = (value: unknown, status = 200): Response => Response.json(value, {status});
-const dashboardJson = (value: unknown, status = 200): Response =>
-  Response.json(value, {status,headers:{'cache-control':'private, no-store'}});
+const dashboardJson = (value: unknown, status = 200): Response => {
+  if (status===200 && !dashboardValidator(value)) {
+    value={code:'service_unavailable'}; status=503;
+  }
+  return Response.json(value, {status,headers:{'cache-control':'private, no-store'}});
+};
 export async function digest(token: string): Promise<string> {
   const value = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
   return Array.from(new Uint8Array(value), v=>v.toString(16).padStart(2,'0')).join('');
@@ -79,14 +84,15 @@ export function createHandler(database?: Database, clock: () => Date = () => new
         if (!permit) return dashboardJson({code:'forbidden'},403);
         if (permit.kind === 'projects') {
           const rows = await db().query('SELECT id,slug FROM projects ORDER BY id LIMIT 1000', []);
-          return dashboardJson({rows: rows.map(({id,slug}) => ({id,slug})), limit:1000});
+          return dashboardJson({schema_version:1,rows: rows.map(({id,slug}) => ({id,slug})), limit:1000});
         }
         const usage = permit.kind === 'usage';
         const {from,to,group} = permit;
-        const rows = await costReport(db(), {from,to,group,metric:usage?'all':'api_equivalent',
-          timezone:DASHBOARD_TIMEZONE,project:null,device:null});
+        const window = {from,to,group,timezone:DASHBOARD_TIMEZONE};
+        const rows = usage ? await dashboardUsageReport(db(),window) :
+          await costReport(db(), {...window,metric:'api_equivalent',project:null,device:null});
         // Return only dashboard fields, never future extensions of the CLI response.
-        return dashboardJson({metric:usage?'usage':'api_equivalent',from,to,timezone:DASHBOARD_TIMEZONE,
+        return dashboardJson({schema_version:1,metric:usage?'usage':'api_equivalent',from,to,timezone:DASHBOARD_TIMEZONE,
           coverage:'received_events_only',rows:rows.map(row => usage
             ? {group_key:row.group_key,usage_events:row.usage_events,input_tokens:row.input_tokens,output_tokens:row.output_tokens}
             : {group_key:row.group_key,known_amount:row.known_amount,currency:row.currency,

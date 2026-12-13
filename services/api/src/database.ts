@@ -12,13 +12,14 @@ export interface Report {
   from: string; to: string; metric: string; group: Group; timezone: string;
   project: string|null; device: string|null;
 }
-export async function costReport(db: Database, p: Report): Promise<Row[]> {
-  const columns: Record<Group,string> = {
+const reportColumns: Record<Group,string> = {
     project:'e.project_id::text', device:'e.device_id::text', model:"e.envelope->>'model'",
     day:"to_char(e.occurred_at AT TIME ZONE $4,'YYYY-MM-DD')",
     config_revision:"e.envelope->>'config_revision'"
   };
-  return db.query(`SELECT ${columns[p.group]} AS group_key, c.currency,
+
+export async function costReport(db: Database, p: Report): Promise<Row[]> {
+  return db.query(`SELECT ${reportColumns[p.group]} AS group_key, c.currency,
     count(*)::text AS usage_events,
     count(*) FILTER(WHERE e.input_tokens IS NOT NULL AND e.output_tokens IS NOT NULL)::text
       AS usage_available_events,
@@ -49,4 +50,21 @@ export async function costReport(db: Database, p: Report): Promise<Row[]> {
       AND ($6::uuid IS NULL OR e.device_id=$6::uuid)
       AND e.event_kind='model.request.finished'
     GROUP BY 1,2 ORDER BY 1,2`,[p.from,p.to,p.metric,p.timezone,p.project,p.device]);
+}
+
+
+// Dashboard usage measures received requests, independently of whether a
+// pricing evaluation exists or which currency was used to price it.
+export async function dashboardUsageReport(db: Database, p: {
+  from:string; to:string; group:'model'|'project'|'day'; timezone:string;
+}): Promise<Row[]> {
+  const column = p.group === 'day' ? "to_char(e.occurred_at AT TIME ZONE $3,'YYYY-MM-DD')" : reportColumns[p.group];
+  return db.query(`SELECT ${column} AS group_key,
+    count(*)::text AS usage_events,
+    sum(e.input_tokens)::text AS input_tokens, sum(e.output_tokens)::text AS output_tokens
+    FROM telemetry_events e
+    WHERE e.occurred_at >= $1::timestamptz AND e.occurred_at < $2::timestamptz
+      AND ($3::text IS NOT NULL)
+      AND e.event_kind='model.request.finished'
+    GROUP BY 1 ORDER BY 1`,[p.from,p.to,p.timezone]);
 }

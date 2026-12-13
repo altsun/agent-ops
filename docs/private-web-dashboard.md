@@ -99,3 +99,26 @@ query scope. The API/Worker integration tests use the real handlers with a
 query recorder instead of PostgreSQL: they verify field projection, no query
 on denials, unchanged CLI access, and that a legacy token cannot load the new
 Worker. These tests do not provision or exercise a real token or database.
+
+### Dashboard wire and usage aggregation
+
+The three dashboard responses are versioned by
+[`schemas/dashboard-response.v1.schema.json`](../schemas/dashboard-response.v1.schema.json).
+`npm run schemas:build` regenerates their standalone validator. Both the API
+producer and Worker consumer reject responses outside the schema. The 35-case
+wire verifier checks unknowns, exact monetary/token strings, cross-metric
+mismatches, row bounds and extra fields; a widened projection negative control
+is rejected. The existing CLI responses are not changed.
+
+Dashboard usage reads received model requests directly, grouped only by project,
+model, or Vietnam-local day, independently of pricing. Cost still groups by
+currency, and null/unknown values stay null. The regression in
+`services/api/tests/database.test.ts` covers a priced request and an unpriced
+request with the same model through ingestion and the two dashboard endpoints.
+A separate in-memory SQL check with PGlite 0.3.14 passed for all three groupings;
+it also demonstrated the incorrect legacy currency grouping. This probe uses
+synthetic minimal tables and does not replace the migrated PostgreSQL CI suite.
+
+```sh
+PGLITE_ENTRY=/path/to/pglite/dist/index.js node --import tsx verification/private-dashboard/usage-sql-check.mjs
+```
