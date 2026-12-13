@@ -1,6 +1,7 @@
 {
   "fixtures": {
     "services/api/tests/dashboard-scope.test.ts": {"synthetic": true},
+    "services/api/tests/neon-adapter.test.ts": {"synthetic": true},
     "services/api/tests/database.test.ts": {"synthetic": true},
     "verification/private-dashboard/wire-check.mjs": {"synthetic": true},
     "verification/private-dashboard/usage-sql-check.mjs": {"synthetic": true},

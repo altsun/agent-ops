@@ -1,11 +1,10 @@
 // No database binding or browser-side credentials: reuse the read-only report API.
 import validateDashboard from "../api/src/validation/dashboard-response.cjs";
-import { DASHBOARD_ROUTES, DASHBOARD_TIMEZONE as TIMEZONE, monthOptions } from "./report-policy.mjs";
+import { DASHBOARD_ROUTES, DASHBOARD_TIMEZONE as TIMEZONE, DASHBOARD_MAX_PAGE, DASHBOARD_PAGE_SIZE, dashboardPage, monthOptions } from "./report-policy.mjs";
 export { monthOptions } from "./report-policy.mjs";
 const GROUPS = { model: "Model", project: "Dự án", day: "Ngày" };
 const UNKNOWN = "Chưa biết";
 const MAX_BYTES = 1024 * 1024;
-const MAX_ROWS = 1000;
 const EMAIL = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+$/i;
 const COUNT = /^\d{1,24}$/;
 const AMOUNT = /^\d{1,30}(?:\.\d{1,24})?$/;
@@ -57,12 +56,15 @@ export function accessAllowed(env, access, email) {
 
 function filter(url, now) {
   const q = url.searchParams;
-  if ([...q.keys()].some(k => !["group","month"].includes(k) || q.getAll(k).length !== 1)) return null;
+  if ([...q.keys()].some(k => !["group","month","usage_page","cost_page"].includes(k) || q.getAll(k).length !== 1)) return null;
   const group = q.get("group") ?? "model";
   const months = monthOptions(now);
   const month = q.get("month") ?? months[0].key;
   const window = months.find(m => m.key === month);
-  return Object.hasOwn(GROUPS, group) && window ? {group, months, ...window} : null;
+  const usagePage = dashboardPage(q.get("usage_page"));
+  const costPage = dashboardPage(q.get("cost_page"));
+  return Object.hasOwn(GROUPS, group) && window && usagePage !== null && costPage !== null ?
+    {group, months, ...window, usagePage, costPage} : null;
 }
 
 function reportOrigin(value) {
@@ -95,12 +97,6 @@ async function readBoundedJson(response) {
   }
 }
 
-function rows(data) {
-  if (!data || !Array.isArray(data.rows) || data.rows.length > MAX_ROWS ||
-      data.rows.some(row => !row || typeof row !== "object" || Array.isArray(row))) throw Error("report format");
-  return data.rows;
-}
-
 async function reports(env, view, transport) {
   const origin = reportOrigin(env.DASHBOARD_REPORT_ORIGIN);
   const token = env.DASHBOARD_REPORT_TOKEN;
@@ -110,51 +106,70 @@ async function reports(env, view, transport) {
   const get = async (path, params = "") => readBoundedJson(await transport(`${origin}${path}${params}`, {
     method:"GET", redirect:"error", headers:{Authorization:`Bearer ${token}`,Accept:"application/json","Cache-Control":"no-store"}, signal,
   }));
-  const [usage, costs, projects] = await Promise.all([
-    get(DASHBOARD_ROUTES.usage, `?${query}`), get(DASHBOARD_ROUTES.costs, `?${query}`),
-    view.group === "project" ? get(DASHBOARD_ROUTES.projects) : {schema_version:1,limit:1000,rows:[]},
+  const [usage, costs] = await Promise.all([
+    get(DASHBOARD_ROUTES.usage, `?${query}&page=${view.usagePage}`),
+    get(DASHBOARD_ROUTES.costs, `?${query}&page=${view.costPage}`),
   ]);
-  for (const [result, metric] of [[usage,"usage"], [costs,"api_equivalent"]]) {
+  for (const [result, metric, page] of [[usage,"usage",view.usagePage], [costs,"api_equivalent",view.costPage]]) {
     if (!validateDashboard(result) || result.metric !== metric || result.from !== view.from || result.to !== view.to ||
-        result.timezone !== TIMEZONE || result.coverage !== "received_events_only") throw Error("report window");
+        result.timezone !== TIMEZONE || result.coverage !== "received_events_only" || result.page !== page ||
+        (result.has_more && result.rows.length !== DASHBOARD_PAGE_SIZE)) throw Error("report window");
   }
-  if (!validateDashboard(projects) || projects.limit !== 1000) throw Error("project report format");
-  return {usage:rows(usage),costs:rows(costs),projects:new Map(rows(projects).map(p=>[p.id,p.slug]))};
+  return {usage,costs};
 }
 
 function synthetic(view) {
   const names = {model:["Model A","Model B"],project:["demo-ui","demo-api"],day:[`${view.key}-03`,`${view.key}-04`]}[view.group];
+  const extra = view.group === "day" ? 0 : DASHBOARD_PAGE_SIZE-1;
+  const titles = [...names,...Array.from({length:extra},(_,i)=>`Fixture ${i+1}`)];
+  const page = (rows,n,totals) => ({
+    page:n, totals, has_more:rows.length>n*DASHBOARD_PAGE_SIZE,
+    rows:rows.slice((n-1)*DASHBOARD_PAGE_SIZE,n*DASHBOARD_PAGE_SIZE),
+  });
   return {
-    usage:[
-      {group_key:names[0],usage_events:"124",input_tokens:"326500",output_tokens:"43870"},
-      {group_key:names[1],usage_events:"46",input_tokens:"96480",output_tokens:null},
-    ],
-    costs:[
-      {group_key:names[0],known_amount:"3.4605",currency:"USD",priced_events:"120",unpriced_events:"4"},
-      {group_key:names[1],known_amount:null,currency:"USD",priced_events:"0",unpriced_events:"46"},
-    ],
-    projects:new Map(names.map(n=>[n,n])),
+    usage:page(titles.map((name,i)=>({
+      group_key:name, project_label:name,
+      usage_events:i===0?"124":i===1?"46":"1",
+      input_tokens:i===0?"326500":i===1?"96480":null,output_tokens:i===0?"43870":null,
+    })),view.usagePage,{usage_events:String(170+extra),input_tokens:"422980",output_tokens:"43870"}),
+    costs:page(titles.map((name,i)=>({
+      group_key:name,project_label:name,known_amount:i===0?"3.4605":null,currency:i===0?"USD":null,
+      priced_events:i===0?"120":"0",unpriced_events:i===0?"4":i===1?"46":"1",
+    })),view.costPage,{unpriced_events:String(50+extra)}),
   };
 }
 
-function total(rows, key) {
-  const values = rows.map(r=>r[key]).filter(v=>typeof v==="string"&&COUNT.test(v));
-  return values.length ? number(values.reduce((acc,v)=>acc+BigInt(v),0n).toString()) : UNKNOWN;
-}
 const cell = (name, value) => `<div><dt>${name}</dt><dd>${value}</dd></div>`;
 function render(view,data,mode) {
   const links = Object.entries(GROUPS).map(([k,name]) => `<a href="?group=${k}&amp;month=${view.key}"${k===view.group?' aria-current="page"':""}>${name}</a>`).join("");
   const options = view.months.map(m=>`<option${m.key===view.key?" selected":""}>${m.key}</option>`).join("");
-  const name = r => label(view.group==="project"?data.projects.get(r.group_key):r.group_key);
+  const name = r => label(view.group==="project"?r.project_label:r.group_key);
   const item = (r, cells) => `<article class="row"><h3>${name(r)}</h3><dl>${cells.join("")}</dl></article>`;
-  const content = records => records.length?records.slice(0,100).join("")+(records.length>100?'<p class="muted">Hiển thị 100 nhóm đầu.</p>':""):'<p class="muted">Không có dữ liệu trong khoảng này.</p>';
+  const content = (records, dataPage, section) => {
+    const href = n => {
+      const qs = new URLSearchParams({group:view.group,month:view.key});
+      const usage = section === "usage" ? n : view.usagePage;
+      const cost = section === "cost" ? n : view.costPage;
+      if (usage !== 1) qs.set("usage_page",String(usage));
+      if (cost !== 1) qs.set("cost_page",String(cost));
+      return "?" + esc(qs.toString()) + "#" + section;
+    };
+    const {page,has_more} = dataPage;
+    const rows = records.length ? records.join("") : page === 1 ?
+      '<p class="muted">Không có dữ liệu trong khoảng này.</p>' : '<p class="muted">Trang này không còn dữ liệu.</p>';
+    return rows + (page===1 && !has_more ? "" :
+      `<nav aria-label="${section==="usage"?"Trang sử dụng":"Trang chi phí"}"><span>Trang ${page}</span>${
+        page>2?`<a href="${href(1)}">Trang đầu</a>`:""}${
+        page>1?`<a rel="prev" href="${href(page-1)}">Trang trước</a>`:""}${
+        has_more && page<DASHBOARD_MAX_PAGE?`<a rel="next" href="${href(page+1)}">Trang sau</a>`:""}</nav>`);
+  };
   const card = (title,value) => `<div class="card"><small>${title}</small><strong>${value}</strong></div>`;
   return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Agent Ops | Báo cáo riêng tư</title><style>${CSS}</style></head><body><main>
 <header><div class="kicker">AGENT OPS / BÁO CÁO RIÊNG TƯ</div><h1>Agent của cậu dùng bao nhiêu?</h1><span class="badge">${mode==="synthetic"?"Dữ liệu giả lập":"Báo cáo đã nhận"}</span><p class="muted">Tháng ${view.key} · Giờ Việt Nam · Chỉ đọc</p></header>
 <div class="controls"><nav aria-label="Phân nhóm">${links}</nav><form method="get" action="/"><input type="hidden" name="group" value="${view.group}"><label>Tháng<select name="month">${options}</select></label><button type="submit">Xem báo cáo</button></form></div>
-<div class="cards">${card("Lượt đã nhận",total(data.usage,"usage_events"))}${card("Token vào đã biết",total(data.usage,"input_tokens"))}${card("Token ra đã biết",total(data.usage,"output_tokens"))}${card("Lượt chưa có giá",total(data.costs,"unpriced_events"))}</div>
-<section aria-labelledby="usage"><h2 id="usage">Lượt dùng và token</h2><p class="muted">Chỉ tính dữ liệu đã nhận. Không suy ra phần còn thiếu.</p>${content(data.usage.map(r=>item(r,[cell("Lượt dùng",number(r.usage_events)),cell("Token vào",number(r.input_tokens)),cell("Token ra",number(r.output_tokens)) ])))}</section>
-<section aria-labelledby="cost"><h2 id="cost">Chi phí API quy đổi</h2><p class="muted">Ước tính tham chiếu, không phải số tiền subscription thực trả.</p>${content(data.costs.map(r=>item(r,[cell("Phần đã có giá",money(r.known_amount,r.currency)),cell("Lượt có giá",number(r.priced_events)),cell("Lượt chưa có giá",number(r.unpriced_events)) ])))}</section>
+<div class="cards">${card("Lượt đã nhận",number(data.usage.totals.usage_events))}${card("Token vào đã biết",number(data.usage.totals.input_tokens))}${card("Token ra đã biết",number(data.usage.totals.output_tokens))}${card("Lượt chưa có giá",number(data.costs.totals.unpriced_events))}</div>
+<section aria-labelledby="usage"><h2 id="usage">Lượt dùng và token</h2><p class="muted">Tổng phía trên tính cả tháng. Chi tiết hiển thị theo từng trang.</p>${content(data.usage.rows.map(r=>item(r,[cell("Lượt dùng",number(r.usage_events)),cell("Token vào",number(r.input_tokens)),cell("Token ra",number(r.output_tokens)) ])),data.usage,"usage")}</section>
+<section aria-labelledby="cost"><h2 id="cost">Chi phí API quy đổi</h2><p class="muted">Ước tính tham chiếu, không phải số tiền subscription thực trả.</p>${content(data.costs.rows.map(r=>item(r,[cell("Phần đã có giá",money(r.known_amount,r.currency)),cell("Lượt có giá",number(r.priced_events)),cell("Lượt chưa có giá",number(r.unpriced_events)) ])),data.costs,"cost")}</section>
 <footer>Tải lại trang để đọc báo cáo mới. Không tự tải lại.</footer></main></body></html>`;
 }
 

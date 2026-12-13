@@ -19,7 +19,9 @@ export function fakeReport(input) {
     schema_version:1,metric:usage?"usage":"api_equivalent",
     from:url.searchParams.get("from"),to:url.searchParams.get("to"),timezone:url.searchParams.get("timezone"),
     coverage:"received_events_only",
-    rows:[usage ? {group_key,usage_events:"12",input_tokens:"90071992547409930001",output_tokens:null} :
-      {group_key,known_amount:"1.123456789012345678901234",currency:"USD",priced_events:"10",unpriced_events:"2"}],
+    page:Number(url.searchParams.get("page")??1),has_more:false,
+    totals:usage?{usage_events:"15",input_tokens:"90071992547409930001",output_tokens:null}:{unpriced_events:"5"},
+    rows:[usage ? {group_key,project_label:"Demo <example>",usage_events:"12",input_tokens:"90071992547409930001",output_tokens:null} :
+      {group_key,project_label:"Demo <example>",known_amount:"1.123456789012345678901234",currency:"USD",priced_events:"10",unpriced_events:"2"}],
   });
 }

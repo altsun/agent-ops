@@ -1,10 +1,53 @@
 import {neon} from '@neondatabase/serverless';
+import type {Pool} from 'pg';
+import {DASHBOARD_MAX_PAGE,DASHBOARD_PAGE_SIZE} from '../../dashboard/report-policy.mjs';
 
 export type Row = Record<string, unknown>;
-export interface Database { query(sql: string, params: unknown[]): Promise<Row[]> }
+export interface Database {
+  query(sql: string, params: unknown[]): Promise<Row[]>;
+  dashboardQuery?(sql: string, params: unknown[]): Promise<Row[]>;
+}
+const dashboardTimeout = "SET LOCAL statement_timeout = '4000ms'";
+export async function dashboardQuery(db: Database, text: string, params: unknown[]): Promise<Row[]> {
+  if (!db.dashboardQuery) throw Error('dashboard_transaction_required');
+  return db.dashboardQuery(text,params);
+}
 export function neonDatabase(url: string): Database {
   const sql = neon(url);
   return {query: async (text, params) => await sql.query(text, params) as Row[]};
+}
+
+export function neonDashboardDatabase(url: string): Database {
+  const sql = neon(url);
+  return {
+    ...neonDatabase(url),
+    dashboardQuery: async (text, params) => {
+      const [, rows] = await sql.transaction(
+        tx => [tx.query(dashboardTimeout), tx.query(text, params)], {readOnly:true},
+      );
+      return rows as Row[];
+    },
+  };
+}
+
+export function tcpDatabase(pool: Pool): Database {
+  return {
+    query: async (text, params) => (await pool.query(text,params)).rows,
+    dashboardQuery: async (text,params) => {
+      const client = await pool.connect();
+      let broken: Error|boolean = false;
+      try {
+        await client.query('BEGIN READ ONLY');
+        await client.query(dashboardTimeout);
+        const {rows} = await client.query(text,params);
+        await client.query('COMMIT');
+        return rows;
+      } catch (error) {
+        try { await client.query('ROLLBACK'); } catch { broken = true; }
+        throw error;
+      } finally { client.release(broken); }
+    },
+  };
 }
 
 export type Group = 'project'|'device'|'model'|'day'|'config_revision';
@@ -53,18 +96,46 @@ export async function costReport(db: Database, p: Report): Promise<Row[]> {
 }
 
 
-// Dashboard usage measures received requests, independently of whether a
-// pricing evaluation exists or which currency was used to price it.
-export async function dashboardUsageReport(db: Database, p: {
-  from:string; to:string; group:'model'|'project'|'day'; timezone:string;
-}): Promise<Row[]> {
-  const column = p.group === 'day' ? "to_char(e.occurred_at AT TIME ZONE $3,'YYYY-MM-DD')" : columns[p.group];
-  return db.query(`SELECT ${column} AS group_key,
-    count(*)::text AS usage_events,
-    sum(e.input_tokens)::text AS input_tokens, sum(e.output_tokens)::text AS output_tokens
-    FROM telemetry_events e
+// The dashboard runs separate lean queries; legacy CLI SQL remains unchanged.
+type DashboardWindow = {from:string; to:string; group:'model'|'project'|'day'; timezone:string; page:number};
+export async function dashboardReport(db: Database, kind: 'usage'|'costs', p: DashboardWindow): Promise<Row> {
+  const {group,page} = p;
+  if (!Number.isSafeInteger(page) || page < 1 || page > DASHBOARD_MAX_PAGE) throw Error('dashboard_page');
+  const column = group === 'day' ? "to_char(e.occurred_at AT TIME ZONE $3,'YYYY-MM-DD')" : columns[group];
+  const usage = kind === 'usage';
+  const groupOrder = usage ? 'group_key COLLATE "C" NULLS LAST' :
+    'group_key COLLATE "C" NULLS LAST,currency COLLATE "C" NULLS LAST';
+  const measures = usage ? `count(*) AS usage_events, sum(e.input_tokens) AS input_tokens,
+      sum(e.output_tokens) AS output_tokens` : `c.currency,
+      count(*) FILTER (WHERE c.status='priced') AS priced_events,
+      count(*) FILTER (WHERE c.status IS DISTINCT FROM 'priced') AS unpriced_events,
+      sum(c.amount) AS known_amount`;
+  // An event with no applicable cost evaluation counts as unpriced, not zero cost.
+  // The current evaluation view contains at most one row per event.
+  const join = usage ? '' : `LEFT JOIN current_cost_evaluations c
+      ON c.event_id=e.event_id AND (c.metric='api_equivalent' OR c.metric IS NULL)`;
+  const detail = usage ? `group_key, p.slug AS project_label, usage_events::text AS usage_events,
+      input_tokens::text AS input_tokens, output_tokens::text AS output_tokens` :
+    `group_key, p.slug AS project_label, currency, known_amount::text AS known_amount,
+      priced_events::text AS priced_events, unpriced_events::text AS unpriced_events`;
+  const totals = usage ? `jsonb_build_object('usage_events',coalesce(sum(usage_events),0)::text,
+      'input_tokens',sum(input_tokens)::text,'output_tokens',sum(output_tokens)::text)` :
+    `jsonb_build_object('unpriced_events',coalesce(sum(unpriced_events),0)::text)`;
+  const [result] = await dashboardQuery(db,`WITH grouped AS MATERIALIZED (
+    SELECT ${column} AS group_key, ${measures}
+    FROM telemetry_events e ${join}
     WHERE e.occurred_at >= $1::timestamptz AND e.occurred_at < $2::timestamptz
-      AND ($3::text IS NOT NULL)
-      AND e.event_kind='model.request.finished'
-    GROUP BY 1 ORDER BY 1`,[p.from,p.to,p.timezone]);
+      AND $3::text IS NOT NULL AND e.event_kind='model.request.finished'
+    GROUP BY ${usage ? '1' : '1,2'}
+  ), paged AS (
+    SELECT * FROM grouped ORDER BY ${groupOrder} LIMIT $4 OFFSET $5
+  ), visible AS (
+    SELECT ${detail} FROM paged
+    LEFT JOIN projects p ON p.id=CASE WHEN $6::boolean THEN paged.group_key::uuid END
+  )
+  SELECT (SELECT ${totals} FROM grouped) AS totals,
+    coalesce((SELECT jsonb_agg(to_jsonb(visible) ORDER BY ${groupOrder}) FROM visible),'[]'::jsonb) AS rows`,
+    [p.from,p.to,p.timezone,DASHBOARD_PAGE_SIZE+1,(page-1)*DASHBOARD_PAGE_SIZE,group==='project']);
+  if (!result || !Array.isArray(result.rows) || result.rows.length > DASHBOARD_PAGE_SIZE+1) throw Error('dashboard_result');
+  return {page,has_more:result.rows.length>DASHBOARD_PAGE_SIZE,totals:result.totals,rows:result.rows.slice(0,DASHBOARD_PAGE_SIZE)};
 }

@@ -4,7 +4,7 @@ import { createHandler, monthOptions } from "../../services/dashboard/worker.mjs
 import { env, context, NOW, fakeReport } from "./fixtures.mjs";
 
 const req = (path, init) => new Request("https://dashboard.example.test" + path, init);
-test("live HTML uses three exact read-only routes, masks unknowns and preserves precise values", async () => {
+test("live HTML uses two exact read-only routes, masks unknowns and preserves precise values", async () => {
   const calls=[];
   const handler=createHandler({clock:()=>NOW,transport:(url,options)=>{
     calls.push([new URL(url),options]);
@@ -21,7 +21,7 @@ test("live HTML uses three exact read-only routes, masks unknowns and preserves 
   assert.match(body,/Chưa biết/);
   for (const banned of ["11111111-1111-4111-8111-111111111111",env.DASHBOARD_REPORT_TOKEN,"private-unrelated-field","owner@example.test","<script"])
     assert.ok(!body.includes(banned));
-  assert.deepEqual(calls.map(([url])=>url.pathname),["/v1/dashboard/usage","/v1/dashboard/costs","/v1/dashboard/projects"]);
+  assert.deepEqual(calls.map(([url])=>url.pathname),["/v1/dashboard/usage","/v1/dashboard/costs"]);
   for(const [url,opts] of calls) {
     assert.equal(url.origin,env.DASHBOARD_REPORT_ORIGIN);
     assert.equal(opts.method,"GET");
@@ -82,4 +82,30 @@ test("synthetic presentation remains protected and never calls the transport", a
   assert.match(await response.text(),/Dữ liệu giả lập/);
   assert.equal((await handler(req("/"),sample,{})).status,403);
   assert.equal(calls,0);
+});
+
+test("page links preserve the other section and totals come from the entire month", async () => {
+  const calls=[];
+  const handler=createHandler({clock:()=>NOW,transport:async url=>{
+    const u=new URL(url);
+    const result=await fakeReport(url).json();
+    calls.push([result.metric,result.page]);
+    if(result.metric==="usage" && result.page===2) {
+      result.rows=Array.from({length:100},()=>({...result.rows[0],usage_events:"1"}));
+      result.has_more=true;
+    }
+    return Response.json(result);
+  }});
+  const response=await handler(req("/?group=project&month=2026-12&usage_page=2&cost_page=3"),env,context);
+  assert.equal(response.status,200);
+  const body=await response.text();
+  assert.deepEqual(calls,[["usage",2],["api_equivalent",3]]);
+  assert.match(body,/<small>Lượt đã nhận<\/small><strong>15<\/strong>/);
+  assert.match(body,/<small>Lượt chưa có giá<\/small><strong>5<\/strong>/);
+  assert.match(body,/rel="next" href="\?group=project&amp;month=2026-12&amp;usage_page=3&amp;cost_page=3#usage"/);
+  assert.match(body,/rel="prev" href="\?group=project&amp;month=2026-12&amp;usage_page=2&amp;cost_page=2#cost"/);
+  for(const untrusted of ["0","001","-1","1.0","1%0A","1e2","10000000000","1&usage_page=2"]) {
+    assert.equal((await handler(req("/?usage_page="+untrusted),env,context)).status,400);
+  }
+  assert.equal(calls.length,2,"invalid requests must not call the reporting API");
 });

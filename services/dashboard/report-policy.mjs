@@ -1,5 +1,14 @@
 // Shared by the read-only Worker and the reporting API. The API checks this
 // policy itself because a bearer may arrive without going through the Worker.
+export const DASHBOARD_PAGE_SIZE = 100;
+// A canonical positive decimal keeps the largest PostgreSQL offset within JS's
+// exact integer range. It is a ceiling on syntax, not a maximum group count.
+export const DASHBOARD_MAX_PAGE = 9_999_999_999;
+export function dashboardPage(value) {
+  if (value === null) return 1;
+  return /^[1-9][0-9]{0,9}(?![\s\S])/.test(value) ? Number(value) : null;
+}
+
 export const DASHBOARD_SCOPE = "dashboard:read";
 export const DASHBOARD_TIMEZONE = "Asia/Ho_Chi_Minh";
 export const DASHBOARD_PREFIX = "/v1/dashboard/";
@@ -20,7 +29,7 @@ export function monthOptions(now) {
  * @param {URL} url
  * @param {{scopes: string[], device_id: string|null}} key
  * @param {Date} now
- * @returns {{kind:"projects"} | {kind:"usage"|"costs", group:"model"|"project"|"day", from:string, to:string} | null}
+ * @returns {{kind:"projects"} | {kind:"usage"|"costs", group:"model"|"project"|"day", from:string, to:string, page:number} | null}
  */
 export function dashboardReadPolicy(method, url, key, now) {
   // Mixed scopes are a configuration error, not a privilege union.
@@ -32,10 +41,12 @@ export function dashboardReadPolicy(method, url, key, now) {
   if (!kind) return null;
   const params = url.searchParams;
   const allowed = ["from", "to", "metric", "group_by", "timezone"];
-  if ([...params.keys()].length !== allowed.length || allowed.some(k => params.getAll(k).length !== 1) ||
+  if ([...params.keys()].some(k => k !== "page" && !allowed.includes(k)) || params.getAll("page").length > 1 ||
+      allowed.some(k => params.getAll(k).length !== 1) ||
       params.get("metric") !== "api_equivalent" || params.get("timezone") !== DASHBOARD_TIMEZONE) return null;
   const group = params.get("group_by");
   if (group !== "model" && group !== "project" && group !== "day") return null;
   const window = monthOptions(now).find(w => params.get("from") === w.from && params.get("to") === w.to);
-  return window ? {kind,group,from:window.from,to:window.to} : null;
+  const page = dashboardPage(params.get("page"));
+  return window && page !== null ? {kind,group,from:window.from,to:window.to,page} : null;
 }

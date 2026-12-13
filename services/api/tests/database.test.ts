@@ -1,6 +1,7 @@
 import {beforeAll,afterAll,beforeEach,describe,it,expect} from 'vitest';
 import pg from 'pg';
 import {migrate} from '../../../scripts/migrate.js';
+import {tcpDatabase} from '../src/database.js';
 import {createHandler,digest,type Env} from '../src/index.js';
 import {batch,environment,event,fixture,seed} from './helpers.js';
 
@@ -43,7 +44,7 @@ describe.skipIf(!enabled)('real PostgreSQL migrations, ingestion and NUMERIC cos
     keys.push({hash:await digest('synthetic-dashboard-database-token'),device_id:null,scopes:['dashboard:read'],revoked:false});
     const scopedEnv={...env,TOKEN_REGISTRY:JSON.stringify(keys)};
     const effective=()=>new Date('2026-11-09T00:00:00Z');
-    const api=createHandler({query:async(s,p)=>(await pool.query(s,p)).rows},effective);
+    const api=createHandler(tcpDatabase(pool),effective);
     expect((await ingest([event(),event({model_provider:'deepseek'})])).map((r:{status:string})=>r.status))
       .toEqual(['accepted','accepted']);
     const query=new URLSearchParams({from:'2026-10-31T17:00:00.000Z',to:'2026-11-30T17:00:00.000Z',
@@ -54,13 +55,13 @@ describe.skipIf(!enabled)('real PostgreSQL migrations, ingestion and NUMERIC cos
     const usage=await get('usage');
     expect(usage.status).toBe(200);
     expect((await usage.json()).rows).toEqual([
-      {group_key:'synthetic-model',usage_events:'2',input_tokens:'24000',output_tokens:'5000'},
+      {project_label:null,group_key:'synthetic-model',usage_events:'2',input_tokens:'24000',output_tokens:'5000'},
     ]);
     const costs=await get('costs');
     expect(costs.status).toBe(200);
     expect((await costs.json()).rows).toEqual([
-      {group_key:'synthetic-model',currency:'USD',known_amount:'0.029600000000',priced_events:'1',unpriced_events:'0'},
-      {group_key:'synthetic-model',currency:null,known_amount:null,priced_events:'0',unpriced_events:'1'},
+      {project_label:null,group_key:'synthetic-model',currency:'USD',known_amount:'0.029600000000',priced_events:'1',unpriced_events:'0'},
+      {project_label:null,group_key:'synthetic-model',currency:null,known_amount:null,priced_events:'0',unpriced_events:'1'},
     ]);
   });
   it('concurrent identical events commit once and ACK safely',async()=>{

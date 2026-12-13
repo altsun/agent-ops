@@ -10,7 +10,11 @@ export async function createFixtureRouter(handler=createHandler({
 })) {
   const routes=["/"];
   for(const group of ["model","project","day"]){
-    for(const {key} of monthOptions(NOW)) routes.push(`/?group=${group}&month=${key}`);
+    for(const {key} of monthOptions(NOW)) {
+      const base=`/?group=${group}&month=${key}`;
+      routes.push(base);
+      if(group!=="day") routes.push(base+"&usage_page=2",base+"&cost_page=2",base+"&usage_page=2&cost_page=2");
+    }
   }
   const pages=new Map();
   for(const path of routes){

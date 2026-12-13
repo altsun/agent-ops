@@ -19,7 +19,16 @@ async function fixture() {
     priced_events:'7',unpriced_events:'5',as_of_received_at:'synthetic-not-dashboard-data',
     created_at:'synthetic-not-dashboard-data'};
   const query=vi.fn<Database['query']>().mockResolvedValue([record]);
-  const handler=createHandler({query},()=>now);
+  const dashboardQuery=vi.fn<NonNullable<Database['dashboardQuery']>>().mockImplementation(async text=>{
+    const {group_key,usage_events,input_tokens,output_tokens,known_amount,currency,priced_events,unpriced_events,slug}=record;
+    if (text.includes('SELECT id,slug FROM projects')) return [record];
+    if (text.includes('count(*) AS usage_events')) return [{
+      totals:{usage_events,input_tokens,output_tokens},
+      rows:[{group_key,project_label:slug,usage_events,input_tokens,output_tokens}],
+    }];
+    return [{totals:{unpriced_events},rows:[{group_key,project_label:slug,known_amount,currency,priced_events,unpriced_events}]}];
+  });
+  const handler=createHandler({query,dashboardQuery},()=>now);
   const keys: Key[] = [
     {hash:await digest(names.scoped),scopes:['dashboard:read'],device_id:null,revoked:false},
     {hash:await digest(names.mixed),scopes:['dashboard:read','reports:read'],device_id:null,revoked:false},
@@ -30,41 +39,44 @@ async function fixture() {
   const env={DATABASE_URL:'synthetic-unused',TOKEN_REGISTRY:JSON.stringify(keys),ENVIRONMENT:'test' as const};
   const send=(path:string,token:string=names.scoped,method='GET')=>handler(
     new Request(api+path,{method,headers:{authorization:`Bearer ${token}`}}),env);
-  return {send,query,handler,env};
+  return {send,query,dashboardQuery,handler,env};
 }
 describe('private dashboard-only capability',()=>{
   test('admits only summaries and project labels with field projection',async()=>{
-    const {send,query}=await fixture();
+    const {send,query,dashboardQuery}=await fixture();
     const summary=await send(`/v1/dashboard/usage?${filters}`);
     expect(summary.status).toBe(200);
     expect(summary.headers.get('cache-control')).toBe('private, no-store');
     await expect(summary.json()).resolves.toEqual({schema_version:1,metric:'usage',from,to,timezone,
-      coverage:'received_events_only',rows:[
-        {group_key:'11111111-1111-4111-8111-111111111111',usage_events:'12',input_tokens:'340',output_tokens:null},
+      coverage:'received_events_only',page:1,has_more:false,totals:{usage_events:'12',input_tokens:'340',output_tokens:null},rows:[
+        {project_label:'Demo project',group_key:'11111111-1111-4111-8111-111111111111',usage_events:'12',input_tokens:'340',output_tokens:null},
       ]});
     const costs=await send(`/v1/dashboard/costs?${filters}`);
     expect((await costs.json()).rows).toEqual([
-      {group_key:'11111111-1111-4111-8111-111111111111',known_amount:'1.00001',currency:'USD',priced_events:'7',unpriced_events:'5'},
+      {project_label:'Demo project',group_key:'11111111-1111-4111-8111-111111111111',known_amount:'1.00001',currency:'USD',priced_events:'7',unpriced_events:'5'},
     ]);
     const projects=await send('/v1/dashboard/projects');
     expect((await projects.json()).rows).toEqual([{id:'11111111-1111-4111-8111-111111111111',slug:'Demo project'}]);
-    expect(query.mock.calls[0]?.[0]).toMatch(/FROM telemetry_events e[\s\S]+GROUP BY 1 ORDER BY 1/);
-    expect(query.mock.calls[0]?.[0]).not.toMatch(/currency|cost_evaluations/);
-    expect(query.mock.calls[1]?.[0]).toMatch(/JOIN current_cost_evaluations[\s\S]+GROUP BY 1,2/);
-    expect(query.mock.calls[0]?.[1]).toEqual([from,to,timezone]);
-    expect(query.mock.calls[1]?.[1]).toEqual([from,to,'api_equivalent',timezone,null,null]);
-    expect(query).toHaveBeenCalledTimes(3);
+    expect(dashboardQuery.mock.calls[0]?.[0]).toMatch(/FROM telemetry_events e[\s\S]+GROUP BY 1/);
+    expect(dashboardQuery.mock.calls[0]?.[0]).not.toMatch(/currency|cost_evaluations/);
+    expect(dashboardQuery.mock.calls[1]?.[0]).toMatch(/LEFT JOIN current_cost_evaluations[\s\S]+GROUP BY 1,2/);
+    expect(dashboardQuery.mock.calls[0]?.[1]).toEqual([from,to,timezone,101,0,false]);
+    expect(dashboardQuery.mock.calls[1]?.[1]).toEqual([from,to,timezone,101,0,false]);
+    expect(dashboardQuery).toHaveBeenCalledTimes(3);
+    expect(query).not.toHaveBeenCalled();
+    expect((await send(`/v1/dashboard/usage?${filters}&page=2`)).status).toBe(200);
+    expect(dashboardQuery.mock.lastCall?.[1]).toEqual([from,to,timezone,101,100,false]);
   });
   test('a malformed database projection fails closed',async()=>{
-    const {send,query}=await fixture();
-    query.mockResolvedValueOnce([{group_key:'synthetic',usage_events:5,input_tokens:'9',output_tokens:null}]);
+    const {send,query,dashboardQuery}=await fixture();
+    dashboardQuery.mockResolvedValueOnce([{group_key:'synthetic',usage_events:5,input_tokens:'9',output_tokens:null}]);
     const response=await send(`/v1/dashboard/usage?${filters}`);
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({code:'service_unavailable'});
     expect(response.headers.get('cache-control')).toBe('private, no-store');
   });
   test('denials cannot query the database, and legacy CLI access still works',async()=>{
-    const {send,query}=await fixture();
+    const {send,query,dashboardQuery}=await fixture();
     const dashboardPath=`/v1/dashboard/usage?${filters}`;
     for(const path of ['/v1/projects','/v1/devices','/v1/expenses','/v1/events/export','/v1/quality','/v1/budgets/status',
       `/v1/usage?${filters}`,`/v1/costs?${filters}`,'/v1/dashboard/devices',
@@ -81,12 +93,13 @@ describe('private dashboard-only capability',()=>{
     expect((await send(dashboardPath,names.scoped,'POST')).status).toBe(403);
     expect((await send('/v1/events/batch',names.scoped,'POST')).status).toBe(403);
     expect(query).not.toHaveBeenCalled();
+    expect(dashboardQuery).not.toHaveBeenCalled();
     expect((await send(`/v1/usage?${filters}`,names.legacy)).status).toBe(200);
     expect((await send('/v1/projects',names.legacy)).status).toBe(200);
     expect(query).toHaveBeenCalledTimes(2);
   });
   test('the Worker uses only the dedicated routes and cannot use a CLI token',async()=>{
-    const {handler,env,query}=await fixture();
+    const {handler,env,dashboardQuery}=await fixture();
     const urls: string[]=[];
     const transport: typeof fetch = async (target,init)=>{
       const request=new Request(target,init);
@@ -104,10 +117,10 @@ describe('private dashboard-only capability',()=>{
     const html=await response.text();
     expect(html).toContain('Demo project');
     expect(html).not.toContain(names.scoped);
-    expect(urls).toEqual(['/v1/dashboard/usage','/v1/dashboard/costs','/v1/dashboard/projects']);
-    expect(query).toHaveBeenCalledTimes(3);
+    expect(urls).toEqual(['/v1/dashboard/usage','/v1/dashboard/costs']);
+    expect(dashboardQuery).toHaveBeenCalledTimes(2);
     const wrong=await worker(request,{...webEnv,DASHBOARD_REPORT_TOKEN:names.legacy},ctx);
     expect(wrong.status).toBe(503);
-    expect(query).toHaveBeenCalledTimes(3);
+    expect(dashboardQuery).toHaveBeenCalledTimes(2);
   });
 });

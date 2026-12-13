@@ -83,6 +83,13 @@ try {
     await evalPage('document.querySelector(\'a[href*="group=project"]\').click()');
     await until('document.querySelector("nav a[aria-current]")?.textContent === "Dự án"');
     assert.equal(await evalPage('document.body.textContent.includes("demo-ui")'),true);
+    const totals = await evalPage('document.querySelector(".cards").textContent');
+    await evalPage(`document.querySelector('[aria-labelledby="usage"] a[rel="next"]').click()`);
+    await until(`location.search.includes("usage_page=2") && document.querySelector('[aria-labelledby="usage"] .row h3')?.textContent === "Fixture 99"`);
+    assert.equal(await evalPage('document.querySelector(".cards").textContent'),totals);
+    await evalPage(`document.querySelector('[aria-labelledby="cost"] a[rel="next"]').click()`);
+    await until(`location.search.includes("usage_page=2&cost_page=2") && document.querySelector('[aria-labelledby="cost"] .row h3')?.textContent === "Fixture 99"`);
+    assert.equal(await evalPage('document.querySelector(".cards").textContent'),totals);
     await evalPage('document.querySelector("select").value = "2026-12"; document.querySelector("button").click()');
     await until('document.querySelector("header p")?.textContent.includes("2026-12")');
     assert.equal(await evalPage('document.body.textContent.includes("Chưa biết")'),true);
@@ -92,7 +99,7 @@ try {
       await writeFile(process.env.DASHBOARD_SCREENSHOT,Buffer.from(shot.data,"base64"));
     }
   }
-  console.log("Chromium 390px and 1100px: view, filters, unknowns, synthetic marker no horizontal overflow and no off-fixture access.");
+  console.log("Chromium 390px and 1100px: view, independent pagers, monthly totals, filters, unknowns, no horizontal overflow, and no off-fixture access.");
 } finally {
   chrome.kill();
   await wait(150);

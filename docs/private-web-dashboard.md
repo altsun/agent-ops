@@ -47,8 +47,9 @@ not add a route to the existing API worker or enable public preview URLs.
    trailing slash), set `DASHBOARD_REPORT_TOKEN` as a Worker secret, and switch to
    `DASHBOARD_MODE=live`. The reporting API must first support
    `dashboard:read`; without it the dashboard fails closed. The dashboard only
-   issues GETs to `/v1/dashboard/usage`, `/v1/dashboard/costs`, and, for the project
-   view, `/v1/dashboard/projects`. Requests never follow redirects. An upstream error never falls back to demo data.
+   issues GETs to `/v1/dashboard/usage` and `/v1/dashboard/costs`; both
+   must support the paged response before the Worker is switched to live.
+   Requests never follow redirects. An upstream error never falls back to demo data.
 5. To stop reads, remove live mode or revoke the dashboard credential; to
    remove phone access, disable the route as well. Keep the API, CLI, capture
    hooks, and database independent.
@@ -64,7 +65,7 @@ npm run test:dashboard
 CHROME_BIN=/path/to/chromium node verification/private-dashboard/browser.mjs
 ```
 
-Five Node regressions cover request routing, scoped reports, exact amounts,
+Six Node regressions cover request routing, scoped reports, exact amounts,
 Vietnam month boundaries, synthetic isolation, credential redaction and
 malformed upstream bodies. The finite verifier drives the actual handler over
 5,832 combinations of identity, audience, configuration, method, route and
@@ -76,26 +77,26 @@ This is bounded verification of app behavior after Cloudflare provides the
 identity context. It does not prove Cloudflare policy, session, or CDN setup.
 
 The offline Chromium fixture uses synthetic reports at 390 and 1,100 CSS px.
-Filters, month selection, unknown data and no horizontal overflow passed.
+Filters, month selection, both independent pagers, unchanged monthly cards, unknown data, and no horizontal overflow passed.
 It uses a temporary Chromium profile and private automation pipes. The run in
 the isolated cloud container set `CHROME_NO_SANDBOX=1`; leave the Chromium
 sandbox enabled elsewhere. This does not replace a real phone login check.
 
-The Chromium fixture pre-renders ten known synthetic documents and returns them
+The Chromium fixture pre-renders 28 known synthetic documents and returns them
 through the private debugging pipe; it opens no HTTP listener. Its exact GET
 URL map only selects a prepared document, and Chromium DNS and proxy use are
 disabled. Unknown origins, routes, query variants and methods return a fixed
-plain-text response without a render. The checker covers 145 method/URL states
+plain-text response without a render. The checker covers 235 method/URL states
 and rejects two controls that remove the GET or exact-URL requirement. Chromium
 also checks that an unknown query and a different origin cannot open a fixture.
 The fixture metadata labels these inputs as synthetic without changing any
 production report fields.
 
 The `report-policy-check.mjs` verifier independently computes Vietnam month
-edges from explicit calendar fixtures and evaluates 33,600 combinations of
-scope, method, path, query, time and device binding. It rejects six mutants for
-mixed permissions, writes, device tokens, timezone, window and project
-query scope. The API/Worker integration tests use the real handlers with a
+edges from explicit calendar fixtures and evaluates 53,760 combinations of
+scope, method, path, query, time and device binding. It rejects seven mutants for
+mixed permissions, writes, device tokens, timezone, window, project
+query scope, and noncanonical page input. The API/Worker integration tests use the real handlers with a
 query recorder instead of PostgreSQL: they verify field projection, no query
 on denials, unchanged CLI access, and that a legacy token cannot load the new
 Worker. These tests do not provision or exercise a real token or database.
@@ -105,20 +106,50 @@ Worker. These tests do not provision or exercise a real token or database.
 The three dashboard responses are versioned by
 [`schemas/dashboard-response.v1.schema.json`](../schemas/dashboard-response.v1.schema.json).
 `npm run schemas:build` regenerates their standalone validator. Both the API
-producer and Worker consumer reject responses outside the schema. The 35-case
+producer and Worker consumer reject responses outside the schema. The 37-case
 wire verifier checks unknowns, exact monetary/token strings, cross-metric
 mismatches, row bounds and extra fields; a widened projection negative control
 is rejected. The existing CLI responses are not changed.
 
-Dashboard usage reads received model requests directly, grouped only by project,
-model, or Vietnam-local day, independently of pricing. Cost still groups by
-currency, and null/unknown values stay null. The regression in
-`services/api/tests/database.test.ts` covers a priced request and an unpriced
-request with the same model through ingestion and the two dashboard endpoints.
-A separate in-memory SQL check with PGlite 0.3.14 passed for all three groupings;
-it also demonstrated the incorrect legacy currency grouping. This probe uses
-synthetic minimal tables and does not replace the migrated PostgreSQL CI suite.
+The model, project and day detail tables have separate 100-row usage and
+cost pagers. The page parameter is optional (default 1), a canonical positive
+decimal, never a model or project name. Group keys are sorted bytewise, nulls
+last; cost rows also sort by currency, nulls last. The project label is joined
+for each visible project, independent of the capped compatibility catalog
+endpoint. Filters reset both page numbers. A stale/empty page shows no rows
+and permits returning to the first page.
+
+Usage reads received model requests independently of pricing. The four cards
+are entire-month totals, not a sum of the visible rows. Exact count/token
+strings remain lossless, all-unknown token totals stay null, and zero stays zero.
+Cost detail keeps currencies separate. A received event without an applicable
+API-equivalent evaluation is explicitly counted as unpriced, not reported as
+zero cost. A single SQL statement derives the detail page and its totals from
+the same snapshot; usage and costs are separate reads. If ingestion changes
+the report between clicks, offset pages and totals can shift. No historical
+snapshot, shared snapshot between metrics, or stable cross-click export is
+promised.
+
+The dashboard SQL runs with `SET LOCAL statement_timeout = '4000ms'` inside a
+read-only transaction. Both adapters apply it before the report: Neon HTTP
+uses a read-only ordered batch; TCP uses an explicitly pinned pool connection
+and rolls back a failed transaction before returning it. Legacy report and
+ingest queries keep their existing path. The timeout bounds a server statement,
+not queueing, connection setup, concurrent requests, or production latency.
+A timeout returns the same private, generic 503 as other report failures.
 
 ```sh
+npm test
 PGLITE_ENTRY=/path/to/pglite/dist/index.js node --import tsx verification/private-dashboard/usage-sql-check.mjs
 ```
+
+The in-memory PGlite checker ran 52 SQL page states over 1,108 generated events,
+against independent event-level aggregation (not the paged SQL). It rejects
+five mutations: removing the page offset, using only the page for usage or
+cost totals, excluding missing evaluations, and changing currency tie order.
+It also checks that the read-only flag and timeout are scoped to the fixture
+transaction. Vitest intercepts the real Neon driver's HTTP batch and checks TCP
+rollback and legacy isolation with a mock pool. The migrated PostgreSQL
+integration lane still runs separately; PGlite does not measure Neon or
+production database scheduling. Cloudflare Access and native phone login
+were not exercised.

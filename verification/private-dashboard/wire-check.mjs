@@ -17,8 +17,8 @@ const variants=[
   ["missing version",p=>{delete p.schema_version;return p;},false],
   ["foreign version",p=>({...p,schema_version:2}),false],
   ["empty report",p=>({...p,rows:[]}),true],
-  ["max row ceiling",p=>({...p,rows:Array.from({length:1000},()=>p.rows[0])}),true],
-  ["above row ceiling",p=>({...p,rows:Array.from({length:1001},()=>p.rows[0])}),false],
+  ["max row ceiling",p=>({...p,rows:Array.from({length:p.limit??100},()=>p.rows[0])}),true],
+  ["above row ceiling",p=>({...p,rows:Array.from({length:(p.limit??100)+1},()=>p.rows[0])}),false],
   ["row not object",p=>({...p,rows:[null]}),false],
 ];
 let count=0;
@@ -27,6 +27,8 @@ for(const [kind,payload] of fixtures) {
     ["invalid project ID",p=>({...p,rows:[{...p.rows[0],id:"not-a-uuid"}]}),false],
     ["empty slug",p=>({...p,rows:[{...p.rows[0],slug:""}]}),false],
   ]:kind==="usage"?[
+    ["missing month total",p=>{delete p.totals;return p;},false],
+    ["invalid page",p=>({...p,page:0}),false],
     ["unknown input",p=>({...p,rows:[{...p.rows[0],input_tokens:null}]}),true],
     ["numeric input instead of exact string",p=>({...p,rows:[{...p.rows[0],input_tokens:32}]}),false],
     ["cost metric with usage rows",p=>({...p,metric:"api_equivalent"}),false],

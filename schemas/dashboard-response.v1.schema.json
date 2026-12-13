@@ -38,7 +38,7 @@
         },
         "rows": {
           "type": "array",
-          "maxItems": 1000,
+          "maxItems": 100,
           "items": {
             "type": "object",
             "additionalProperties": false,
@@ -76,15 +76,69 @@
                     "type": "null"
                   }
                 ]
+              },
+              "project_label": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[\\s\\S]{1,160}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
               "group_key",
               "usage_events",
               "input_tokens",
-              "output_tokens"
+              "output_tokens",
+              "project_label"
             ]
           }
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9999999999
+        },
+        "has_more": {
+          "type": "boolean"
+        },
+        "totals": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "usage_events": {
+              "$ref": "#/definitions/count"
+            },
+            "input_tokens": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/count"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "output_tokens": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/count"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "usage_events",
+            "input_tokens",
+            "output_tokens"
+          ]
         }
       },
       "required": [
@@ -94,7 +148,10 @@
         "timezone",
         "coverage",
         "metric",
-        "rows"
+        "rows",
+        "page",
+        "has_more",
+        "totals"
       ]
     },
     "costs": {
@@ -121,7 +178,7 @@
         },
         "rows": {
           "type": "array",
-          "maxItems": 1000,
+          "maxItems": 100,
           "items": {
             "type": "object",
             "additionalProperties": false,
@@ -163,6 +220,17 @@
               },
               "unpriced_events": {
                 "$ref": "#/definitions/count"
+              },
+              "project_label": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[\\s\\S]{1,160}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -170,9 +238,30 @@
               "known_amount",
               "currency",
               "priced_events",
-              "unpriced_events"
+              "unpriced_events",
+              "project_label"
             ]
           }
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9999999999
+        },
+        "has_more": {
+          "type": "boolean"
+        },
+        "totals": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "unpriced_events": {
+              "$ref": "#/definitions/count"
+            }
+          },
+          "required": [
+            "unpriced_events"
+          ]
         }
       },
       "required": [
@@ -182,7 +271,10 @@
         "timezone",
         "coverage",
         "metric",
-        "rows"
+        "rows",
+        "page",
+        "has_more",
+        "totals"
       ]
     },
     "projects": {

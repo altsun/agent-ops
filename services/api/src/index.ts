@@ -1,7 +1,7 @@
 import eventValidator from './validation/telemetry-event.cjs';
 import requestValidator from './validation/ingest-request.cjs';
 import dashboardValidator from './validation/dashboard-response.cjs';
-import {costReport, dashboardUsageReport, neonDatabase, type Database, type Group, type Row} from './database.js';
+import {costReport, dashboardQuery, dashboardReport, neonDashboardDatabase, neonDatabase, type Database, type Group, type Row} from './database.js';
 import {DASHBOARD_PREFIX, DASHBOARD_SCOPE, DASHBOARD_TIMEZONE,
   dashboardReadPolicy} from '../../dashboard/report-policy.mjs';
 import {managementReads, managementRead, managementWrites, managementWrite} from './management.js';
@@ -82,21 +82,16 @@ export function createHandler(database?: Database, clock: () => Date = () => new
       if (key.scopes.includes(DASHBOARD_SCOPE) || url.pathname.startsWith(DASHBOARD_PREFIX)) {
         const permit = dashboardReadPolicy(request.method, url, key, clock());
         if (!permit) return dashboardJson({code:'forbidden'},403);
+        const reportDb = database??neonDashboardDatabase(env.DATABASE_URL);
         if (permit.kind === 'projects') {
-          const rows = await db().query('SELECT id,slug FROM projects ORDER BY id LIMIT 1000', []);
+          const rows = await dashboardQuery(reportDb,'SELECT id,slug FROM projects ORDER BY id LIMIT 1000', []);
           return dashboardJson({schema_version:1,rows: rows.map(({id,slug}) => ({id,slug})), limit:1000});
         }
         const usage = permit.kind === 'usage';
-        const {from,to,group} = permit;
-        const window = {from,to,group,timezone:DASHBOARD_TIMEZONE};
-        const rows = usage ? await dashboardUsageReport(db(),window) :
-          await costReport(db(), {...window,metric:'api_equivalent',project:null,device:null});
-        // Return only dashboard fields, never future extensions of the CLI response.
+        const {from,to,group,page} = permit;
+        const report = await dashboardReport(reportDb,permit.kind,{from,to,group,page,timezone:DASHBOARD_TIMEZONE});
         return dashboardJson({schema_version:1,metric:usage?'usage':'api_equivalent',from,to,timezone:DASHBOARD_TIMEZONE,
-          coverage:'received_events_only',rows:rows.map(row => usage
-            ? {group_key:row.group_key,usage_events:row.usage_events,input_tokens:row.input_tokens,output_tokens:row.output_tokens}
-            : {group_key:row.group_key,known_amount:row.known_amount,currency:row.currency,
-              priced_events:row.priced_events,unpriced_events:row.unpriced_events})});
+          coverage:'received_events_only',...report});
       }
       if(request.method==='POST' && managementWrites.includes(url.pathname)) {
         if(!key.scopes.includes('admin:write')) return json({code:'forbidden'},403);
@@ -200,6 +195,7 @@ export function createHandler(database?: Database, clock: () => Date = () => new
         'reprice_scope_too_large','pricing_attestation_ineligible',
         'invalid_pricing_attestation'].some(code=>message===code)) return json({code:message},400);
       // Never return/log SQL errors, envelopes, connection strings or authorization headers.
+      if(url.pathname.startsWith(DASHBOARD_PREFIX)) return dashboardJson({code:'service_unavailable'},503);
       return json({code:'service_unavailable'},503);
     }
   };

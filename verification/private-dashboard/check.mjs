@@ -30,11 +30,11 @@ async function check(make, {mode,aud,identity,path,method,config}) {
   else expected=mode===undefined?503:200;
   assert.equal(response.status,expected);
   const allowedRead=expected===200&&mode==="live";
-  assert.equal(calls.length,allowedRead?(path==="/?group=project"?3:2):0,"non-admitted and synthetic flows must not read reports");
+  assert.equal(calls.length,allowedRead?2:0,"non-admitted and synthetic flows must not read reports");
   if(allowedRead) {
     const actual=calls.map(({url,options})=>[new URL(url).origin,new URL(url).pathname,options.method,options.redirect]);
     for(const [,p,m,red] of actual) {
-      assert.ok(["/v1/dashboard/usage","/v1/dashboard/costs","/v1/dashboard/projects"].includes(p));
+      assert.ok(["/v1/dashboard/usage","/v1/dashboard/costs"].includes(p));
       assert.deepEqual([m,red],["GET","error"]);
     }
     assert.ok(actual.every(([origin])=>origin===env.DASHBOARD_REPORT_ORIGIN));
@@ -88,7 +88,10 @@ async function checkFixture(make) {
     return new Response("Prepared document: "+target);
   });
   const valid = ["/",...["model","project","day"].flatMap(group =>
-    ["2027-01","2026-12","2026-11"].map(month=>`/?group=${group}&month=${month}`))];
+    ["2027-01","2026-12","2026-11"].flatMap(month=>{
+      const base=`/?group=${group}&month=${month}`;
+      return group==="day"?[base]:[base,base+"&usage_page=2",base+"&cost_page=2",base+"&usage_page=2&cost_page=2"];
+    }))];
   assert.deepEqual(new Set(rendered),new Set(valid));
   assert.equal(rendered.length,valid.length);
   const invalid = ["/missing","/?group=project","/?group=project&month=2026-12&month=2026-11",
