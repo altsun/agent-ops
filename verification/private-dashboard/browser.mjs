@@ -1,25 +1,20 @@
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
-import {createServer} from "node:http";
 import {mkdtemp,rm,writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {setTimeout as wait} from "node:timers/promises";
-import {createFixtureRouter} from "./fixture-router.mjs";
+import {createFixtureRouter,FIXTURE_ORIGIN} from "./fixture-router.mjs";
 
 const selectFixture=await createFixtureRouter();
-const server=createServer((req,res)=>{
-  const {status,headers,body}=selectFixture(req.method,req.url);
-  res.writeHead(status,headers).end(body);
-});
-await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
 const profile=await mkdtemp(join(tmpdir(),"aoweb-"));
 const chrome=spawn(process.env.CHROME_BIN||"chromium",[
   "--headless","--disable-dev-shm-usage","--disable-background-networking",
+  "--no-proxy-server","--host-resolver-rules=MAP * ~NOTFOUND",
   ...(process.env.CHROME_NO_SANDBOX==="1"?["--no-sandbox"]:[]),
   `--user-data-dir=${profile}`,"--remote-debugging-pipe","about:blank",
 ],{stdio:["ignore","ignore","ignore","pipe","pipe"]});
-let next=0, buffer="", closed;
+let next=0, buffer="", closed, onRequestPaused;
 const requests=new Map();
 function stop(error) {
   closed??=error;
@@ -35,8 +30,9 @@ chrome.stdio[4].on("data",chunk=>{
   for(let end;(end=buffer.indexOf("\0"))!==-1;) {
     const line=buffer.slice(0,end);buffer=buffer.slice(end+1);
     try {
-      const {id,result,error}=JSON.parse(line);
-      if(error) requests.get(id)?.fail(Error(error.message));
+      const {id,result,error,method,params,sessionId}=JSON.parse(line);
+      if(method==="Fetch.requestPaused") onRequestPaused?.(params,sessionId).catch(stop);
+      else if(error) requests.get(id)?.fail(Error(error.message));
       else requests.get(id)?.done(result);
     } catch(error){stop(error);}
   }
@@ -54,6 +50,18 @@ function cdp(method,params={},sessionId){
 try {
   const {targetInfos}=await cdp("Target.getTargets");
   const {sessionId}=await cdp("Target.attachToTarget",{targetId:targetInfos.find(t=>t.type==="page").targetId,flatten:true});
+  // Deliver only pre-rendered documents via Chromium's private debugging pipe.
+  // Intercept all page HTTP(S) requests, including non-fixture destinations.
+  onRequestPaused=async ({requestId,request},eventSessionId)=>{
+    assert.equal(eventSessionId,sessionId);
+    const {status,headers,body}=selectFixture(request.method,request.url);
+    await cdp("Fetch.fulfillRequest",{
+      requestId,responseCode:status,
+      responseHeaders:Object.entries(headers).map(([name,value])=>({name,value})),
+      body:Buffer.from(body,"utf8").toString("base64"),
+    },sessionId);
+  };
+  await cdp("Fetch.enable",{patterns:[{urlPattern:"http://*/*"},{urlPattern:"https://*/*"}]},sessionId);
   const evalPage=async expression=>(await cdp("Runtime.evaluate",{expression,returnByValue:true},sessionId)).result.value;
   async function until(expr) {
     for(let i=0;i<60;i++){
@@ -62,9 +70,13 @@ try {
     }
     throw Error("Page did not reach expected state");
   }
+  for(const url of [`${FIXTURE_ORIGIN}/?other=fixture`,"https://unrelated-fixture.test/"]){
+    await cdp("Page.navigate",{url},sessionId);
+    await until(`location.href === ${JSON.stringify(url)} && document.body?.textContent.trim() === "Not a dashboard fixture."`);
+  }
   for(const width of [390,1100]){
     await cdp("Emulation.setDeviceMetricsOverride",{width,height:960,deviceScaleFactor:1,mobile:false},sessionId);
-    await cdp("Page.navigate",{url:`http://127.0.0.1:${server.address().port}/`},sessionId);
+    await cdp("Page.navigate",{url:`${FIXTURE_ORIGIN}/`},sessionId);
     await until('document.querySelector("h1") && document.querySelector("nav a[aria-current]").textContent === "Model"');
     assert.equal(await evalPage('document.body.scrollWidth <= window.innerWidth'),true);
     assert.equal(await evalPage('document.body.textContent.includes("Dữ liệu giả lập")'),true);
@@ -80,11 +92,9 @@ try {
       await writeFile(process.env.DASHBOARD_SCREENSHOT,Buffer.from(shot.data,"base64"));
     }
   }
-  console.log("Chromium 390px and 1100px: view, filters, unknowns, synthetic marker and no horizontal overflow.");
+  console.log("Chromium 390px and 1100px: view, filters, unknowns, synthetic marker no horizontal overflow and no off-fixture access.");
 } finally {
   chrome.kill();
-  server.closeAllConnections();
-  await new Promise(resolve=>server.close(resolve));
   await wait(150);
   await rm(profile,{recursive:true,force:true,maxRetries:3});
 }

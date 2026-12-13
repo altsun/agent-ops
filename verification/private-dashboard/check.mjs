@@ -73,11 +73,12 @@ for(const path of ["browser.mjs","check.mjs","fixture-router.mjs","fixtures.mjs"
 const fixtureModule = new URL("./fixture-router.mjs",import.meta.url);
 const {createFixtureRouter} = await import(fixtureModule);
 async function checkFixture(make) {
+  const expectedOrigin = "http://dashboard-fixture.test";
   const rendered=[];
   const select = await make(async (req, settings) => {
     assert.equal(settings.DASHBOARD_MODE,"synthetic");
     const url = new URL(req.url);
-    assert.equal(url.origin,"http://fixture.invalid");
+    assert.equal(url.origin,expectedOrigin);
     const target=url.pathname+url.search;
     rendered.push(target);
     return new Response("Prepared document: "+target);
@@ -90,13 +91,17 @@ async function checkFixture(make) {
     "/?group=project&month=2026-12&extra=unrecognized","/?month=2026-12&group=project",
     "http://fixture.invalid/","/?group=unknown&month=2026-12","/?group=model&month=2026-10",
     "/?group=model&month=2026-12#ignored","/?group=model&month=%32%30%32%36-12",
-    "/?group=model&month=2026-12&","",undefined];
+    "/?group=model&month=2026-12&"].map(target=>expectedOrigin+target)
+    .concat(["https://dashboard-fixture.test/","http://dashboard-fixture.test:80/",
+      "http://dashboard-fixture.test.invalid/","http://dashboard-fixture.test@unrelated.test/",
+      "http://unrelated.test/","/","",undefined]);
+  const validUrls=valid.map(target=>expectedOrigin+target);
   let states = 0;
-  for(const method of ["GET","POST","HEAD","OPTIONS",undefined]) for(const target of [...valid,...invalid]) {
-    const expected = method==="GET"&&valid.includes(target);
+  for(const method of ["GET","POST","HEAD","OPTIONS",undefined]) for(const target of [...validUrls,...invalid]) {
+    const expected = method==="GET"&&validUrls.includes(target);
     const chosen = select(method,target);
     assert.equal(chosen.status,expected?200:404);
-    if(expected) assert.equal(chosen.body,"Prepared document: "+target);
+    if(expected) assert.equal(chosen.body,"Prepared document: "+target.slice(expectedOrigin.length));
     else {
       assert.equal(chosen.body,"Not a dashboard fixture.");
       assert.match(chosen.headers["Content-Type"],/^text\/plain/);
@@ -112,7 +117,7 @@ const fixtureSource = readFileSync(fixtureModule,"utf8")
   .replace('"./fixtures.mjs"',JSON.stringify(new URL("./fixtures.mjs",import.meta.url).href));
 for(const [original,changed] of [
   ['method==="GET"','true'],
-  ['pages.get(target)??notFound','pages.get(target)??pages.get("/")'],
+  ['pages.get(url)??notFound','pages.get(url)??pages.get(FIXTURE_ORIGIN+"/")'],
 ]) {
   const mutant=fixtureSource.replace(original,changed);
   assert.notEqual(mutant,fixtureSource);
