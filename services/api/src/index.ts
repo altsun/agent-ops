@@ -1,6 +1,8 @@
 import eventValidator from './validation/telemetry-event.cjs';
 import requestValidator from './validation/ingest-request.cjs';
 import {costReport, neonDatabase, type Database, type Group, type Row} from './database.js';
+import {DASHBOARD_PREFIX, DASHBOARD_SCOPE, DASHBOARD_TIMEZONE,
+  dashboardReadPolicy} from '../../dashboard/report-policy.mjs';
 import {managementReads, managementRead, managementWrites, managementWrite} from './management.js';
 
 export interface Key {hash: string; device_id: string|null; scopes: string[]; revoked: boolean}
@@ -9,6 +11,8 @@ export interface Env {DATABASE_URL: string; TOKEN_REGISTRY: string;
 type Event = Record<string, unknown>;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const json = (value: unknown, status = 200): Response => Response.json(value, {status});
+const dashboardJson = (value: unknown, status = 200): Response =>
+  Response.json(value, {status,headers:{'cache-control':'private, no-store'}});
 export async function digest(token: string): Promise<string> {
   const value = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
   return Array.from(new Uint8Array(value), v=>v.toString(16).padStart(2,'0')).join('');
@@ -55,7 +59,7 @@ async function boundedBody(request: Request): Promise<string|null> {
   return new TextDecoder('utf-8',{fatal:true}).decode(body);
 }
 
-export function createHandler(database?: Database) {
+export function createHandler(database?: Database, clock: () => Date = () => new Date()) {
   return async (request: Request, env: Env): Promise<Response> => {
     const url=new URL(request.url);
     if(request.method==='GET' && url.pathname==='/healthz')
@@ -69,6 +73,25 @@ export function createHandler(database?: Database) {
       if(!key) return json({code:'unauthorized'},401);
       // Lazy initialization: no DB construction/query for health, invalid auth or invalid input.
       const db=(): Database=>database??neonDatabase(env.DATABASE_URL);
+      // The dashboard capability is disjoint from the existing CLI capability.
+      if (key.scopes.includes(DASHBOARD_SCOPE) || url.pathname.startsWith(DASHBOARD_PREFIX)) {
+        const permit = dashboardReadPolicy(request.method, url, key, clock());
+        if (!permit) return dashboardJson({code:'forbidden'},403);
+        if (permit.kind === 'projects') {
+          const rows = await db().query('SELECT id,slug FROM projects ORDER BY id LIMIT 1000', []);
+          return dashboardJson({rows: rows.map(({id,slug}) => ({id,slug})), limit:1000});
+        }
+        const usage = permit.kind === 'usage';
+        const {from,to,group} = permit;
+        const rows = await costReport(db(), {from,to,group,metric:usage?'all':'api_equivalent',
+          timezone:DASHBOARD_TIMEZONE,project:null,device:null});
+        // Return only dashboard fields, never future extensions of the CLI response.
+        return dashboardJson({metric:usage?'usage':'api_equivalent',from,to,timezone:DASHBOARD_TIMEZONE,
+          coverage:'received_events_only',rows:rows.map(row => usage
+            ? {group_key:row.group_key,usage_events:row.usage_events,input_tokens:row.input_tokens,output_tokens:row.output_tokens}
+            : {group_key:row.group_key,known_amount:row.known_amount,currency:row.currency,
+              priced_events:row.priced_events,unpriced_events:row.unpriced_events})});
+      }
       if(request.method==='POST' && managementWrites.includes(url.pathname)) {
         if(!key.scopes.includes('admin:write')) return json({code:'forbidden'},403);
         if(url.search) return json({code:'invalid_query'},400);

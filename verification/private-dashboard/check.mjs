@@ -34,7 +34,7 @@ async function check(make, {mode,aud,identity,path,method,config}) {
   if(allowedRead) {
     const actual=calls.map(({url,options})=>[new URL(url).origin,new URL(url).pathname,options.method,options.redirect]);
     for(const [,p,m,red] of actual) {
-      assert.ok(["/v1/usage","/v1/costs","/v1/projects"].includes(p));
+      assert.ok(["/v1/dashboard/usage","/v1/dashboard/costs","/v1/dashboard/projects"].includes(p));
       assert.deepEqual([m,red],["GET","error"]);
     }
     assert.ok(actual.every(([origin])=>origin===env.DASHBOARD_REPORT_ORIGIN));
@@ -48,7 +48,9 @@ for(const path of paths) for(const method of methods) for(const config of config
   await check(createHandler,{mode,aud,identity,path,method,config});
   checked++;
 }
-const source=readFileSync(new URL("../../services/dashboard/worker.mjs",import.meta.url),"utf8");
+const workerURL=new URL("../../services/dashboard/worker.mjs",import.meta.url);
+const source=readFileSync(workerURL,"utf8").replaceAll(
+  '"./report-policy.mjs"', JSON.stringify(new URL("./report-policy.mjs",workerURL).href));
 const base={mode:"live",aud:AUD,identity:"owner",path:"/",method:"GET",config:configs[0]};
 for(const [old,bad,model] of [
   ['if (!allowed) return fail(403);','if (false) return fail(403);',{...base,identity:"other"}],

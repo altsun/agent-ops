@@ -21,7 +21,7 @@ test("live HTML uses three exact read-only routes, masks unknowns and preserves 
   assert.match(body,/Chưa biết/);
   for (const banned of ["fixture-project",env.DASHBOARD_REPORT_TOKEN,"private-unrelated-field","owner@example.test","<script"])
     assert.ok(!body.includes(banned));
-  assert.deepEqual(calls.map(([url])=>url.pathname),["/v1/usage","/v1/costs","/v1/projects"]);
+  assert.deepEqual(calls.map(([url])=>url.pathname),["/v1/dashboard/usage","/v1/dashboard/costs","/v1/dashboard/projects"]);
   for(const [url,opts] of calls) {
     assert.equal(url.origin,env.DASHBOARD_REPORT_ORIGIN);
     assert.equal(opts.method,"GET");

@@ -1,5 +1,6 @@
 // No database binding or browser-side credentials: reuse the read-only report API.
-const TIMEZONE = "Asia/Ho_Chi_Minh";
+import { DASHBOARD_ROUTES, DASHBOARD_TIMEZONE as TIMEZONE, monthOptions } from "./report-policy.mjs";
+export { monthOptions } from "./report-policy.mjs";
 const GROUPS = { model: "Model", project: "Dự án", day: "Ngày" };
 const UNKNOWN = "Chưa biết";
 const MAX_BYTES = 1024 * 1024;
@@ -51,14 +52,6 @@ export function accessAllowed(env, access, email) {
   return typeof owner === "string" && EMAIL.test(owner) && typeof audience === "string" &&
     /^[a-f0-9]{64}$/.test(audience) && access?.aud === audience &&
     typeof email === "string" && email.toLowerCase() === owner.toLowerCase();
-}
-
-export function monthOptions(now) {
-  // Vietnam's civil month starts at 00:00 UTC+07:00, not at 00:00 UTC.
-  const local = new Date(now.getTime() + 7 * 3600_000);
-  const month = (delta) => new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth() + delta, 1)).toISOString().slice(0,7);
-  const edge = key => new Date(`${key}-01T00:00:00+07:00`).toISOString();
-  return [0,-1,-2].map(delta => ({key:month(delta),from:edge(month(delta)),to:edge(month(delta+1))}));
 }
 
 function filter(url, now) {
@@ -117,8 +110,8 @@ async function reports(env, view, transport) {
     method:"GET", redirect:"error", headers:{Authorization:`Bearer ${token}`,Accept:"application/json","Cache-Control":"no-store"}, signal,
   }));
   const [usage, costs, projects] = await Promise.all([
-    get("/v1/usage", `?${query}`), get("/v1/costs", `?${query}`),
-    view.group === "project" ? get("/v1/projects") : {rows:[]},
+    get(DASHBOARD_ROUTES.usage, `?${query}`), get(DASHBOARD_ROUTES.costs, `?${query}`),
+    view.group === "project" ? get(DASHBOARD_ROUTES.projects) : {rows:[]},
   ]);
   for (const [result, metric] of [[usage,"usage"], [costs,"api_equivalent"]]) {
     if (result?.metric !== metric || result.from !== view.from || result.to !== view.to ||

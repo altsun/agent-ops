@@ -11,9 +11,9 @@ export const env = {
 export const context = {access:{aud:AUD,async getIdentity(){return {email:EMAIL};}}};
 export function fakeReport(input) {
   const url = new URL(input);
-  if (url.pathname === "/v1/projects") return Response.json({rows:[{id:"fixture-project",slug:"Demo <example>"}]});
+  if (url.pathname === "/v1/dashboard/projects") return Response.json({rows:[{id:"fixture-project",slug:"Demo <example>"}]});
   return Response.json({
-    metric:url.pathname==="/v1/usage"?"usage":"api_equivalent",
+    metric:url.pathname==="/v1/dashboard/usage"?"usage":"api_equivalent",
     from:url.searchParams.get("from"),to:url.searchParams.get("to"),timezone:url.searchParams.get("timezone"),
     coverage:"received_events_only",
     rows:[{group_key:"fixture-project",usage_events:"12",input_tokens:"90071992547409930001",

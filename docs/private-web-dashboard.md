@@ -9,9 +9,19 @@ subscription payments, raw event records, device lists, or review samples.
 
 The CLI's existing local dashboard remains unchanged. An upstream report token
 is held only on the Worker, not in markup, JavaScript, browser storage or the
-login session. Use a **dedicated** Agent Ops token with only `reports:read`;
-do not reuse an ingest or admin token. The Owner Access policy is separate
-from this API credential.
+login session. Use a **dedicated** Agent Ops token whose registry record has
+`device_id: null`, `scopes: ["dashboard:read"]` and `revoked: false`. Do not reuse
+or combine CLI, ingest, admin or device permissions. The owner Access policy
+is separate from this API credential.
+
+The reporting API itself enforces the dashboard capability on a separate
+`/v1/dashboard/` namespace. The dashboard token cannot reach any legacy
+data or write route, and a CLI token cannot call the dashboard namespace.
+The API only admits GETs for the exact current or previous two Vietnam
+months, allowed groups and the API-equivalent metric; projects accepts no
+query. It returns only dashboard fields. It does not export events, reveal device
+metadata or include subscription expense records. Unauthenticated public
+`/healthz` remains unchanged.
 
 ## Activation gate (not run by this patch)
 
@@ -35,9 +45,10 @@ not add a route to the existing API worker or enable public preview URLs.
 4. Only after a separate approval for real reports, configure
    `DASHBOARD_REPORT_ORIGIN` as the exact canonical HTTPS API origin (no path or
    trailing slash), set `DASHBOARD_REPORT_TOKEN` as a Worker secret, and switch to
-   `DASHBOARD_MODE=live`. The dashboard only issues GETs to `/v1/usage`,
-   `/v1/costs`, and, for the project view, `/v1/projects`. Requests never follow
-   redirects. An upstream error never falls back to demo data.
+   `DASHBOARD_MODE=live`. The reporting API must first support
+   `dashboard:read`; without it the dashboard fails closed. The dashboard only
+   issues GETs to `/v1/dashboard/usage`, `/v1/dashboard/costs`, and, for the project
+   view, `/v1/dashboard/projects`. Requests never follow redirects. An upstream error never falls back to demo data.
 5. To stop reads, remove live mode or revoke the dashboard credential; to
    remove phone access, disable the route as well. Keep the API, CLI, capture
    hooks, and database independent.
@@ -79,3 +90,12 @@ and rejects two controls that remove the GET or exact-URL requirement. Chromium
 also checks that an unknown query and a different origin cannot open a fixture.
 The fixture metadata labels these inputs as synthetic without changing any
 production report fields.
+
+The `report-policy-check.mjs` verifier independently computes Vietnam month
+edges from explicit calendar fixtures and evaluates 33,600 combinations of
+scope, method, path, query, time and device binding. It rejects six mutants for
+mixed permissions, writes, device tokens, timezone, window and project
+query scope. The API/Worker integration tests use the real handlers with a
+query recorder instead of PostgreSQL: they verify field projection, no query
+on denials, unchanged CLI access, and that a legacy token cannot load the new
+Worker. These tests do not provision or exercise a real token or database.

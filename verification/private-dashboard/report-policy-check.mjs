@@ -1,0 +1,73 @@
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {dashboardReadPolicy,monthOptions} from "../../services/dashboard/report-policy.mjs";
+
+const base = "https://synthetic-api.example.test";
+const scopes = [["dashboard:read"],["reports:read"],["events:write"],[],
+  ["dashboard:read","reports:read"],["dashboard:read","admin:write"],["dashboard:read","dashboard:read"]];
+const methods = ["GET","HEAD","POST","OPTIONS"];
+const paths = ["/v1/dashboard/usage","/v1/dashboard/costs","/v1/dashboard/projects",
+  "/v1/usage","/v1/costs","/v1/projects","/v1/events/export","/v1/devices","/v1/expenses","/v1/dashboard/devices"];
+const clocks = [
+  {now:"2026-12-31T16:59:59Z", locals:["2026-12","2026-11","2026-10"]},
+  {now:"2026-12-31T17:00:00Z", locals:["2027-01","2026-12","2026-11"]},
+  {now:"2028-02-29T16:59:59Z", locals:["2028-02","2028-01","2027-12"]},
+];
+const hcm = "Asia/Ho_Chi_Minh";
+// Independent epoch oracle: derive midnight on each explicit month edge and
+// subtract UTC+07. Do not use the implementation to generate expected inputs.
+const windowFor = key => {
+  const [year,month]=key.split("-").map(Number);
+  return [month-1,month].map(m=>new Date(Date.UTC(year,m,1,0)-25200000).toISOString());
+};
+const query = ([from,to],group="model",metric="api_equivalent",timezone=hcm) =>
+  new URLSearchParams({from,to,group_by:group,metric,timezone}).toString();
+function scenario(fn, ctx, method, path, queryCase, key) {
+  const url = new URL(path+(queryCase.value?`?${queryCase.value}`:""),base);
+  const namespaceRead=path==="/v1/dashboard/usage"||path==="/v1/dashboard/costs";
+  const expected=method==="GET"&&key.scopes.join("|")==="dashboard:read"&&key.device_id===null&&(
+    (namespaceRead&&queryCase.admitted)|| (path==="/v1/dashboard/projects"&&!queryCase.value));
+  const result=fn(method,url,key,new Date(ctx.now));
+  assert.equal(!!result,expected);
+  if(expected&&namespaceRead) assert.deepEqual(result,{
+    kind:path.endsWith("usage")?"usage":"costs",group:queryCase.group,from:queryCase.from,to:queryCase.to});
+  else if(expected) assert.deepEqual(result,{kind:"projects"});
+}
+function cases(ctx) {
+  const valid = ctx.locals.map(windowFor);
+  const first = valid[0];
+  return [
+    ...valid.flatMap(w=>["model","project","day"].map(group=>({value:query(w,group),admitted:true,group,from:w[0],to:w[1]}))),
+    ...["",query(first,"device"),query(first,"config_revision"),query(first,"model","api_estimate"),
+      query(first,"model","api_equivalent","UTC"),query(first)+"&device_id=synthetic",
+      query(first)+"&project_id=synthetic",query(first)+"&group_by=model",
+      query(windowFor("2026-02")),query([first[0],valid[1][1]]),
+      query([first[0].replace("17:00","17:01"),first[1]])]
+      .map(value=>({value,admitted:false})),
+  ];
+}
+let checked=0;
+for(const ctx of clocks) {
+  assert.deepEqual(monthOptions(new Date(ctx.now)).map(m=>[m.key,m.from,m.to]),ctx.locals.map(k=>[k,...windowFor(k)]));
+  for(const method of methods) for(const path of paths) for(const queryCase of cases(ctx))
+  for(const scope of scopes) for(const device_id of [null,"synthetic-device"]) {
+    scenario(dashboardReadPolicy,ctx,method,path,queryCase,{scopes:scope,device_id});
+    checked++;
+  }
+}
+const source=readFileSync(new URL("../../services/dashboard/report-policy.mjs",import.meta.url),"utf8");
+const ctx=clocks[0], [valid]=cases(ctx), dashboard={scopes:["dashboard:read"],device_id:null};
+for(const [old,bad,method,path,queryCase,key] of [
+  ['key.scopes.length !== 1 || ', '',"GET","/v1/dashboard/usage",valid,{scopes:["dashboard:read","reports:read"],device_id:null}],
+  ['method !== "GET" || ', '',"POST","/v1/dashboard/costs",valid,dashboard],
+  ['key.device_id !== null ||','false ||',"GET","/v1/dashboard/usage",valid,{...dashboard,device_id:"device"}],
+  ['params.get("timezone") !== DASHBOARD_TIMEZONE', 'false',"GET","/v1/dashboard/usage",{value:query(windowFor(ctx.locals[0]),"model","api_equivalent","UTC")},dashboard],
+  ['w => params.get("from") === w.from && params.get("to") === w.to','() => true',"GET","/v1/dashboard/costs",{value:query(windowFor("2024-01"))},dashboard],
+  ['return url.search ? null : {kind:"projects"}','return {kind:"projects"}',"GET","/v1/dashboard/projects",{value:"device_id=test"},dashboard],
+]) {
+  const mutant=source.replace(old,bad);
+  assert.notEqual(mutant,source);
+  const badPolicy=(await import("data:text/javascript;base64,"+Buffer.from(mutant).toString("base64"))).dashboardReadPolicy;
+  assert.throws(()=>scenario(badPolicy,ctx,method,path,queryCase,key),assert.AssertionError);
+}
+console.log(`Dashboard API scope: ${checked} bounded states and six rejected mutants; Vietnam calendar oracle passed.`);

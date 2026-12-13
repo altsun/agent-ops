@@ -13,7 +13,7 @@
     "build": "npm run schemas:build && npm run typecheck && esbuild services/api/src/index.ts --bundle --format=esm --platform=browser --outfile=dist/worker.js",
     "verify:neon-query": "node verification/neon-query/check.mjs",
     "test": "npm run schemas:build && npm run verify:neon-query && vitest run && npm run test:dashboard",
-    "test:dashboard": "node --test verification/private-dashboard/regression.mjs && node verification/private-dashboard/check.mjs",
+    "test:dashboard": "node --test verification/private-dashboard/regression.mjs && node verification/private-dashboard/check.mjs && node verification/private-dashboard/report-policy-check.mjs",
     "test:integration": "npm run schemas:build && vitest run services/api/tests/database.test.ts",
     "test:e2e": "npm run schemas:build && tsx scripts/run-e2e.ts",
     "db:migrate:local": "tsx scripts/migrate.ts",
