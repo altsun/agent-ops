@@ -69,3 +69,10 @@ Filters, month selection, unknown data and no horizontal overflow passed.
 It uses a temporary Chromium profile and private automation pipes. The run in
 the isolated cloud container set `CHROME_NO_SANDBOX=1`; leave the Chromium
 sandbox enabled elsewhere. This does not replace a real phone login check.
+
+The Chromium fixture pre-renders ten known synthetic documents before opening
+the listener; its exact GET route map only selects a prepared document.
+Unknown routes, query variants and methods return a fixed plain-text response
+without a render. The checker covers 115 method/target states and rejects two
+controls that remove the GET or exact-route requirement. The fixture metadata
+labels these inputs as synthetic without changing any production report fields.

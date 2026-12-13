@@ -1,0 +1,22 @@
+import {createHandler,monthOptions} from "../../services/dashboard/worker.mjs";
+import {context,env,NOW} from "./fixtures.mjs";
+
+// Render the finite fixtures before accepting connections. Incoming request
+// values can only select one document; they never become renderer inputs.
+export async function createFixtureRouter(handler=createHandler({
+  clock:()=>NOW,transport(){throw Error("no external requests");},
+})) {
+  const routes=["/"];
+  for(const group of ["model","project","day"]){
+    for(const {key} of monthOptions(NOW)) routes.push(`/?group=${group}&month=${key}`);
+  }
+  const pages=new Map();
+  for(const path of routes){
+    const response=await handler(new Request(`http://fixture.invalid${path}`),
+      {...env,DASHBOARD_MODE:"synthetic"},context);
+    if(response.status!==200) throw Error("Fixture dashboard render failed");
+    pages.set(path,{status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});
+  }
+  const notFound={status:404,headers:{"Content-Type":"text/plain; charset=utf-8","X-Content-Type-Options":"nosniff"},body:"Not a dashboard fixture."};
+  return (method,target)=>method==="GET"?(pages.get(target)??notFound):notFound;
+}

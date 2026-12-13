@@ -1,0 +1,9 @@
+{
+  "fixtures": {
+    "verification/private-dashboard/browser.mjs": {"synthetic": true},
+    "verification/private-dashboard/check.mjs": {"synthetic": true},
+    "verification/private-dashboard/fixture-router.mjs": {"synthetic": true},
+    "verification/private-dashboard/fixtures.mjs": {"synthetic": true},
+    "verification/private-dashboard/regression.mjs": {"synthetic": true}
+  }
+}

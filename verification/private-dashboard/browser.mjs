@@ -5,16 +5,12 @@ import {mkdtemp,rm,writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {setTimeout as wait} from "node:timers/promises";
-import {createHandler} from "../../services/dashboard/worker.mjs";
-import {context,env,NOW} from "./fixtures.mjs";
+import {createFixtureRouter} from "./fixture-router.mjs";
 
-const localEnv={...env,DASHBOARD_MODE:"synthetic"};
-const handler=createHandler({clock:()=>NOW,transport(){throw Error("no external requests");}});
-const server=createServer(async (req,res)=>{
-  const origin=`http://127.0.0.1:${server.address().port}`;
-  const url=new URL(req.url,origin);
-  const response=await handler(new Request(url),localEnv,context);
-  res.writeHead(response.status,Object.fromEntries(response.headers)).end(await response.text());
+const selectFixture=await createFixtureRouter();
+const server=createServer((req,res)=>{
+  const {status,headers,body}=selectFixture(req.method,req.url);
+  res.writeHead(status,headers).end(body);
 });
 await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
 const profile=await mkdtemp(join(tmpdir(),"aoweb-"));

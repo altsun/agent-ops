@@ -64,3 +64,59 @@ for(const [old,bad,model] of [
   await assert.rejects(check(badHandler,model),assert.AssertionError);
 }
 console.log(`Private dashboard: ${checked} bounded request states and 6 rejected negative controls.`);
+
+const metadata = JSON.parse(readFileSync(new URL("./fixture-metadata.json",import.meta.url),"utf8"));
+for(const path of ["browser.mjs","check.mjs","fixture-router.mjs","fixtures.mjs","regression.mjs"]) {
+  assert.equal(metadata.fixtures[`verification/private-dashboard/${path}`]?.synthetic,true);
+}
+
+const fixtureModule = new URL("./fixture-router.mjs",import.meta.url);
+const {createFixtureRouter} = await import(fixtureModule);
+async function checkFixture(make) {
+  const rendered=[];
+  const select = await make(async (req, settings) => {
+    assert.equal(settings.DASHBOARD_MODE,"synthetic");
+    const url = new URL(req.url);
+    assert.equal(url.origin,"http://fixture.invalid");
+    const target=url.pathname+url.search;
+    rendered.push(target);
+    return new Response("Prepared document: "+target);
+  });
+  const valid = ["/",...["model","project","day"].flatMap(group =>
+    ["2027-01","2026-12","2026-11"].map(month=>`/?group=${group}&month=${month}`))];
+  assert.deepEqual(new Set(rendered),new Set(valid));
+  assert.equal(rendered.length,valid.length);
+  const invalid = ["/missing","/?group=project","/?group=project&month=2026-12&month=2026-11",
+    "/?group=project&month=2026-12&extra=unrecognized","/?month=2026-12&group=project",
+    "http://fixture.invalid/","/?group=unknown&month=2026-12","/?group=model&month=2026-10",
+    "/?group=model&month=2026-12#ignored","/?group=model&month=%32%30%32%36-12",
+    "/?group=model&month=2026-12&","",undefined];
+  let states = 0;
+  for(const method of ["GET","POST","HEAD","OPTIONS",undefined]) for(const target of [...valid,...invalid]) {
+    const expected = method==="GET"&&valid.includes(target);
+    const chosen = select(method,target);
+    assert.equal(chosen.status,expected?200:404);
+    if(expected) assert.equal(chosen.body,"Prepared document: "+target);
+    else {
+      assert.equal(chosen.body,"Not a dashboard fixture.");
+      assert.match(chosen.headers["Content-Type"],/^text\/plain/);
+    }
+    assert.equal(rendered.length,valid.length,"No network input can cause rendering");
+    states++;
+  }
+  return states;
+}
+const fixtureStates=await checkFixture(createFixtureRouter);
+const fixtureSource = readFileSync(fixtureModule,"utf8")
+  .replace('"../../services/dashboard/worker.mjs"',JSON.stringify(new URL("../../services/dashboard/worker.mjs",import.meta.url).href))
+  .replace('"./fixtures.mjs"',JSON.stringify(new URL("./fixtures.mjs",import.meta.url).href));
+for(const [original,changed] of [
+  ['method==="GET"','true'],
+  ['pages.get(target)??notFound','pages.get(target)??pages.get("/")'],
+]) {
+  const mutant=fixtureSource.replace(original,changed);
+  assert.notEqual(mutant,fixtureSource);
+  const {createFixtureRouter:make}=await import("data:text/javascript;base64,"+Buffer.from(mutant).toString("base64"));
+  await assert.rejects(checkFixture(make),assert.AssertionError);
+}
+console.log(`Fixture router: ${fixtureStates} bounded method/target states and 2 rejected negative controls; synthetic metadata present.`);
