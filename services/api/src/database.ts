@@ -12,14 +12,14 @@ export interface Report {
   from: string; to: string; metric: string; group: Group; timezone: string;
   project: string|null; device: string|null;
 }
-const reportColumns: Record<Group,string> = {
+const columns: Record<Group,string> = {
     project:'e.project_id::text', device:'e.device_id::text', model:"e.envelope->>'model'",
     day:"to_char(e.occurred_at AT TIME ZONE $4,'YYYY-MM-DD')",
     config_revision:"e.envelope->>'config_revision'"
   };
 
 export async function costReport(db: Database, p: Report): Promise<Row[]> {
-  return db.query(`SELECT ${reportColumns[p.group]} AS group_key, c.currency,
+  return db.query(`SELECT ${columns[p.group]} AS group_key, c.currency,
     count(*)::text AS usage_events,
     count(*) FILTER(WHERE e.input_tokens IS NOT NULL AND e.output_tokens IS NOT NULL)::text
       AS usage_available_events,
@@ -58,7 +58,7 @@ export async function costReport(db: Database, p: Report): Promise<Row[]> {
 export async function dashboardUsageReport(db: Database, p: {
   from:string; to:string; group:'model'|'project'|'day'; timezone:string;
 }): Promise<Row[]> {
-  const column = p.group === 'day' ? "to_char(e.occurred_at AT TIME ZONE $3,'YYYY-MM-DD')" : reportColumns[p.group];
+  const column = p.group === 'day' ? "to_char(e.occurred_at AT TIME ZONE $3,'YYYY-MM-DD')" : columns[p.group];
   return db.query(`SELECT ${column} AS group_key,
     count(*)::text AS usage_events,
     sum(e.input_tokens)::text AS input_tokens, sum(e.output_tokens)::text AS output_tokens
