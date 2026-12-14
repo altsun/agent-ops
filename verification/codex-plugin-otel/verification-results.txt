@@ -1,0 +1,11 @@
+OFFLINE VERIFICATION | 2026-12-14 | agent-ops Codex hooks + OTLP
+Pinned GitHub main: d0ed26ea46b6c7dfe601c135a87ea9c097284b70
+Environment: Linux, Python 3.13.5, pytest 9.0.2 (no native Codex or Windows)
+Tests: PYTHONPATH=src python -m pytest -q tests/test_otlp_preview.py tests/test_codex_plugin_preview.py --cov=agentops.otlp_preview --cov-report=term-missing
+Formal: PYTHONPATH=src python verification/codex-plugin-otel/check_formal.py
+Mutants: PYTHONPATH=src python verification/codex-plugin-otel/mutation_controls.py
+Native/Windows/plugin installation/trust: BLOCKED, NOT ATTESTED
+Risk: current capture has native_attempt_id=None; do not enable cross-source charge aggregation.
+No API, network, production or push.
+BOUNDED_MODEL_PASS 216 traces; native_attested=false
+MUTATION_CONTROLS_DETECTED 5/5
