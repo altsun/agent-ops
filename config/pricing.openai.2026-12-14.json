@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "prices": [
+    {
+      "price_id": "b846f4ef-6613-553b-96ba-ed79b982e079",
+      "model_provider": "openai",
+      "model_id": "gpt-6.3-astra",
+      "currency": "USD",
+      "input_rate": "8.00",
+      "cached_input_rate": "0.40",
+      "output_rate": "40.00",
+      "effective_from": "2026-12-14T02:49:00Z",
+      "effective_to": null,
+      "source_url": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
+      "verified_at": "2026-12-14T02:49:00Z",
+      "verification_status": "verified",
+      "equivalent_verified": false
+    }
+  ]
+}
