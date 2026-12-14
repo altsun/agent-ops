@@ -55,6 +55,27 @@
   use production data, secrets, paid APIs, or trigger deployments without
   explicit authorization. This policy grants no new execution or write rights.
 
+## Verification evidence reuse and deduplication
+
+- Verification methods are complementary and may overlap across scope, purpose,
+  technique, controls and execution environment. Do not require a separate test
+  or execution merely because the same evidence has multiple valid labels.
+- Map invariants and required verification methods to evidence identifiers.
+  Reuse a current artifact for multiple requirements only when its assertions,
+  scope, environment and results adequately support each requirement. For example,
+  an integration test reproducing a fixed defect can also be a regression test.
+- Reuse existing tests, fixtures, specifications, models and independent oracles
+  where appropriate. Deduplicate equivalent checks and unnecessary runs; preserve
+  distinct boundary cases, failure modes and required environments. Report unique
+  evidence and executions separately from the number of requirements covered.
+- Multiple labels, copies, reports or reruns of the same underlying evidence do
+  not establish independent corroboration. Preserve genuinely independent
+  methods and oracles where required, and document shared assumptions or common
+  sources of error. Different test files alone do not establish independence.
+- Reuse MUST NOT lower the required risk level, substitute insufficient or stale
+  evidence, hide failed or skipped checks, or weaken the fail-closed merge gate.
+  When a gap remains, add the smallest additional verification that closes it.
+
 ## Merge gate (fail closed)
 
 - Do not recommend or perform a merge while required checks fail, are missing,
