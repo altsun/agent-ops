@@ -11,6 +11,7 @@
     "schemas:build": "node scripts/build-schemas.mjs",
     "typecheck": "node ./node_modules/typescript/bin/tsc --noEmit",
     "build": "npm run schemas:build && npm run typecheck && esbuild services/api/src/index.ts --bundle --format=esm --platform=browser --outfile=dist/worker.js",
+    "verify:node-types": "node verification/node-types/check.mjs --installed && node verification/node-types/runtime-smoke.mjs",
     "verify:neon-query": "node verification/neon-query/check.mjs",
     "test": "npm run schemas:build && npm run verify:neon-query && vitest run && npm run test:dashboard",
     "test:dashboard": "node --test verification/private-dashboard/regression.mjs && node verification/private-dashboard/check.mjs && node verification/private-dashboard/report-policy-check.mjs && node verification/private-dashboard/wire-check.mjs",
@@ -29,7 +30,7 @@
     "pg": "8.23.1"
   },
   "devDependencies": {
-    "@types/node": "26.6.11",
+    "@types/node": "22.20.8",
     "@types/pg": "8.23.1",
     "@typescript/typescript6": "6.0.2",
     "ajv": "8.20.0",
