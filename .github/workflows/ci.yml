@@ -52,8 +52,20 @@ jobs:
           python-version: '3.12'
       - run: uv sync --locked
       - run: npm ci
+      - run: npm run verify:node-types
       - run: npm run db:migrate:local
       - run: npm test
       - run: npm run build
       - run: git diff --exit-code -- services/api/src/validation
       - run: npm run test:e2e
+  node-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run verify:node-types
+      - run: npm run typecheck
