@@ -108,3 +108,24 @@ otherwise offline. No additional workflow dispatch or deployment is intended.
   revision until actual results exist.
 - No GitHub mutations, deploy, production DB access, reviewer invocation, or
   paid API during preparation. Existing PR #64 remains open.
+
+## Synchronization after Dependabot and shared verification policy
+
+Reconciled against main `dcf2f3d3c04e93b95e43479383f1fc28233e6f72`.
+Dependabot had advanced the types to 26.6.12, not the Node 22 CI baseline.
+Compared the complete JSON documents: repository engines and all unrelated
+manifest fields remain unchanged, and only the root importer, Node declarations,
+and their Undici declarations differ in the 138-entry lock. The two workflow
+platforms still use Node 22; no new workflow or production action was added in
+the sync.
+
+On Linux Node 24.24.0, `node verification/node-types/check.mjs` exited zero:
+12,960 tuple states, 7 tuple mutants, 96 policy states, 5 policy mutants, and 63
+negative controls across LF, CRLF, and mixed line endings. The separate synthetic
+API smoke also exited zero on Node 24, which is not evidence for Node 22.
+Offline `npm ci` could not complete because the dependency cache lacked xtend.
+Real installed compatibility, app tests, and native Windows on the reconciled
+tree require fresh CI; the older successful run is not evidence for this tree.
+
+`python verification/shared-rule/check.py` also exited zero on the merged
+checkout (64 membership states, 12 profile cases, four negative controls).
