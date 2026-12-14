@@ -1,23 +1,34 @@
 """Offline date / actual-provider / cache / persistent-reasoning regression."""
 
 import json
-from decimal import Decimal
 from pathlib import Path
 from uuid import UUID
 
 import pytest
 
-from agentops.preview_model_billing import estimate_api_standard, select_price
+from agentops.preview_model_billing import prepare_api_standard, select_price
 
 CONFIG = Path(__file__).resolve().parents[1] / "config" / "pricing.openai.2026-12-14.json"
 PRICES = json.loads(CONFIG.read_text())["prices"]
 AT = "2026-12-14T03:00:00+00:00"
-ROUTE = {"requested_provider": "openai", "requested_model": "astra-latest",
-         "actual_provider": "openai", "actual_model": "gpt-6.3-astra",
-         "provider_attested": True}
-USAGE = {"input_tokens": 200_000, "cached_input_tokens": 100_000,
-         "cache_write_input_tokens": 0, "output_tokens": 50_000,
-         "reasoning_output_tokens": 30_000}
+FIXTURE = {
+    "synthetic": True,
+    "route": {
+        "requested_provider": "openai",
+        "requested_model": "astra-latest",
+        "actual_provider": "openai",
+        "actual_model": "gpt-6.3-astra",
+        "provider_attested": True,
+    },
+    "usage": {
+        "input_tokens": 200_000,
+        "cached_input_tokens": 100_000,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 50_000,
+        "reasoning_output_tokens": 30_000,
+    },
+}
+ROUTE, USAGE = FIXTURE["route"], FIXTURE["usage"]
 
 
 def test_catalog_v1_shape_and_verified_price():
@@ -31,14 +42,18 @@ def test_catalog_v1_shape_and_verified_price():
 
 
 def test_actual_model_and_persistent_reasoning_are_not_double_counted():
-    assert estimate_api_standard(ROUTE, USAGE, PRICES, AT, billing_mode="api") == Decimal("2.84")
+    expected = (200_000, 100_000, 50_000, "8.00", "0.40", "40.00")
+    assert prepare_api_standard(
+        ROUTE, USAGE, PRICES, AT, billing_mode="api", tier="standard",
+    ) == expected
     variant = {**USAGE, "reasoning_output_tokens": 0}
-    assert estimate_api_standard(ROUTE, variant, PRICES, AT, billing_mode="api") == Decimal("2.84")
-    # The oracle independently uses integer cents: 100k input at $8, 100k at
-    # $0.40, and 50k output at $40. 80 + 4 + 200 = 284 cents.
-    cents = (100_000 * 800 + 100_000 * 40 + 50_000 * 4000) // 1_000_000
-    assert cents == 284
-    assert estimate_api_standard(ROUTE, USAGE, PRICES, AT, billing_mode="api") * 100 == cents
+    assert prepare_api_standard(
+        ROUTE, variant, PRICES, AT, billing_mode="api", tier="standard",
+    ) == expected
+
+
+def test_unknown_tier_fails_closed_even_with_attested_model():
+    assert prepare_api_standard(ROUTE, USAGE, PRICES, AT, billing_mode="api") is None
 
 
 def test_half_open_price_window():
@@ -58,7 +73,9 @@ def test_half_open_price_window():
     {**ROUTE, "actual_model": None},
 ])
 def test_unverified_actual_provider_never_falls_back_to_requested(route):
-    assert estimate_api_standard(route, USAGE, PRICES, AT, billing_mode="api") is None
+    assert prepare_api_standard(
+        route, USAGE, PRICES, AT, billing_mode="api", tier="standard",
+    ) is None
 
 
 @pytest.mark.parametrize("billing_mode,tier,context", [
@@ -66,7 +83,7 @@ def test_unverified_actual_provider_never_falls_back_to_requested(route):
     ("api", "fast", "standard"), ("api", "standard", "long"),
 ])
 def test_pricing_is_not_chatgpt_included_usage(billing_mode, tier, context):
-    assert estimate_api_standard(ROUTE, USAGE, PRICES, AT, billing_mode=billing_mode,
+    assert prepare_api_standard(ROUTE, USAGE, PRICES, AT, billing_mode=billing_mode,
                                  tier=tier, context_class=context) is None
 
 
@@ -77,5 +94,5 @@ def test_pricing_is_not_chatgpt_included_usage(billing_mode, tier, context):
     {"output_tokens": -1}, {"cached_input_tokens": None},
 ])
 def test_invalid_or_unpriced_usage_is_unknown(override):
-    assert estimate_api_standard(ROUTE, {**USAGE, **override}, PRICES, AT,
-                                 billing_mode="api") is None
+    assert prepare_api_standard(ROUTE, {**USAGE, **override}, PRICES, AT,
+                                billing_mode="api", tier="standard") is None

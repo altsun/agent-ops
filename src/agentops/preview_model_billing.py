@@ -1,4 +1,4 @@
-"""Offline-only, conservative API token-price estimator and provider routing.
+"""Authorize inputs for the offline PostgreSQL Standard API price preview.
 
 This intentionally doesn't touch the production catalog importer or pricing SQL.
 It never estimates ChatGPT / Codex subscription included usage or credits.
@@ -6,12 +6,24 @@ It never estimates ChatGPT / Codex subscription included usage or credits.
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
-from decimal import Decimal, InvalidOperation
-from typing import Any
+from decimal import Decimal
+from typing import Any, NamedTuple
 
 MAX_TOKENS = 2**53 - 1
-MILLION = Decimal(1_000_000)
+RATE = re.compile(r"(?:0|[1-9][0-9]{0,17})(?:\.[0-9]{1,12})?")
+
+
+class StandardCostInputs(NamedTuple):
+    """Positional parameters for pg_temp.astra_standard_cost, not a billed amount."""
+
+    input_tokens: int
+    cache_read_tokens: int
+    output_tokens: int
+    input_rate: str
+    cache_read_rate: str
+    output_rate: str
 
 
 def _date(value: object) -> datetime:
@@ -32,16 +44,10 @@ def _count(value: object) -> int:
     return value
 
 
-def _rate(value: object) -> Decimal:
-    if not isinstance(value, str):
-        raise ValueError("missing_rate")
-    try:
-        result = Decimal(value)
-    except InvalidOperation as error:
-        raise ValueError("invalid_rate") from error
-    if not result.is_finite() or result < 0:
+def _rate(value: object) -> str:
+    if not isinstance(value, str) or not RATE.fullmatch(value):
         raise ValueError("invalid_rate")
-    return result
+    return value
 
 
 def select_price(prices: list[dict[str, Any]], provider: str, model: str,
@@ -57,11 +63,11 @@ def select_price(prices: list[dict[str, Any]], provider: str, model: str,
     return matches[0] if matches else None
 
 
-def estimate_api_standard(route: dict[str, Any], usage: dict[str, Any],
+def prepare_api_standard(route: dict[str, Any], usage: dict[str, Any],
                           prices: list[dict[str, Any]], at: str,
-                          *, billing_mode: str, tier: str = "standard",
-                          context_class: str = "standard") -> Decimal | None:
-    """Return a non-invoice estimate, or None when the evidence is insufficient.
+                          *, billing_mode: str, tier: str | None = None,
+                          context_class: str = "standard") -> StandardCostInputs | None:
+    """Return SQL arguments, or None when the evidence is insufficient.
 
     * Pricing uses the *actual*, provider-attested model, never a requested alias.
     * Reasoning is already a subset of output. Persistent reasoning has no
@@ -95,8 +101,8 @@ def estimate_api_standard(route: dict[str, Any], usage: dict[str, Any],
             return None
         regular, cached, output = (_rate(row[k]) for k in
                                    ("input_rate", "cached_input_rate", "output_rate"))
-        if cached > regular:
+        if Decimal(cached) > Decimal(regular):
             return None
-        return ((inp - cache) * regular + cache * cached + out * output) / MILLION
-    except (KeyError, ValueError, InvalidOperation):
+        return StandardCostInputs(inp, cache, out, regular, cached, output)
+    except (KeyError, ValueError):
         return None

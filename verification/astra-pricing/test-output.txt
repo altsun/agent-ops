@@ -1,10 +1,2 @@
-..................                                                       [100%]
-================================ tests coverage ================================
-_______________ coverage: platform linux, python 3.13.5-final-0 ________________
-
-Name                                    Stmts   Miss  Cover   Missing
----------------------------------------------------------------------
-src/agentops/preview_model_billing.py      64      8    88%   19, 22-23, 37, 40-41, 43, 99
----------------------------------------------------------------------
-TOTAL                                      64      8    88%
-18 passed in 0.07s
+Ruff 0.17.7 on changed source, unit tests and verification: All checks passed.
+pytest 9.1.1 targeted run: 19 passed.

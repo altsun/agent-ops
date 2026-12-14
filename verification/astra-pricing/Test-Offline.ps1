@@ -6,6 +6,8 @@ try {
     $env:PYTHONPATH = Join-Path $root 'src'
     python -m pytest -q tests/test_preview_model_billing.py
     if ($LASTEXITCODE -ne 0) { throw 'PRICING_FIXTURE_FAILED' }
+    python verification/astra-pricing/check_fixture_metadata.py
+    if ($LASTEXITCODE -ne 0) { throw 'FIXTURE_METADATA_FAILED' }
     python verification/astra-pricing/check_formal.py
     if ($LASTEXITCODE -ne 0) { throw 'FORMAL_FIXTURE_FAILED' }
     python verification/astra-pricing/mutation_controls.py

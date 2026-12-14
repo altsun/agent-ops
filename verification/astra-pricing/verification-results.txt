@@ -1,11 +1,4 @@
-OFFLINE VERIFICATION | 2026-12-14 | agent-ops GPT-6.3 Astra prices and routing
-Pinned GitHub main: d0ed26ea46b6c7dfe601c135a87ea9c097284b70
-Environment: Linux, Python 3.13.5, pytest 9.0.2 (no provider billing evidence)
-Tests: PYTHONPATH=src python -m pytest -q tests/test_preview_model_billing.py --cov=agentops.preview_model_billing --cov-report=term-missing
-Formal: PYTHONPATH=src python verification/astra-pricing/check_formal.py
-Mutants: PYTHONPATH=src python verification/astra-pricing/mutation_controls.py
-Provider invoice, included-usage weight, native persistent reasoning: NOT ATTESTED
-Rate validity begins at verified snapshot time, not asserted actual launch time.
-No API, production catalog import or push.
-BOUNDED_MODEL_PASS 480 states; native_attested=false
+Offline synthetic-only. PGlite 0.6.3; no provider, no real database, no billing.
+FIXTURE_METADATA_PASS 3 producers; 9 negative controls
+BOUNDED_MODEL_PASS 1440 states + 1 precision boundary; SQL scale mutant rejected
 MUTATION_CONTROLS_DETECTED 5/5

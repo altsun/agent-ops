@@ -12,8 +12,10 @@ NOT evidence that provider billing changed at that exact timestamp. Earlier
 usage is deliberately UNKNOWN until provider invoice/event evidence is
 available. This file is not automatically imported.
 
-`preview_model_billing.py` prices only an explicit provider-attested *actual*
-provider/model pair in API/Standard/standard-context mode. Requested aliases
+`preview_model_billing.py` prepares cost inputs only for a provider-attested *actual*
+provider/model pair in API/Standard/standard-context mode. The trusted caller
+must explicitly supply the Standard processing tier; omission stays unknown.
+Requested aliases
 never choose a rate. Subscription/included usage and workspace credits remain
 unpriced; app/API token prices are not Codex subscription quota weights. Output
 already contains observed reasoning tokens, including persistent reasoning.
@@ -44,7 +46,23 @@ new schema and independent source evidence before activation.
 
 For bounded tokens `0 <= C <= I <= 3`, `0 <= R <= O <= 2`, two provider
 identities, two billing modes and pre/post effective timestamps, `check_formal.py`
-checks 480 concrete states against independent integer-cent arithmetic.
+checks 1,440 concrete states, including missing, Standard, and Fast tier.
+Only validated positional arguments reach the disposable PostgreSQL
+`pg_temp.astra_standard_cost` function. The Python package does not calculate
+cost. The SQL uses exact `numeric` multiplication by `0.000001` so it
+preserves all 18 possible decimal places, with no invoice rounding. The caller
+passes the tuple from `prepare_api_standard` as the six bound SQL parameters,
+or executes nothing when the tuple is absent. Never call the arithmetic
+helper with unvalidated inputs. The node verification adapter provides a
+complete example without a live database connection.
+
+The independent integer-cent oracle checks each result; a separate exact
+rational checks the reviewer boundary (maximum safe token integer and a
+catalog rate with 18 integer and 12 fractional digits). The SQL scale
+mutation is executed and rejected. Tests, model, and negative controls mark
+fabricated route and usage evidence as `synthetic: true` in an outer wrapper;
+the marker never enters the billing payload. The marker verifier checks the
+three primary fixture producers and rejects nine seeded structural mutations.
 This is finite-state exploration, not an unbounded proof of Codex or provider
 billing. The five negative controls reject double reasoning, requested-provider
 fallback, subscription mispricing, long-context short-rate reuse and unsupported
@@ -52,9 +70,19 @@ cache-write pricing.
 
 ```sh
 PYTHONPATH=src python -m pytest -q tests/test_preview_model_billing.py
-PYTHONPATH=src python verification/astra-pricing/check_formal.py
+PYTHONPATH=src python verification/astra-pricing/check_fixture_metadata.py
+ASTRA_PGLITE_MODULE=/absolute/path/to/node_modules/@electric-sql/pglite \
+  PYTHONPATH=src python verification/astra-pricing/check_formal.py
 PYTHONPATH=src python verification/astra-pricing/mutation_controls.py
 ```
+
+Verification result: Ruff passed; 19 targeted unit tests, all 1,440 bounded
+states plus the exact precision boundary, five billing negative controls,
+nine metadata negative controls, and the executed SQL scale mutant were
+checked offline with PGlite 0.6.3 (PostgreSQL compiled to WebAssembly). Use a
+preinstalled copy of that version; this adds no package dependency, CI
+workflow, native DB setup, or access to provider data. Native PostgreSQL,
+native Windows, and real usage/provider billing were not verified here.
 
 Windows fixture-only harness: `verification/astra-pricing/Test-Offline.ps1`.
 Do not activate the new price row in DB without source invoice evidence for
@@ -75,13 +103,14 @@ uv run ruff check src tests
 python - <<'PY'
 import ast
 import subprocess
-from pathlib import Path
 
 path = "tests/test_preview_model_billing.py"
 old = subprocess.check_output([
     "git", "show", "33a7c116d5280b3e980cd2571d95dca9548ee1bd:" + path
 ])
-new = Path(path).read_bytes()
+new = subprocess.check_output([
+    "git", "show", "ee5214d3e71b6b6fc959e24b0efec61581039490:" + path
+])
 
 def structure(source):
     return ast.dump(ast.parse(source), include_attributes=False)
