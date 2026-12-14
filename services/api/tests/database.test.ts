@@ -1,7 +1,8 @@
+import {admittedDashboardSql} from '../src/dashboard-admission.mjs';
 import {beforeAll,afterAll,beforeEach,describe,it,expect} from 'vitest';
 import pg from 'pg';
 import {migrate} from '../../../scripts/migrate.js';
-import {tcpDatabase} from '../src/database.js';
+import {dashboardQuery,tcpDatabase} from '../src/database.js';
 import {createHandler,digest,type Env} from '../src/index.js';
 import {batch,environment,event,fixture,seed} from './helpers.js';
 
@@ -63,6 +64,34 @@ describe.skipIf(!enabled)('real PostgreSQL migrations, ingestion and NUMERIC cos
       {project_label:null,group_key:'synthetic-model',currency:'USD',known_amount:'0.029600000000',priced_events:'1',unpriced_events:'0'},
       {project_label:null,group_key:'synthetic-model',currency:null,known_amount:null,priced_events:'0',unpriced_events:'1'},
     ]);
+  });
+  it('bounds dashboard work across separate transactions and leaves ingestion available',async()=>{
+    const holders: pg.PoolClient[] = [];
+    try {
+      holders.push(await pool.connect());
+      holders.push(await pool.connect());
+      for (const client of holders) {
+        await client.query('BEGIN READ ONLY');
+        const admitted = await client.query(admittedDashboardSql('SELECT $1::text AS label'),['synthetic']);
+        expect(admitted.rows).toEqual([{report_rows:[{label:'synthetic'}]}]);
+      }
+      const db = tcpDatabase(pool);
+      await expect(dashboardQuery(db,'SELECT $1::text AS label',['synthetic']))
+        .rejects.toThrow('dashboard_capacity');
+      const {rows} = await pool.query('EXPLAIN (ANALYZE, FORMAT JSON) '+
+        admittedDashboardSql('SELECT event_id FROM telemetry_events'));
+      const plan=rows[0]['QUERY PLAN'][0].Plan;
+      expect(plan.Plans.length).toBeGreaterThan(0);
+      expect(plan.Plans.every((node:Record<string,unknown>)=>node['Actual Loops']===0)).toBe(true);
+      expect((await ingest([event()]))[0].status).toBe('accepted');
+      await holders[0]!.query('COMMIT');
+      await expect(dashboardQuery(db,'SELECT $1::text AS label',['room again']))
+        .resolves.toEqual([{label:'room again'}]);
+    } finally {
+      for (const client of holders) {
+        try { await client.query('ROLLBACK'); } finally { client.release(); }
+      }
+    }
   });
   it('concurrent identical events commit once and ACK safely',async()=>{
     const a=event();

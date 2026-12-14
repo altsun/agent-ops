@@ -1,5 +1,6 @@
 import {neon} from '@neondatabase/serverless';
 import type {Pool} from 'pg';
+import {admittedDashboardSql,unwrapDashboardRows} from './dashboard-admission.mjs';
 import {DASHBOARD_MAX_PAGE,DASHBOARD_PAGE_SIZE} from '../../dashboard/report-policy.mjs';
 
 export type Row = Record<string, unknown>;
@@ -23,9 +24,9 @@ export function neonDashboardDatabase(url: string): Database {
     ...neonDatabase(url),
     dashboardQuery: async (text, params) => {
       const [, rows] = await sql.transaction(
-        tx => [tx.query(dashboardTimeout), tx.query(text, params)], {readOnly:true},
+        tx => [tx.query(dashboardTimeout), tx.query(admittedDashboardSql(text), params)], {readOnly:true},
       );
-      return rows as Row[];
+      return unwrapDashboardRows(rows as Row[]) as Row[];
     },
   };
 }
@@ -39,9 +40,10 @@ export function tcpDatabase(pool: Pool): Database {
       try {
         await client.query('BEGIN READ ONLY');
         await client.query(dashboardTimeout);
-        const {rows} = await client.query(text,params);
+        const {rows} = await client.query(admittedDashboardSql(text),params);
+        const result = unwrapDashboardRows(rows) as Row[];
         await client.query('COMMIT');
-        return rows;
+        return result;
       } catch (error) {
         try { await client.query('ROLLBACK'); } catch { broken = true; }
         throw error;

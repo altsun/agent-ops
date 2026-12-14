@@ -136,6 +136,36 @@ uses a read-only ordered batch; TCP uses an explicitly pinned pool connection
 and rolls back a failed transaction before returning it. Legacy report and
 ingest queries keep their existing path. The timeout bounds a server statement,
 not queueing, connection setup, concurrent requests, or production latency.
+After authorization, each API handler admits at most two dashboard requests
+before calling either database adapter; it rejects excess work without an
+application queue. Both adapters also share two PostgreSQL transaction-level
+advisory slots per database (`(1095713875, 1)` and `(1095713875, 2)`). This
+two-integer namespace does not overlap the existing ingestion and management
+bigint keys. When both slots are held, the report subquery is not executed
+and the API returns the same private, non-cacheable 503 as a timeout. A valid
+empty report remains distinct. PostgreSQL holds the slot until the transaction
+settles, even if the client stops waiting. The concurrent usage and cost requests
+from a single refresh fit the budget when idle.
+
+This caps report execution, not total connections or admission-check traffic
+across API isolates. PostgreSQL still plans the statement and may acquire
+relation locks while planning. This is not workload isolation: before enabling
+live access, verify ingestion latency and connection headroom under overlapping
+requests in an isolated environment.
+
+Run `node verification/private-dashboard/admission-check.mjs` for the bounded
+model: four synthetic requests in two instances, two shared slots and
+disconnect/settlement interleavings. It passed 328 states and 1,148 transitions;
+the per-instance-only and release-on-disconnect controls were both rejected.
+The model does not prove driver or provider behavior. The real PostgreSQL CI
+test in `services/api/tests/database.test.ts` holds both slots on distinct
+connections, verifies `EXPLAIN ANALYZE` visits no report execution node on
+rejection, confirms ingestion is still accepted, and checks admission resumes
+on commit. Run via `npm run test:integration` with an isolated migrated
+`_test` database and `ENVIRONMENT=test`. The mocked Neon batch verifies that
+the same admission SQL runs inside the timed read-only batch; no live Neon,
+Cloudflare, connection-saturation, or production workload measurements were made.
+
 A timeout returns the same private, generic 503 as other report failures.
 
 ```sh

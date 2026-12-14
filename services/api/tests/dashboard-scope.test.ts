@@ -42,6 +42,32 @@ async function fixture() {
   return {send,query,dashboardQuery,handler,env};
 }
 describe('private dashboard-only capability',()=>{
+  test('returns a private 503 before reaching the adapter when both local slots are occupied',async()=>{
+    const {send,dashboardQuery}=await fixture();
+    const record={id:'11111111-1111-4111-8111-111111111111',slug:'Demo'};
+    let markEntered=()=>{}, unblock=()=>{};
+    const entered=new Promise<void>(resolve=>{markEntered=resolve;});
+    const release=new Promise<void>(resolve=>{unblock=resolve;});
+    dashboardQuery.mockImplementation(async ()=>{
+      if (dashboardQuery.mock.calls.length===2) markEntered();
+      await release;
+      return [record];
+    });
+    const path='/v1/dashboard/projects';
+    const pending=[send(path),send(path)];
+    try {
+      await entered;
+      const rejected=await send(path);
+      expect(rejected.status).toBe(503);
+      expect(rejected.headers.get('cache-control')).toBe('private, no-store');
+      await expect(rejected.json()).resolves.toEqual({code:'service_unavailable'});
+      expect(dashboardQuery).toHaveBeenCalledTimes(2);
+    } finally {
+      unblock();
+      await expect(Promise.all(pending).then(r=>r.map(v=>v.status))).resolves.toEqual([200,200]);
+    }
+    expect((await send(path)).status).toBe(200);
+  });
   test('admits only summaries and project labels with field projection',async()=>{
     const {send,query,dashboardQuery}=await fixture();
     const summary=await send(`/v1/dashboard/usage?${filters}`);

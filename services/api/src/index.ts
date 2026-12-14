@@ -1,3 +1,4 @@
+import {makeDashboardAdmission} from './dashboard-admission.mjs';
 import eventValidator from './validation/telemetry-event.cjs';
 import requestValidator from './validation/ingest-request.cjs';
 import dashboardValidator from './validation/dashboard-response.cjs';
@@ -65,6 +66,7 @@ async function boundedBody(request: Request): Promise<string|null> {
 }
 
 export function createHandler(database?: Database, clock: () => Date = () => new Date()) {
+  const admitDashboard = makeDashboardAdmission();
   return async (request: Request, env: Env): Promise<Response> => {
     const url=new URL(request.url);
     if(request.method==='GET' && url.pathname==='/healthz')
@@ -82,16 +84,18 @@ export function createHandler(database?: Database, clock: () => Date = () => new
       if (key.scopes.includes(DASHBOARD_SCOPE) || url.pathname.startsWith(DASHBOARD_PREFIX)) {
         const permit = dashboardReadPolicy(request.method, url, key, clock());
         if (!permit) return dashboardJson({code:'forbidden'},403);
-        const reportDb = database??neonDashboardDatabase(env.DATABASE_URL);
-        if (permit.kind === 'projects') {
-          const rows = await dashboardQuery(reportDb,'SELECT id,slug FROM projects ORDER BY id LIMIT 1000', []);
-          return dashboardJson({schema_version:1,rows: rows.map(({id,slug}) => ({id,slug})), limit:1000});
-        }
-        const usage = permit.kind === 'usage';
-        const {from,to,group,page} = permit;
-        const report = await dashboardReport(reportDb,permit.kind,{from,to,group,page,timezone:DASHBOARD_TIMEZONE});
-        return dashboardJson({schema_version:1,metric:usage?'usage':'api_equivalent',from,to,timezone:DASHBOARD_TIMEZONE,
-          coverage:'received_events_only',...report});
+        return await admitDashboard(async () => {
+          const reportDb = database??neonDashboardDatabase(env.DATABASE_URL);
+          if (permit.kind === 'projects') {
+            const rows = await dashboardQuery(reportDb,'SELECT id,slug FROM projects ORDER BY id LIMIT 1000', []);
+            return dashboardJson({schema_version:1,rows: rows.map(({id,slug}) => ({id,slug})), limit:1000});
+          }
+          const usage = permit.kind === 'usage';
+          const {from,to,group,page} = permit;
+          const report = await dashboardReport(reportDb,permit.kind,{from,to,group,page,timezone:DASHBOARD_TIMEZONE});
+          return dashboardJson({schema_version:1,metric:usage?'usage':'api_equivalent',from,to,timezone:DASHBOARD_TIMEZONE,
+            coverage:'received_events_only',...report});
+        });
       }
       if(request.method==='POST' && managementWrites.includes(url.pathname)) {
         if(!key.scopes.includes('admin:write')) return json({code:'forbidden'},403);

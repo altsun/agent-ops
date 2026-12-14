@@ -1,3 +1,4 @@
+import "./admission-check.mjs";
 // Bounded oracle over request/auth/route classes; calls the real Worker handler.
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
