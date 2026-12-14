@@ -146,6 +146,38 @@ def test_independent_devices_render_identical_managed_outputs(
     assert journals[0] != journals[1]
 
 
+@pytest.mark.parametrize("profile", ["default", "backend-python", "backend-typescript"])
+def test_shared_verification_rule_distribution(catalog, profile):
+    source, project = catalog
+    manifest = project / ".agentops.yaml"
+    original = manifest.read_text(encoding="utf-8").replace("backend-python", profile)
+    manifest.write_text(original, encoding="utf-8")
+    rule = (source / "catalog/rules/core/verification.md").read_text(encoding="utf-8").rstrip()
+    first = resolve(source, project)
+    assert first["files"]["AGENTS.md"].count(rule) == 1
+    distribute(project, first, dry_run=False)
+    assert config_status(project)["status"] == "synced"
+    assert (project / "AGENTS.md").read_text(encoding="utf-8").count(rule) == 1
+    assert distribute(project, first) == ""
+
+    manifest.write_text(original + "rules:\n  include: [core/verification]\n", encoding="utf-8")
+    assert resolve(source, project) == first  # Explicit include does not duplicate the rule.
+
+    manifest.write_text(original + "rules:\n  exclude: [core/verification]\n", encoding="utf-8")
+    excluded = resolve(source, project)
+    assert rule not in excluded["files"]["AGENTS.md"]
+    assert excluded["config_revision"] != first["config_revision"]
+    distribute(project, excluded, dry_run=False)
+    assert rule not in (project / "AGENTS.md").read_text(encoding="utf-8")
+    assert config_status(project)["status"] == "synced"
+
+    manifest.write_text(original, encoding="utf-8")
+    assert resolve(source, project) == first
+    distribute(project, first, dry_run=False)
+    assert (project / "AGENTS.md").read_text(encoding="utf-8").count(rule) == 1
+    assert config_status(project)["status"] == "synced"
+
+
 def test_preview_adopt_drift_and_manual_preservation(catalog):
     source, project = catalog
     agents = project / "AGENTS.md"
