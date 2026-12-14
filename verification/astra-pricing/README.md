@@ -60,3 +60,37 @@ Windows fixture-only harness: `verification/astra-pricing/Test-Offline.ps1`.
 Do not activate the new price row in DB without source invoice evidence for
 actual billing timestamp and active tier; do not equate API estimates to Codex
 included usage. No provider connection is made by this candidate.
+
+## CI import-layout repair
+
+The Ubuntu job initially stopped at Ruff 0.17.7 rule I001. The repair removes
+one blank line before the first test constant. It does not change imports,
+expected results, catalog data, or estimator code. Ruff passed on the
+prototype source/test, as did 18 targeted tests and the existing 480-state
+oracle and five negative controls. Verify the test's unchanged Python AST
+(ignoring source-location attributes) and reject a changed price assertion:
+
+```sh
+uv run ruff check src tests
+python - <<'PY'
+import ast
+import subprocess
+from pathlib import Path
+
+path = "tests/test_preview_model_billing.py"
+old = subprocess.check_output([
+    "git", "show", "33a7c116d5280b3e980cd2571d95dca9548ee1bd:" + path
+])
+new = Path(path).read_bytes()
+
+def structure(source):
+    return ast.dump(ast.parse(source), include_attributes=False)
+
+assert structure(old) == structure(new)
+assert structure(old) != structure(new.replace(b'2.84', b'2.85', 1))
+PY
+```
+
+Run from a checkout containing the original PR commit. The AST check proves
+only structural equivalence for this formatting repair, not a provider
+billing contract or native Windows behavior.

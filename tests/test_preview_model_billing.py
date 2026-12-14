@@ -9,7 +9,6 @@ import pytest
 
 from agentops.preview_model_billing import estimate_api_standard, select_price
 
-
 CONFIG = Path(__file__).resolve().parents[1] / "config" / "pricing.openai.2026-12-14.json"
 PRICES = json.loads(CONFIG.read_text())["prices"]
 AT = "2026-12-14T03:00:00+00:00"
