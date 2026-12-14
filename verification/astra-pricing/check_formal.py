@@ -50,6 +50,33 @@ def main() -> None:
                         expected.append(Fraction(cents_micro, 100_000_000) if eligible else None)
     assert len(arguments) == 1440
 
+    # Supply a verified row for every route, so a catalog miss cannot mask a
+    # scope-gate failure. The oracle is independent of the selector constants.
+    scope_cases = 0
+    for given_provider, model, count in product(
+        ('openai', 'vertex'),
+        ('gpt-6.3-astra', 'gpt-6.2-astra', 'some-other-model'),
+        (1, 272_000, 272_001, 300_000),
+    ):
+        evidence = {
+            'synthetic': True,
+            'route': {**route, 'actual_provider': given_provider, 'actual_model': model},
+            'usage': {**usage, 'input_tokens': count, 'cached_input_tokens': 0},
+        }
+        args = prepare_api_standard(
+            evidence['route'], evidence['usage'],
+            [{**PRICES[0], 'model_provider': given_provider, 'model_id': model}],
+            '2026-12-14T02:49:00Z', billing_mode='api', tier='standard',
+        )
+        allowed = given_provider == 'openai' and model == 'gpt-6.3-astra' and count <= 272_000
+        assert (args is not None) == allowed, (given_provider, model, count)
+        arguments.append(args)
+        expected.append(Fraction(800 * count + 4000 * usage['output_tokens'], 100_000_000)
+                        if allowed else None)
+        scope_cases += 1
+    assert scope_cases == 24
+
+
     # Cross the former Decimal context limit using schema-max precision and count.
     rate = '999999999999999999.123456789012'
     boundary = {'synthetic': True, 'usage': {
@@ -73,7 +100,8 @@ def main() -> None:
     wrong = [None if amount is None else Fraction(amount) for amount in rows['wrongScale']]
     assert unpack == expected
     assert wrong != expected and wrong[-1] == 10 * exact_large
-    print('BOUNDED_MODEL_PASS 1440 states + 1 precision boundary; SQL scale mutant rejected')
+    print('BOUNDED_MODEL_PASS 1440 tariff states + 24 scope states + 1 precision boundary; '
+          'SQL scale mutant rejected')
 
 
 if __name__ == '__main__':

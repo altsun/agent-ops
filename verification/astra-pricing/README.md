@@ -64,7 +64,7 @@ fabricated route and usage evidence as `synthetic: true` in an outer wrapper;
 the marker never enters the billing payload. The marker verifier checks the
 three primary fixture producers and rejects nine seeded structural mutations.
 This is finite-state exploration, not an unbounded proof of Codex or provider
-billing. The five negative controls reject double reasoning, requested-provider
+billing. The five negative billing cases check double reasoning, requested-provider
 fallback, subscription mispricing, long-context short-rate reuse and unsupported
 cache-write pricing.
 
@@ -76,8 +76,8 @@ ASTRA_PGLITE_MODULE=/absolute/path/to/node_modules/@electric-sql/pglite \
 PYTHONPATH=src python verification/astra-pricing/mutation_controls.py
 ```
 
-Verification result: Ruff passed; 19 targeted unit tests, all 1,440 bounded
-states plus the exact precision boundary, five billing negative controls,
+Verification result: Ruff passed; 23 targeted unit tests, all 1,440 tariff
+states, 24 additional route-scope states, the exact precision boundary, five negative billing cases,
 nine metadata negative controls, and the executed SQL scale mutant were
 checked offline with PGlite 0.6.3 (PostgreSQL compiled to WebAssembly). Use a
 preinstalled copy of that version; this adds no package dependency, CI
@@ -123,3 +123,29 @@ PY
 Run from a checkout containing the original PR commit. The AST check proves
 only structural equivalence for this formatting repair, not a provider
 billing contract or native Windows behavior.
+
+## Prototype scope and coverage evidence
+
+The quote preparation entry point accepts only the attested OpenAI GPT-6.3
+Astra pair. Even a valid matching catalog row cannot enable GPT-6.2,
+another model, or another provider. The 24 scope cases exercise matching
+catalog entries across three model IDs, two providers, and both sides of
+the 272,000-token Standard limit. The checker fails when the previous
+quote preparation module is used with the new test matrix, despite the
+price row being marked verified. The general date-window lookup itself is
+unchanged. To reproduce the prior behavior as a negative control:
+
+```sh
+previous=$(mktemp -d)
+mkdir -p "$previous/agentops"
+touch "$previous/agentops/__init__.py"
+git show b04b30eac3bb9fdc730d4fa53a00cf73a8fbe7be:src/agentops/preview_model_billing.py \
+  > "$previous/agentops/preview_model_billing.py"
+# Expected to fail the scope assertion, before invoking the SQL adapter.
+PYTHONPATH="$previous:src" python verification/astra-pricing/check_formal.py
+```
+
+Coverage is not measured by these commands and no coverage plugin is
+required. The five negative billing cases exercise the existing estimator;
+only the explicitly executed wrong SQL scale and the verifier's seeded
+fixture-metadata mutations are reported as mutation controls.

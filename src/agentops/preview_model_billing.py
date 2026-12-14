@@ -12,6 +12,8 @@ from decimal import Decimal
 from typing import Any, NamedTuple
 
 MAX_TOKENS = 2**53 - 1
+SUPPORTED_MODEL = "gpt-6.3-astra"
+STANDARD_MAX_INPUT_TOKENS = 272_000
 RATE = re.compile(r"(?:0|[1-9][0-9]{0,17})(?:\.[0-9]{1,12})?")
 
 
@@ -79,7 +81,8 @@ def prepare_api_standard(route: dict[str, Any], usage: dict[str, Any],
     if route.get("provider_attested") is not True:
         return None
     provider, model = route.get("actual_provider"), route.get("actual_model")
-    if not isinstance(provider, str) or not isinstance(model, str):
+    if (not isinstance(provider, str) or not isinstance(model, str)
+            or (provider, model) != ("openai", SUPPORTED_MODEL)):
         return None
     row = select_price(prices, provider, model, at)
     if row is None or row.get("currency") != "USD" or row.get("verification_status") != "verified":
@@ -88,7 +91,7 @@ def prepare_api_standard(route: dict[str, Any], usage: dict[str, Any],
         inp, out = _count(usage["input_tokens"]), _count(usage["output_tokens"])
         # The official long-context rate applies to the ENTIRE request above
         # 272K input, regardless of caller-supplied context_class.
-        if model == "gpt-6.3-astra" and inp > 272_000:
+        if inp > STANDARD_MAX_INPUT_TOKENS:
             return None
         cache = _count(usage["cached_input_tokens"])
         write = _count(usage["cache_write_input_tokens"])

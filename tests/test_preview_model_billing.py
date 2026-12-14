@@ -56,6 +56,23 @@ def test_unknown_tier_fails_closed_even_with_attested_model():
     assert prepare_api_standard(ROUTE, USAGE, PRICES, AT, billing_mode="api") is None
 
 
+@pytest.mark.parametrize("provider,model", [
+    ("openai", "gpt-6.2-astra"),
+    ("vertex", "gpt-6.3-astra"),
+])
+@pytest.mark.parametrize("input_tokens", [200_000, 300_000])
+def test_out_of_scope_route_has_no_cost_even_with_matching_verified_price(
+    provider, model, input_tokens,
+):
+    route = {**ROUTE, "actual_provider": provider, "actual_model": model}
+    prices = [{**PRICES[0], "model_provider": provider, "model_id": model}]
+    assert select_price(prices, provider, model, AT) == prices[0]
+    assert prepare_api_standard(
+        route, {**USAGE, "input_tokens": input_tokens}, prices, AT,
+        billing_mode="api", tier="standard",
+    ) is None
+
+
 def test_half_open_price_window():
     assert select_price(PRICES, "openai", "gpt-6.3-astra", "2026-12-14T02:48:59Z") is None
     assert select_price(PRICES, "openai", "gpt-6.3-astra", "2026-12-14T02:49:00Z")

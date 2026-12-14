@@ -11,7 +11,7 @@ try {
     python verification/astra-pricing/check_formal.py
     if ($LASTEXITCODE -ne 0) { throw 'FORMAL_FIXTURE_FAILED' }
     python verification/astra-pricing/mutation_controls.py
-    if ($LASTEXITCODE -ne 0) { throw 'MUTANTS_NOT_REJECTED' }
+    if ($LASTEXITCODE -ne 0) { throw 'BILLING_NEGATIVE_CASE_FAILED' }
     Write-Output 'FIXTURE_PASS_NOT_NATIVE'
 } finally {
     Pop-Location
