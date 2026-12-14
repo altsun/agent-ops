@@ -50,15 +50,62 @@ not add a route to the existing API worker or enable public preview URLs.
    issues GETs to `/v1/dashboard/usage` and `/v1/dashboard/costs`; both
    must support the paged response before the Worker is switched to live.
    Requests never follow redirects. An upstream error never falls back to demo data.
-5. To stop reads, remove live mode or revoke the dashboard credential; to
-   remove phone access, disable the route as well. Keep the API, CLI, capture
-   hooks, and database independent.
+5. **Disable the dashboard** by switching the Worker to synthetic mode or
+   removing its live route. Remove the dashboard hostname if phone access
+   should stop entirely. This does not revoke the API credential.
+6. **Contain a suspected credential exposure** by revoking the dedicated
+   dashboard token in the Agent Ops API's serving registry on every active
+   deployment. Removing the Worker secret, disabling live mode, or detaching
+   the hostname does not stop direct API requests. Confirm the serving API
+   returns `401` for the revoked token and that legacy token scopes still
+   work; rehearse this with synthetic credentials on an isolated API first.
+   Revocation blocks new authorization checks after the updated registry is
+   active; it does not cancel already admitted requests or retract data.
+   Rotate the dashboard credential only if and when live access is approved
+   again. Keep the API, CLI, capture hooks, and database independent.
 
 No Cloudflare resources, live tokens, routes, or database connections were
 created or used in this change. Native Access and phone-login acceptance must
 be verified at the synthetic hostname before enabling the live credential.
 
 ## Verification
+
+### Shutdown and credential containment
+
+This model assumes an otherwise permitted request and that the API has loaded
+the registry shown in the model. A Worker-only stop is not containment for
+direct requests. Check the eight control combinations and the counterexample:
+
+```sh
+node --input-type=module <<'JS'
+const readPaths = (routeAttached, liveMode, apiRevoked) => ({
+  worker: routeAttached && liveMode && !apiRevoked,
+  direct: !apiRevoked,
+});
+
+let cases = 0;
+for (const route of [false, true]) {
+  for (const live of [false, true]) {
+    for (const revoked of [false, true]) {
+      const got = readPaths(route, live, revoked);
+      if (got.direct !== !revoked ||
+          got.worker !== (!revoked && route && live)) throw Error('invalid stop state');
+      cases++;
+    }
+  }
+}
+const detached = readPaths(false, false, false);
+if (cases !== 8 || detached.worker || !detached.direct) throw Error('missing counterexample');
+console.log('8 stop states checked; Worker-only containment rejected.');
+JS
+```
+
+The eight cases passed. For implementation evidence, the dashboard scope
+suite (`npx vitest run services/api/tests/dashboard-scope.test.ts`) checks
+that a revoked synthetic token returns `401`; the Worker regression suite
+(`node --test verification/private-dashboard/regression.mjs`) checks that
+synthetic mode performs no upstream fetches. This is not a bound on
+configuration propagation or an acceptance test for live incident response.
 
 ```sh
 npm run test:dashboard
