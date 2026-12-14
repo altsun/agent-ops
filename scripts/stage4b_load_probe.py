@@ -43,7 +43,8 @@ def summary(values):
 def gate_call(pg, sql):
     # Explicitly acquire the SAME transaction lock before the production-shaped
     # statement. Reacquisition inside the real function is transaction-reentrant.
-    # The post-COMMIT timestamp bounds hold time from above, not exact release.
+    # The pre-lock-to-post-COMMIT interval conservatively bounds lock hold.
+    # The post-acquisition sample omits scheduling delay after acquisition.
     start = time.perf_counter()
     rows = pg("BEGIN;\nSELECT 'before|'||clock_timestamp();\n"
               "SELECT deepseek_offline.lock_gate();\n"
@@ -65,7 +66,8 @@ def gate_call(pg, sql):
         return (stamps[b] - stamps[a]).total_seconds() * 1000
     return payloads[0], {
         'gate_wait_ms': ms('before', 'acquired'),
-        'gate_hold_upper_ms': ms('acquired', 'committed'),
+        'gate_hold_bound_incl_wait_ms': ms('before', 'committed'),
+        'gate_hold_estimate_ms': ms('acquired', 'committed'),
         'statement_ms': ms('acquired', 'finished'),
         'wall_ms': (time.perf_counter() - start) * 1000,
     }
@@ -413,7 +415,10 @@ def test_stage4b_probe(pg, s3):
                             'events_per_second': (n - 1000) / drain_s,
                             'nonempty_batches': len(nonempty),
                             'gate_wait_ms': summary([b['gate_wait_ms'] for b in nonempty]),
-                            'gate_hold_upper_ms': summary([b['gate_hold_upper_ms'] for b in nonempty]),
+                            'gate_hold_bound_incl_wait_ms': summary(
+                                [b['gate_hold_bound_incl_wait_ms'] for b in nonempty]),
+                            'gate_hold_estimate_ms': summary(
+                                [b['gate_hold_estimate_ms'] for b in nonempty]),
                             'wall_ms': summary([b['wall_ms'] for b in nonempty])}
         pg('ANALYZE public.telemetry_events; ANALYZE public.cost_evaluations; '
            'ANALYZE deepseek_offline.decisions;')

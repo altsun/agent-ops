@@ -18,7 +18,7 @@ def test_nearest_rank_percentile(probe):
     assert result == {'samples': 20, 'min': 1, 'p50': 10.5, 'p95_nearest_rank': 19, 'max': 20}
 
 
-def test_gate_timing_includes_commit(probe):
+def test_gate_timing_includes_wait_and_commit(probe):
     def fake_pg(sql):
         assert 'deepseek_offline.lock_gate()' in sql
         assert sql.index('lock_gate()') < sql.index('SELECT example()')
@@ -34,7 +34,9 @@ def test_gate_timing_includes_commit(probe):
     assert result == {'scanned': 1000}
     assert timing['gate_wait_ms'] == 100
     assert timing['statement_ms'] == 150
-    assert timing['gate_hold_upper_ms'] == 200
+    assert timing['gate_hold_bound_incl_wait_ms'] == 300
+    assert timing['gate_hold_estimate_ms'] == 200
+    assert 'gate_hold_upper_ms' not in timing
 
 
 def test_explain_prepared_statement_rolled_back(probe):

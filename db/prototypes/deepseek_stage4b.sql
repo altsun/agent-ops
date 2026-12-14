@@ -64,8 +64,9 @@ CREATE OR REPLACE VIEW public.current_cost_evaluations AS
   CASE WHEN gate.visible THEN c.currency ELSE NULL END AS currency,
   CASE WHEN gate.visible THEN c.price_id ELSE NULL END AS price_id,
   c.calculator_version,
-  CASE WHEN gate.visible THEN c.assumptions ELSE c.assumptions||jsonb_build_object(
-    'stage4_pending_reprice',true,'deepseek',
+  CASE WHEN gate.visible THEN c.assumptions ELSE
+   (CASE WHEN jsonb_typeof(c.assumptions)='object' THEN c.assumptions ELSE '{}'::jsonb END)||
+   jsonb_build_object('stage4_pending_reprice',true,'deepseek',
     (CASE WHEN jsonb_typeof(c.assumptions->'deepseek')='object'
      THEN c.assumptions->'deepseek' ELSE '{}'::jsonb END)||
     jsonb_build_object('status','unpriced','amount',NULL,'currency',NULL,

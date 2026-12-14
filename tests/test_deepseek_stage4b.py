@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from decimal import Decimal
 from pathlib import Path
 
@@ -52,6 +53,80 @@ def binary(name):
     )), None)
 
 
+PG_PORT = 55439
+
+
+def configure_cluster(data, sock, port=PG_PORT):
+    conf = Path(data) / 'postgresql.conf'
+    escaped = str(sock).replace('\\', '\\\\').replace("'", "\\'")
+    with conf.open('a', encoding='utf-8') as handle:
+        handle.write(
+            '\n# Stage 4B disposable socket-only test cluster\n'
+            "listen_addresses = ''\n"
+            f"unix_socket_directories = '{escaped}'\n"
+            f'port = {port}\n'
+        )
+
+
+def start_cluster(pg_ctl, data, log, env):
+    subprocess.run([pg_ctl, '-D', str(data), '-l', str(log), '-w', 'start'],
+                   env=env, check=True, capture_output=True, timeout=60)
+
+
+def stop_cluster(pg_ctl, data, env, mode='immediate'):
+    # A failed start can leave a postmaster behind; ignore an already-stopped server.
+    return subprocess.run([pg_ctl, '-D', str(data), '-m', mode, '-w', 'stop'],
+                          env=env, check=False, capture_output=True, timeout=60)
+
+
+@contextmanager
+def running_cluster(pg_ctl, data, log, env):
+    failed = False
+    try:
+        start_cluster(pg_ctl, data, log, env)
+        yield
+    except BaseException:
+        failed = True
+        raise
+    finally:
+        try:
+            stop_cluster(pg_ctl, data, env)
+        except (OSError, subprocess.SubprocessError):
+            if not failed:
+                raise
+
+
+def test_cluster_config_preserves_socket_path(tmp_path):
+    data = tmp_path / 'data'
+    data.mkdir()
+    conf = data / 'postgresql.conf'
+    conf.write_text('# synthetic\n', encoding='utf-8')
+    configure_cluster(data, "/tmp/stage4b work/it's/sock")
+    text = conf.read_text(encoding='utf-8')
+    assert "listen_addresses = ''" in text
+    assert r"unix_socket_directories = '/tmp/stage4b work/it\'s/sock'" in text
+    assert 'port = 55439' in text
+
+
+def test_running_cluster_cleans_up_after_start_failure(monkeypatch):
+    calls = []
+    start_error = subprocess.CalledProcessError(1, 'pg_ctl', stderr='not ready')
+
+    def fake_run(command, **kwargs):
+        calls.append((command, kwargs))
+        if command[-1] == 'start':
+            raise start_error
+        raise subprocess.TimeoutExpired(command, 60)
+
+    monkeypatch.setattr(subprocess, 'run', fake_run)
+    with pytest.raises(subprocess.CalledProcessError) as caught:
+        with running_cluster('pg_ctl', '/tmp/data', '/tmp/pg.log', {}):
+            pytest.fail('cluster unexpectedly became available')
+    assert caught.value is start_error
+    assert [call[0][-1] for call in calls] == ['start', 'stop']
+    assert calls[1][1]['check'] is False
+
+
 @pytest.fixture
 def pg():
     initdb, pg_ctl, psql = (binary(n) for n in ('initdb', 'pg_ctl', 'psql'))
@@ -60,15 +135,14 @@ def pg():
     env = {k: v for k, v in os.environ.items() if not k.startswith('PG') and k != 'DATABASE_URL'}
     with tempfile.TemporaryDirectory(prefix='ds-stage4b-') as tmp:
         data, sock = str(Path(tmp) / 'data'), str(Path(tmp) / 'sock')
+        log = str(Path(tmp) / 'pg.log')
         Path(sock).mkdir(mode=0o700)
         subprocess.run([initdb, '-D', data, '-A', 'trust', '-U', 'preview', '--no-locale'],
                        env=env, check=True, capture_output=True, timeout=60)
-        subprocess.run([pg_ctl, '-D', data, '-l', str(Path(tmp) / 'pg.log'),
-                        '-o', f"-k {sock} -h '' -p 55439", '-w', 'start'],
-                       env=env, check=True, capture_output=True, timeout=60)
-        try:
+        configure_cluster(data, sock)
+        with running_cluster(pg_ctl, data, log, env):
             command = [psql, '-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-h', sock,
-                       '-p', '55439', '-U', 'preview', '-d', 'postgres']
+                       '-p', str(PG_PORT), '-U', 'preview', '-d', 'postgres']
 
             def run(sql):
                 res = subprocess.run(command, input=sql, text=True, env=env,
@@ -77,11 +151,8 @@ def pg():
                 return res.stdout.strip().splitlines()
 
             def restart():
-                subprocess.run([pg_ctl, '-D', data, '-m', 'fast', '-w', 'stop'],
-                               env=env, check=True, capture_output=True, timeout=60)
-                subprocess.run([pg_ctl, '-D', data, '-l', str(Path(tmp) / 'pg.log'),
-                                '-o', f"-k {sock} -h '' -p 55439", '-w', 'start'],
-                               env=env, check=True, capture_output=True, timeout=60)
+                stop_cluster(pg_ctl, data, env, mode='fast')
+                start_cluster(pg_ctl, data, log, env)
 
             run.restart = restart
             migrations = sorted((ROOT / 'db/migrations').glob('*.sql'))
@@ -90,9 +161,6 @@ def pg():
                 + '\nCOMMIT;')
             run(build(stage4b=True))
             yield run
-        finally:
-            subprocess.run([pg_ctl, '-D', data, '-m', 'immediate', '-w', 'stop'],
-                           env=env, check=True, capture_output=True, timeout=60)
 
 
 @pytest.fixture
@@ -281,6 +349,32 @@ def test_postgresql_immediate_mask_correction_and_rollback(pg, s3):
        'DO $$ BEGIN BEGIN PERFORM deepseek_offline.advance_job(NULL,NULL); '
        "RAISE EXCEPTION 'unexpected_success'; EXCEPTION WHEN insufficient_privilege THEN NULL; "
        'END; END $$; RESET ROLE;')
+
+
+def test_postgresql_masked_view_discards_non_object_assumptions(pg, s3):
+    prepare(pg, s3)
+    event = s3.event(105)
+    assert s3.ingest(pg, [event])[0]['status'] == 'accepted'
+    authorize(pg, s3, event, 201)
+    s3.reprice(pg, 300)
+    assert s3.amount(pg, event) == ('priced', Decimal('0.004248'), 2)
+    pg(f"""INSERT INTO cost_evaluations(event_id,revision,calculation_run_id,metric,status,
+     amount,currency,price_id,assumptions)
+     VALUES('{event['event_id']}',3,gen_random_uuid(),'api_estimate','unpriced',
+      NULL,NULL,NULL,'[]'::jsonb);""")
+    raw = s3.scalar(pg, "SELECT to_jsonb(c) FROM cost_evaluations c WHERE "
+                     f"event_id='{event['event_id']}' AND revision=3;")
+    assert raw['status'] == 'priced' and raw['amount'] == Decimal('0.004248')
+    assert isinstance(raw['assumptions'], list)
+    assert Decimal(raw['assumptions'][0]['deepseek']['amount']) == Decimal('0.004248')
+    masked = s3.current(pg, event)
+    assert masked['status'] == 'unpriced' and masked['amount'] is None
+    assert masked['currency'] is None and masked['price_id'] is None
+    assert masked['assumptions'] == {
+        'stage4_pending_reprice': True,
+        'deepseek': {'status': 'unpriced', 'amount': None, 'currency': None,
+                     'reason': 'decision_changed_pending_reprice'},
+    }
 
 
 def seed_load(pg, s3, n):

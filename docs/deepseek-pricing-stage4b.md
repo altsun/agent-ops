@@ -116,9 +116,13 @@ and 100,000-event runs each reported two passing cases without skips,
 real report/budget SQL, unchanged priced history, rollback and late-failure
 atomicity, exact lost-ACK replay, graceful PostgreSQL restart, concurrent-worker
 serialization, no resurrection, and 300,000 total cost revisions after the 100k
-drain. Ordinary 100k drain throughput was 4,251.6 events/s; the per-batch
-gate-hold upper bound was 184.8 ms p50, 273.6 ms p95, and 343.9 ms max, while
-the revoke decision itself held the gate for 6.6 ms. Report p95 wall time was
+drain. Ordinary 100k drain throughput was 4,251.6 events/s. Recorded
+acquired-to-committed hold estimates were 184.8 ms p50, 273.6 ms p95, and
+343.9 ms max per batch, and 6.6 ms for the revoke decision itself. Those
+figures can omit scheduling delay after acquisition, so they are estimates;
+the harness now also records a conservative bound from before the lock request
+through commit that includes lock wait, but that metric was not part of this
+recorded run. Report p95 wall time was
 2,120 ms priced, 2,031 ms masked before workers, and 1,135 ms after drain;
 budget p95 was 2,200 ms, 2,248 ms, and 794 ms. These local measurements include
 psql startup/connection and parsing overhead, use only 20 samples, and are not

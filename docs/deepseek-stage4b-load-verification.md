@@ -21,7 +21,7 @@ If the locked environment is already installed, its Python executable can be use
 
 - `run.json`: reviewed commit, workload, runtime, individual pytest results, verification status. `verified` requires both requested tests to pass without skips and the measured scenario to complete. `original_100k_verified` additionally requires the 100k original test.
 - `pytest.log`, `junit.xml`: actual test evidence.
-- `metrics.json`: synthetic seed throughput; read latency samples (each includes local psql process/connection and result parsing); before/after revocation and final-drain phases; decision gate timing; per-batch gate wait, conservative hold upper bound, and wall time; drain throughput; forced contention; rollback / late failure; PostgreSQL restart and exact lost-ACK replay. `complete` stays false on failure. Normal drain throughput excludes the artificial contention and restart; includes local client and metric recording overhead.
+- `metrics.json`: synthetic seed throughput; read latency samples (each includes local psql process/connection and result parsing); before/after revocation and final-drain phases; decision gate timing; per-batch gate wait, conservative lock-hold bound including wait, acquired-to-commit hold estimate, and wall time; drain throughput; forced contention; rollback / late failure; PostgreSQL restart and exact lost-ACK replay. `complete` stays false on failure. Normal drain throughput excludes the artificial contention and restart; includes local client and metric recording overhead.
 - `*-plan.json`: `EXPLAIN (ANALYZE, BUFFERS, SETTINGS, FORMAT JSON)` for actual prepared report, budget function and its parameterized underlying aggregate, view, horizon, keyset, latest cost and decisions. The budget-function plan alone does not expose nested PL/pgSQL SPI statements; the extracted aggregate plan is a supplementary diagnostic. If contrib `auto_explain` is available, `*-budget-nested.log` contains nested execution plans >=50 ms (capped at 8 MiB); absence of a logged plan does not mean zero work. The extra EXPLAIN budget execution is rolled back.
 - `budget-function.sql`: actual function definition from the synthetic cluster.
 
@@ -29,7 +29,7 @@ If the locked environment is already installed, its Python executable can be use
 
 Require exactly 100,000 events in the original test and measured scenario; no skips; no stale live priced result after revoke; report and budget known amount NULL and missing 100,000; original priced history unchanged; exact single advancement under duplicate requests; rollback and injected ledger failure leave revisions/checkpoint/batches unchanged; restart preserves progress; drain revises all events exactly once (300,000 total cost revisions); no resurrection, correct replay, and zero work after completion. Review existing CI and concurrency semantics separately.
 
-Compare both workloads on identical hardware, PostgreSQL version/configuration, and sample count. Review actual rows, loops, buffers, temp spills, index usage on selective keyset/horizon/decision lookups; a full-scope report scan is not automatically an error. Measure the three read phases independently. Separate artificial contention from real batch hold time; the gate is explicitly pre-acquired in the instrumented transaction and the post-COMMIT timestamp gives an upper bound, not exact lock release. The fixture tests graceful restart (not host power-loss or distributed recovery). The workload is synthetic homogeneous Flash, not a forecast for production mix. p95 uses nearest-rank; with 20 samples it remains noisy. No agreed product SLO was supplied, so numbers require review rather than an invented pass threshold. If results are missing, skipped, or unexpectedly slow, do not mark the merge gate as satisfied.
+Compare both workloads on identical hardware, PostgreSQL version/configuration, and sample count. Review actual rows, loops, buffers, temp spills, index usage on selective keyset/horizon/decision lookups; a full-scope report scan is not automatically an error. Measure the three read phases independently. Separate artificial contention from real batch hold time. `gate_hold_bound_incl_wait_ms` spans the timestamp before the explicit lock request through post-COMMIT, so it conservatively bounds lock hold and includes lock wait; it is not the exact hold interval. `gate_hold_estimate_ms` spans the post-acquisition timestamp through post-COMMIT and can undercount hold when the backend is descheduled before that sample. `wall_ms` is the separate client wall time used with drain throughput. The fixture tests graceful restart (not host power-loss or distributed recovery). The workload is synthetic homogeneous Flash, not a forecast for production mix. p95 uses nearest-rank; with 20 samples it remains noisy. No agreed product SLO was supplied, so numbers require review rather than an invented pass threshold. If results are missing, skipped, or unexpectedly slow, do not mark the merge gate as satisfied.
 
 Stage 4A/C/D remain separate; production DeepSeek remains unpriced. Green benchmark results cannot authorize production pricing.
 
@@ -37,8 +37,10 @@ Stage 4A/C/D remain separate; production DeepSeek remains unpriced. Green benchm
 
 Measured source revision: `c557670efe6e177dfabad89ddb9f8e6d9e5e8372`, the merge
 of the PR branch with `main` at `98d8ae5ecb0cf65031fb1728d47c8881e32991f8`.
-Subsequent edits in this document add verification evidence only and do not
-change SQL, tests, or harness code.
+These measurements predate the harness timing correction: the recorded gate
+hold values are acquired-to-commit estimates, not the conservative
+`gate_hold_bound_incl_wait_ms` including lock wait. No new benchmark numbers
+are claimed for the corrected harness here.
 
 The clean checkout was mounted read-only into an ephemeral Debian 12 Linux
 container and run as non-root uid 997 with Python 3.12.16, pytest 9.2.0, and
@@ -82,8 +84,8 @@ and result parsing for every sample:
 | Seed time / throughput | 9.029 s / 1,107.7 events/s | 100.803 s / 992.0 events/s |
 | Ordinary drain time / throughput | 1.913 s / 4,704.6 events/s | 23.286 s / 4,251.6 events/s |
 | Non-empty drain batches | 10 | 99 |
-| Gate-hold upper bound p50 / p95 / max | 174.1 / 179.8 / 179.8 ms | 184.8 / 273.6 / 343.9 ms |
-| Revoke decision gate hold | 5.822 ms | 6.592 ms |
+| Gate-hold estimate (acquired → committed) p50 / p95 / max | 174.1 / 179.8 / 179.8 ms | 184.8 / 273.6 / 343.9 ms |
+| Revoke decision hold estimate (acquired → committed) | 5.822 ms | 6.592 ms |
 | Graceful PostgreSQL restart | 0.613 s | 0.526 s |
 | Lost-ACK replay after restart (wall) | 28.814 ms | 30.968 ms |
 | Rollback check | 269.3 ms | 324.2 ms |
