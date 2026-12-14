@@ -1,4 +1,4 @@
 rules:
-  include: [core/coding, core/security, core/git]
+  include: [core/coding, core/security, core/git, core/verification]
 skills:
   include: [implement-feature, fix-bug, code-review, write-tests]
