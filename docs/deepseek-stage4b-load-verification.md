@@ -33,6 +33,83 @@ Compare both workloads on identical hardware, PostgreSQL version/configuration, 
 
 Stage 4A/C/D remain separate; production DeepSeek remains unpriced. Green benchmark results cannot authorize production pricing.
 
-## Authoring verification
+## Executed verification (2026-12-14)
 
-The integrated script and unit tests were syntax-compiled; nine targeted unit tests passed locally, covering timing, percentile, EXPLAIN and verification rejection of skipped/incomplete results. Root and missing-PostgreSQL guards rejected execution in the authoring environment. The original repository could not be cloned (GitHub DNS unavailable) and no PostgreSQL executable was installed, so the real harness, SQL plans and 100k performance have NOT been executed here.
+Measured source revision: `c557670efe6e177dfabad89ddb9f8e6d9e5e8372`, the merge
+of the PR branch with `main` at `98d8ae5ecb0cf65031fb1728d47c8881e32991f8`.
+Subsequent edits in this document add verification evidence only and do not
+change SQL, tests, or harness code.
+
+The clean checkout was mounted read-only into an ephemeral Debian 12 Linux
+container and run as non-root uid 997 with Python 3.12.16, pytest 9.2.0, and
+PostgreSQL 17.12. The disposable cluster used `shared_buffers=128MB`,
+`work_mem=4MB`, `fsync=on`, `synchronous_commit=on`, a Unix socket only,
+database `postgres`, and login `preview`. Each test created a fresh cluster under
+`/tmp`, stripped `PG*` and `DATABASE_URL`, loaded migrations 001–006, and
+installed the assembled Stage 4B SQL. The runner used `--samples 20`; the original
+stress test ran first, followed by the instrumented probe on a separate cluster.
+No production access, paid API, workflow dispatch, PR merge, or deployment was
+used.
+
+| Events | Original stress test | Instrumented probe | `verified` | `original_100k_verified` | `complete` |
+|---:|---|---|---:|---:|---:|
+| 10,001 | passed, 16.065 s | passed, 42.033 s | true | false (expected) | true |
+| 100,000 | passed, 150.961 s | passed, 345.519 s | true | true | true |
+
+Both runs reported exactly two passing test cases and no skips. The 100k run
+confirmed no stale live priced result after revoke; report and budget
+`known_amount` NULL with 100,000 missing events; unchanged raw priced history;
+exact single advancement under duplicate requests; rollback and injected late
+ledger failure leaving revisions, checkpoint, and batch records unchanged;
+progress across a real PostgreSQL restart; exact lost-ACK replay; no
+resurrection; zero work after completion; and 300,000 total cost revisions after
+drain.
+
+Measured wall time in milliseconds includes a new local psql process/connection
+and result parsing for every sample:
+
+| Phase | Metric | 10,001 p50 / p95 | 100,000 p50 / p95 |
+|---|---|---:|---:|
+| priced | report | 203.1 / 243.6 | 1,915.1 / 2,120.4 |
+| masked before worker | report | 196.5 / 209.1 | 1,865.8 / 2,031.3 |
+| drained | report | 117.1 / 120.1 | 1,002.7 / 1,135.1 |
+| priced | budget | 161.8 / 168.4 | 1,568.5 / 2,199.6 |
+| masked before worker | budget | 157.1 / 160.0 | 1,465.9 / 2,248.3 |
+| drained | budget | 80.1 / 86.5 | 682.6 / 793.7 |
+
+| Metric | 10,001 | 100,000 |
+|---|---:|---:|
+| Seed time / throughput | 9.029 s / 1,107.7 events/s | 100.803 s / 992.0 events/s |
+| Ordinary drain time / throughput | 1.913 s / 4,704.6 events/s | 23.286 s / 4,251.6 events/s |
+| Non-empty drain batches | 10 | 99 |
+| Gate-hold upper bound p50 / p95 / max | 174.1 / 179.8 / 179.8 ms | 184.8 / 273.6 / 343.9 ms |
+| Revoke decision gate hold | 5.822 ms | 6.592 ms |
+| Graceful PostgreSQL restart | 0.613 s | 0.526 s |
+| Lost-ACK replay after restart (wall) | 28.814 ms | 30.968 ms |
+| Rollback check | 269.3 ms | 324.2 ms |
+
+At 100k, the selective horizon, latest-cost, event-decision, and rate-decision
+plans ran in 0.03–0.07 ms using their respective indexes; the 1,000-row keyset
+plan took 0.39 ms. The masked view plan took 1,314.9 ms and recorded 964,410
+shared hits plus 48,735 reads. Priced and masked report/budget plans recorded
+1,752,881 shared hits plus 48,730 reads because the view evaluates two indexed
+decision lookups for each priced DeepSeek row; after drain the latest rows are
+already unpriced, so those checks short-circuit and the plans record about
+1,048,981 shared hits plus 52,830 reads. The view selected latest revisions
+through `Incremental Sort` over `cost_evaluations_pkey` with no temporary spill.
+The existing report grouping/order sort used an external merge with
+`work_mem=4MB` (sort space 78,528 kB; 19,646 temp blocks written), while the
+extracted budget aggregate had no temporary spill. Forced gate contention
+observed about 3 seconds of wait and returned one original and one exact
+duplicate response without advancing the checkpoint twice. `auto_explain`
+captured the >=50 ms nested budget statements.
+
+Review result: no correctness defect was found in invalidation, historical
+immutability, latest-decision evaluation, exact batch replay, rollback,
+concurrency ordering, restart recovery, or non-DeepSeek safety under the tested
+invariants. Performance remains explicitly bounded: the global gate serializes
+writers, the per-row decision lookups scale with priced DeepSeek events, and the
+default report grouping sort spills at 100k. This is a homogeneous synthetic
+Flash workload measured with 20 noisy samples and local-client overhead; no
+product SLO was supplied. Green results do not authorize production pricing or
+establish high-throughput production behavior.

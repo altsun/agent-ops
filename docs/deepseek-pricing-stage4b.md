@@ -1,7 +1,10 @@
 # DeepSeek Stage 4B: scalable invalidation and resumable reprice (offline)
 
-Reviewed base: `12224f2d7a375ad62f8079fed970cf7572be4215` (PR #19 merged,
-followed by #20). This is an optional extension to the [Stage 3 evaluator](deepseek-pricing-evaluator.md),
+Original reviewed base: `12224f2d7a375ad62f8079fed970cf7572be4215` (PR #19
+merged, followed by #20). Before verification the branch was merged with `main`
+at `98d8ae5ecb0cf65031fb1728d47c8881e32991f8`; the measured source revision is
+merge commit `c557670efe6e177dfabad89ddb9f8e6d9e5e8372`. This is an optional
+extension to the [Stage 3 evaluator](deepseek-pricing-evaluator.md),
 not a production migration, authorization, API route, scheduler, or billing integration.
 Migrations 001–006 and the PR #16 arithmetic/catalog and PR #17 evidence contracts
 are unchanged. The Stage 3 installer retains its existing behavior by default.
@@ -104,16 +107,27 @@ AGENTOPS_STAGE4B_LOAD_EVENTS=100000 python -m pytest -q \
   tests/test_deepseek_stage4b.py::test_postgresql_revoke_over_legacy_cap
 ```
 
-Local patch authoring: Git blob hashes of the original Stage 3 SQL, builder and
-PR #16 preview were verified against the reviewed base. The installer/static
-CLI tests passed (2 passed). Both real PostgreSQL tests skipped because the
-sandbox lacks server tools and runs as root. No full clone (GitHub DNS blocked),
-full suite, Ruff/mypy, PostgreSQL execution, load measurements or 100k run was
-possible here. This is not a claim that the SQL or load tests pass. Require a
-successful disposable PostgreSQL run, including the 100k test, before treating
-Stage 4B as verified; measure query plans, read latency and gate lock time under
-load. The global gate serializes workers, and the view adds two indexed decision
-lookups per DeepSeek priced event. A higher-throughput design is not proven.
+Executed verification (2026-12-14): both opt-in runs on source revision
+`c557670efe6e177dfabad89ddb9f8e6d9e5e8372` passed on a clean Linux checkout as a
+non-root user against fresh disposable PostgreSQL 17.12 clusters. The 10,001
+and 100,000-event runs each reported two passing cases without skips,
+`verified: true`, and `complete: true`; the 100k run also reported
+`original_100k_verified: true`. The tests confirmed immediate masking in the
+real report/budget SQL, unchanged priced history, rollback and late-failure
+atomicity, exact lost-ACK replay, graceful PostgreSQL restart, concurrent-worker
+serialization, no resurrection, and 300,000 total cost revisions after the 100k
+drain. Ordinary 100k drain throughput was 4,251.6 events/s; the per-batch
+gate-hold upper bound was 184.8 ms p50, 273.6 ms p95, and 343.9 ms max, while
+the revoke decision itself held the gate for 6.6 ms. Report p95 wall time was
+2,120 ms priced, 2,031 ms masked before workers, and 1,135 ms after drain;
+budget p95 was 2,200 ms, 2,248 ms, and 794 ms. These local measurements include
+psql startup/connection and parsing overhead, use only 20 samples, and are not
+a production SLO. Plan review confirmed indexed selective lookups; the existing
+report grouping sort spilled at `work_mem=4MB`, while the view's latest-revision
+selection and the budget aggregate did not spill. No correctness defect was
+found, but the global gate serializes writers and each masked priced DeepSeek
+row performs two indexed decision lookups. See [load verification](deepseek-stage4b-load-verification.md)
+for exact results, commands, plan observations, and limits.
 
 ## Remaining Stage 4 gates
 
@@ -128,17 +142,17 @@ lookups per DeepSeek priced event. A higher-throughput design is not proven.
   integration, isolated shadow ledger, activation review and kill switch.
   No production pricing can be authorized by this experiment or green tests.
 
-No paid API, production database access, remote workflow, push, merge or deploy
-is needed or authorized by this patch. Keep DeepSeek production usage unpriced.
+This verification performed no paid API call, production database access,
+workflow dispatch, PR merge, or deployment. Keep DeepSeek production usage unpriced.
 
 ## Load measurement companion
 
 [Run the opt-in benchmark and review its evidence](deepseek-stage4b-load-verification.md).
 The harness runs the original stress test and an instrumented disposable cluster;
-it is not added to normal CI. CI run [47608453176](https://github.com/altsun/agent-ops/actions/runs/47608453176)
-passed on the original PR head `e49d7471a0da01bc397a35ff4fbc5188eaccf5aa`:
-Ubuntu reported 387 passed, 2 deselected, including all four Stage 4B tests.
-Windows client and API/database jobs also passed. The load test used its default
-10,001 events. The 100,000-event run and actual performance review remain open
-merge gates; CI evidence for the original head does not establish results for a
-later head. Production remains unpriced.
+it is not added to normal CI. Pre-merge CI run [47622175345](https://github.com/altsun/agent-ops/actions/runs/47622175345)
+passed at `d94370ba5e84880e55be686c4f212dcb79e5b113`: Ubuntu reported 396 passed,
+2 deselected, including all four Stage 4B tests without skips. After merging
+`main`, source revision `c557670efe6e177dfabad89ddb9f8e6d9e5e8372` passed both
+the 10,001 and 100,000-event harness workloads; final PR-head CI remains
+required. Normal CI still runs only the default 10,001-event load test, not the
+opt-in 100k benchmark. Production remains unpriced.
