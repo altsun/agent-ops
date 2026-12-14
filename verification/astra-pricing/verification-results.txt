@@ -1,0 +1,5 @@
+Offline synthetic-only. PGlite 0.6.3; no provider, no real database, no billing.
+FIXTURE_METADATA_PASS 3 producers; 9 negative controls
+BOUNDED_MODEL_PASS 1440 tariff states + 24 scope states + 1 precision boundary; SQL scale mutant rejected
+BILLING_NEGATIVE_CASES_PASS 5/5
+Scope matrix rejects the previous commit's cross-model pricing path.

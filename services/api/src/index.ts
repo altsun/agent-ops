@@ -1,6 +1,10 @@
+import {makeDashboardAdmission} from './dashboard-admission.mjs';
 import eventValidator from './validation/telemetry-event.cjs';
 import requestValidator from './validation/ingest-request.cjs';
-import {costReport, neonDatabase, type Database, type Group, type Row} from './database.js';
+import dashboardValidator from './validation/dashboard-response.cjs';
+import {costReport, dashboardQuery, dashboardReport, neonDashboardDatabase, neonDatabase, type Database, type Group, type Row} from './database.js';
+import {DASHBOARD_PREFIX, DASHBOARD_SCOPE, DASHBOARD_TIMEZONE,
+  dashboardReadPolicy} from '../../dashboard/report-policy.mjs';
 import {managementReads, managementRead, managementWrites, managementWrite} from './management.js';
 
 export interface Key {hash: string; device_id: string|null; scopes: string[]; revoked: boolean}
@@ -9,6 +13,12 @@ export interface Env {DATABASE_URL: string; TOKEN_REGISTRY: string;
 type Event = Record<string, unknown>;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const json = (value: unknown, status = 200): Response => Response.json(value, {status});
+const dashboardJson = (value: unknown, status = 200): Response => {
+  if (status===200 && !dashboardValidator(value)) {
+    value={code:'service_unavailable'}; status=503;
+  }
+  return Response.json(value, {status,headers:{'cache-control':'private, no-store'}});
+};
 export async function digest(token: string): Promise<string> {
   const value = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
   return Array.from(new Uint8Array(value), v=>v.toString(16).padStart(2,'0')).join('');
@@ -55,7 +65,8 @@ async function boundedBody(request: Request): Promise<string|null> {
   return new TextDecoder('utf-8',{fatal:true}).decode(body);
 }
 
-export function createHandler(database?: Database) {
+export function createHandler(database?: Database, clock: () => Date = () => new Date()) {
+  const admitDashboard = makeDashboardAdmission();
   return async (request: Request, env: Env): Promise<Response> => {
     const url=new URL(request.url);
     if(request.method==='GET' && url.pathname==='/healthz')
@@ -69,6 +80,23 @@ export function createHandler(database?: Database) {
       if(!key) return json({code:'unauthorized'},401);
       // Lazy initialization: no DB construction/query for health, invalid auth or invalid input.
       const db=(): Database=>database??neonDatabase(env.DATABASE_URL);
+      // The dashboard capability is disjoint from the existing CLI capability.
+      if (key.scopes.includes(DASHBOARD_SCOPE) || url.pathname.startsWith(DASHBOARD_PREFIX)) {
+        const permit = dashboardReadPolicy(request.method, url, key, clock());
+        if (!permit) return dashboardJson({code:'forbidden'},403);
+        return await admitDashboard(async () => {
+          const reportDb = database??neonDashboardDatabase(env.DATABASE_URL);
+          if (permit.kind === 'projects') {
+            const rows = await dashboardQuery(reportDb,'SELECT id,slug FROM projects ORDER BY id LIMIT 1000', []);
+            return dashboardJson({schema_version:1,rows: rows.map(({id,slug}) => ({id,slug})), limit:1000});
+          }
+          const usage = permit.kind === 'usage';
+          const {from,to,group,page} = permit;
+          const report = await dashboardReport(reportDb,permit.kind,{from,to,group,page,timezone:DASHBOARD_TIMEZONE});
+          return dashboardJson({schema_version:1,metric:usage?'usage':'api_equivalent',from,to,timezone:DASHBOARD_TIMEZONE,
+            coverage:'received_events_only',...report});
+        });
+      }
       if(request.method==='POST' && managementWrites.includes(url.pathname)) {
         if(!key.scopes.includes('admin:write')) return json({code:'forbidden'},403);
         if(url.search) return json({code:'invalid_query'},400);
@@ -171,6 +199,7 @@ export function createHandler(database?: Database) {
         'reprice_scope_too_large','pricing_attestation_ineligible',
         'invalid_pricing_attestation'].some(code=>message===code)) return json({code:message},400);
       // Never return/log SQL errors, envelopes, connection strings or authorization headers.
+      if(url.pathname.startsWith(DASHBOARD_PREFIX)) return dashboardJson({code:'service_unavailable'},503);
       return json({code:'service_unavailable'},503);
     }
   };

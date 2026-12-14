@@ -1,0 +1,6 @@
+{"sample_id":"R1","workflow":"codex","change_kind":"fix","size":"small","review_state":"complete","active_review_seconds":480,"rework_required":true}
+{"sample_id":"R2","workflow":"codex","change_kind":"fix","size":"small","review_state":"complete","active_review_seconds":720,"rework_required":false}
+{"sample_id":"R3","workflow":"codex","change_kind":"fix","size":"small","review_state":"pending","active_review_seconds":null,"rework_required":null}
+{"sample_id":"R4","workflow":"devin","change_kind":"fix","size":"small","review_state":"complete","active_review_seconds":540,"rework_required":false}
+{"sample_id":"R5","workflow":"devin","change_kind":"fix","size":"small","review_state":"complete","active_review_seconds":null,"rework_required":null}
+{"sample_id":"R6","workflow":"manual","change_kind":"fix","size":"small","review_state":"complete","active_review_seconds":840,"rework_required":false}

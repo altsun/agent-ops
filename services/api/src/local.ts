@@ -1,6 +1,7 @@
 import http from 'node:http';
 import {Readable} from 'node:stream';
 import pg from 'pg';
+import {tcpDatabase} from './database.js';
 import {createHandler, type Env} from './index.js';
 
 export function startLocal(port = Number(process.env.PORT??8787)) {
@@ -10,7 +11,7 @@ if(!process.env.DATABASE_URL || !process.env.TOKEN_REGISTRY)
   throw new Error('DATABASE_URL and TOKEN_REGISTRY required');
 const pool=new pg.Pool({connectionString:process.env.DATABASE_URL,
   query_timeout:15000});
-const handler=createHandler({query:async (sql,params)=>(await pool.query(sql,params)).rows});
+const handler=createHandler(tcpDatabase(pool));
 const env={DATABASE_URL:process.env.DATABASE_URL,TOKEN_REGISTRY:process.env.TOKEN_REGISTRY,
   ENVIRONMENT:process.env.ENVIRONMENT} as Env;
 const server=http.createServer(async (req,res)=>{

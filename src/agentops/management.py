@@ -4,17 +4,19 @@ import hashlib
 import json
 import os
 import sqlite3
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
 from tempfile import mkstemp
-from typing import Any
-from uuid import uuid4
+from typing import Any, BinaryIO
 
 import httpx
 import yaml
 
 from agentops.contract import validate_event, validator
+from agentops.report_response import ReportUnavailable, report_json
 from agentops.settings import data_root, load_settings, token
+from agentops.windows_private_export import WindowsPrivateExport
 
 IMPORTS = {"pricing": ("pricing-import", "/v1/pricing/import"),
            "expenses": ("expense-import", "/v1/expenses/import"),
@@ -41,48 +43,63 @@ def import_file(kind: str, path: Path, dry_run: bool = True) -> dict[str, Any]:
 
 def read_report(endpoint: str, params: dict[str, str] | None = None) -> dict[str, Any]:
     settings = load_settings(data_root())
-    with httpx.Client(timeout=30, follow_redirects=False) as client:
-        response = client.get(settings.api_url + endpoint, params=params,
-                              headers={"Authorization": f"Bearer {token(settings, 'report')}"})
-        if response.status_code != 200:
-            raise ValueError(f"report_http_{response.status_code}")
-        return dict(response.json())
+    try:
+        with httpx.Client(timeout=30, follow_redirects=False) as client:
+            response = client.get(settings.api_url + endpoint, params=params,
+                                  headers={"Authorization": f"Bearer {token(settings, 'report')}"})
+            if response.status_code != 200:
+                raise ReportUnavailable(f"report_http_{response.status_code}")
+            return report_json(response)
+    except httpx.HTTPError:
+        raise ReportUnavailable("report_transport_failure") from None
+
+
+@contextmanager
+def _event_output(output: Path) -> Iterator[BinaryIO | WindowsPrivateExport]:
+    if os.name == "nt":
+        with WindowsPrivateExport(output) as stage:
+            yield stage
+            stage.publish()
+        return
+    if output.exists():
+        raise ValueError("export_output_exists")
+    # The POSIX publication path and permission/cleanup behavior are unchanged.
+    fd, name = mkstemp(prefix=f".{output.name}.", suffix=".tmp", dir=output.parent)
+    temporary = Path(name)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            yield stream
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.link(temporary, output)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def export_events(output: Path, start: str, end: str) -> dict[str, Any]:
-    if output.exists():
-        raise ValueError("export_output_exists")
-    temporary = output.with_name(f".{output.name}.{uuid4()}.tmp")
     params = {"from": start, "to": end}
     count = 0
     checksum = hashlib.sha256()
     seen: set[str] = set()
-    try:
-        with temporary.open("xb") as stream:
-            while True:
-                page = read_report("/v1/events/export", params)
-                params["as_of"] = page["as_of"]
-                for event in page["events"]:
-                    validate_event(event)
-                    line = (json.dumps(event, sort_keys=True,
-                                       separators=(",", ":")) + "\n").encode()
-                    checksum.update(line)
-                    stream.write(line)
-                    count += 1
-                cursor = page["next_cursor"]
-                if cursor is None:
-                    break
-                if cursor in seen:
-                    raise ValueError("repeated_export_cursor")
-                seen.add(cursor)
-                params["cursor"] = cursor
-            stream.flush()
-            os.fsync(stream.fileno())
-        # Exclusive final creation refuses to overwrite a concurrent export.
-        os.link(temporary, output)
-        return {"events": count, "sha256": checksum.hexdigest(), "as_of": params["as_of"]}
-    finally:
-        temporary.unlink(missing_ok=True)
+    with _event_output(output) as stream:
+        while True:
+            page = read_report("/v1/events/export", params)
+            params["as_of"] = page["as_of"]
+            for event in page["events"]:
+                validate_event(event)
+                line = (json.dumps(event, sort_keys=True,
+                                   separators=(",", ":")) + "\n").encode()
+                checksum.update(line)
+                stream.write(line)
+                count += 1
+            cursor = page["next_cursor"]
+            if cursor is None:
+                break
+            if cursor in seen:
+                raise ValueError("repeated_export_cursor")
+            seen.add(cursor)
+            params["cursor"] = cursor
+    return {"events": count, "sha256": checksum.hexdigest(), "as_of": params["as_of"]}
 
 
 def backup_local(output: Path) -> None:

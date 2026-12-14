@@ -1,0 +1,2 @@
+Ruff 0.17.7 on changed source, unit tests and verification: All checks passed.
+pytest 9.1.1 targeted run: 23 passed. No coverage plugin or percentage claimed.

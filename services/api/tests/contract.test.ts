@@ -69,12 +69,13 @@ describe('canonical contract and security boundary',()=>{
       ['invalid_event','invalid_event','invalid_event']);
     expect(query).not.toHaveBeenCalled();
 
-    query.mockResolvedValue([...unsafe,safe].map(envelope=>({event_id:envelope.event_id,envelope})));
+    const as_of='2026-12-01T12:34:56.123456Z';
+    query.mockResolvedValue([...unsafe,safe].map(envelope=>({event_id:envelope.event_id,envelope,as_of})));
     const exported=await handler(new Request(
       'http://localhost/v1/events/export?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z',
       {headers:{authorization:'Bearer synthetic-report-token'}}),env);
     expect(exported.status).toBe(200);
-    expect((await exported.json()).events).toEqual([safe]);
+    expect(await exported.json()).toMatchObject({events:[safe],as_of,next_cursor:null});
   });
   it('enforces body limits and read scope before database access',async()=>{
     const query=vi.fn(); const handler=createHandler({query}); const env=await environment();

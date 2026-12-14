@@ -1,0 +1,331 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Private dashboard response v1",
+  "definitions": {
+    "count": {
+      "type": "string",
+      "pattern": "^[0-9]{1,24}$"
+    },
+    "amount": {
+      "type": "string",
+      "pattern": "^[0-9]{1,30}(?:\\.[0-9]{1,24})?$"
+    },
+    "date": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+    },
+    "usage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "from": {
+          "$ref": "#/definitions/date"
+        },
+        "to": {
+          "$ref": "#/definitions/date"
+        },
+        "timezone": {
+          "const": "Asia/Ho_Chi_Minh"
+        },
+        "coverage": {
+          "const": "received_events_only"
+        },
+        "metric": {
+          "const": "usage"
+        },
+        "rows": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "group_key": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[\\s\\S]{0,240}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "usage_events": {
+                "$ref": "#/definitions/count"
+              },
+              "input_tokens": {
+                "anyOf": [
+                  {
+                    "$ref": "#/definitions/count"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "output_tokens": {
+                "anyOf": [
+                  {
+                    "$ref": "#/definitions/count"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "project_label": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[\\s\\S]{1,160}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "group_key",
+              "usage_events",
+              "input_tokens",
+              "output_tokens",
+              "project_label"
+            ]
+          }
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9999999999
+        },
+        "has_more": {
+          "type": "boolean"
+        },
+        "totals": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "usage_events": {
+              "$ref": "#/definitions/count"
+            },
+            "input_tokens": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/count"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "output_tokens": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/count"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "usage_events",
+            "input_tokens",
+            "output_tokens"
+          ]
+        }
+      },
+      "required": [
+        "schema_version",
+        "from",
+        "to",
+        "timezone",
+        "coverage",
+        "metric",
+        "rows",
+        "page",
+        "has_more",
+        "totals"
+      ]
+    },
+    "costs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "from": {
+          "$ref": "#/definitions/date"
+        },
+        "to": {
+          "$ref": "#/definitions/date"
+        },
+        "timezone": {
+          "const": "Asia/Ho_Chi_Minh"
+        },
+        "coverage": {
+          "const": "received_events_only"
+        },
+        "metric": {
+          "const": "api_equivalent"
+        },
+        "rows": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "group_key": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[\\s\\S]{0,240}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "known_amount": {
+                "anyOf": [
+                  {
+                    "$ref": "#/definitions/amount"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "currency": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[A-Z]{3}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "priced_events": {
+                "$ref": "#/definitions/count"
+              },
+              "unpriced_events": {
+                "$ref": "#/definitions/count"
+              },
+              "project_label": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[\\s\\S]{1,160}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "group_key",
+              "known_amount",
+              "currency",
+              "priced_events",
+              "unpriced_events",
+              "project_label"
+            ]
+          }
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9999999999
+        },
+        "has_more": {
+          "type": "boolean"
+        },
+        "totals": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "unpriced_events": {
+              "$ref": "#/definitions/count"
+            }
+          },
+          "required": [
+            "unpriced_events"
+          ]
+        }
+      },
+      "required": [
+        "schema_version",
+        "from",
+        "to",
+        "timezone",
+        "coverage",
+        "metric",
+        "rows",
+        "page",
+        "has_more",
+        "totals"
+      ]
+    },
+    "projects": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "limit": {
+          "const": 1000
+        },
+        "rows": {
+          "type": "array",
+          "maxItems": 1000,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"
+              },
+              "slug": {
+                "type": "string",
+                "pattern": "^[\\s\\S]{1,160}$"
+              }
+            },
+            "required": [
+              "id",
+              "slug"
+            ]
+          }
+        }
+      },
+      "required": [
+        "schema_version",
+        "limit",
+        "rows"
+      ]
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/definitions/usage"
+    },
+    {
+      "$ref": "#/definitions/costs"
+    },
+    {
+      "$ref": "#/definitions/projects"
+    }
+  ]
+}

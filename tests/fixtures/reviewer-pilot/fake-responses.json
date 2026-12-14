@@ -1,0 +1,23 @@
+{
+  "responses": [
+    {
+      "repo": "altsun/agent-ops",
+      "pr": 900001,
+      "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "findings": [
+        {
+          "path": "policy.py",
+          "line": 1,
+          "trigger": "The policy is checked when three attempts have completed.",
+          "impact": "The displayed comparison allows a fourth attempt."
+        }
+      ]
+    },
+    {
+      "repo": "altsun/agent-ops",
+      "pr": 900002,
+      "head_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "findings": []
+    }
+  ]
+}

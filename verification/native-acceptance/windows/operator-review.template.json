@@ -1,0 +1,13 @@
+{
+  "isolated_account": false,
+  "offline_provider": false,
+  "actual_client": false,
+  "independent_trace": false,
+  "effective_hooks_reviewed": false,
+  "no_manual_sync": false,
+  "api_stopped_until_offline_after": false,
+  "ack_drop_proxy_used": false,
+  "no_new_attempts_after_backlog": false,
+  "test_database": false,
+  "cleanup_reviewed": false
+}

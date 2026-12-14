@@ -85,14 +85,25 @@ export async function managementRead(url: URL, db: ()=>Database): Promise<Respon
       count(*)::text AS entries FROM expenses WHERE paid_at>=$1::timestamptz
       AND paid_at<$2::timestamptz GROUP BY currency,category ORDER BY currency,category`,[from,to])});
   const cursor=q.get('cursor');
-  const asOf=q.get('as_of')??new Date().toISOString();
+  const asOf=q.get('as_of');
   if((cursor&&!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(cursor))||
-    !timestamp.test(asOf)||!Number.isFinite(Date.parse(asOf))) return reply({code:'invalid_cursor'},400);
-  const rows=await db().query(`SELECT event_id::text,envelope FROM telemetry_events
-    WHERE occurred_at>=$1::timestamptz AND occurred_at<$2::timestamptz
-    AND ($3::uuid IS NULL OR event_id>$3::uuid) AND received_at<=$4::timestamptz
-    ORDER BY event_id LIMIT 101`,[from,to,cursor,asOf]);
-  const page=rows.slice(0,100);
-  return reply({schema_version:1,as_of:asOf,events:page.map(r=>r.envelope).filter(envelope=>eventValidator(envelope)),
+    (asOf!==null&&(!timestamp.test(asOf)||!Number.isFinite(Date.parse(asOf)))))
+    return reply({code:'invalid_cursor'},400);
+  // Use one PostgreSQL clock for the cutoff and received_at. Returning all
+  // six fractional digits keeps the next request on exactly the same cutoff.
+  const rows=await db().query(`WITH watermark AS (
+      SELECT coalesce($4::timestamptz,statement_timestamp()) AS cutoff
+    ) SELECT page.event_id::text AS event_id,page.envelope,
+      to_char(w.cutoff AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS as_of
+    FROM watermark w LEFT JOIN LATERAL (
+      SELECT event_id,envelope FROM telemetry_events
+      WHERE occurred_at>=$1::timestamptz AND occurred_at<$2::timestamptz
+      AND ($3::uuid IS NULL OR event_id>$3::uuid) AND received_at<=w.cutoff
+      ORDER BY event_id LIMIT 101
+    ) page ON true ORDER BY page.event_id`,[from,to,cursor,asOf]);
+  // LEFT JOIN emits one null event when the page is empty.
+  const page=rows.filter(row=>row.event_id!==null).slice(0,100);
+  return reply({schema_version:1,as_of:asOf??rows[0]!.as_of,
+    events:page.map(r=>r.envelope).filter(envelope=>eventValidator(envelope)),
     next_cursor:rows.length>100?page.at(-1)!.event_id:null});
 }

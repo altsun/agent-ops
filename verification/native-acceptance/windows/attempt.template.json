@@ -1,0 +1,13 @@
+{
+  "attempts": 0,
+  "independent_attempt_trace": false,
+  "effective_review_complete": false,
+  "global_receivers": 0,
+  "user_receivers": 0,
+  "project_receivers": 0,
+  "inline_receivers": 0,
+  "receiver_invocations": 0,
+  "expected_usage": null,
+  "cost_status": "unpriced",
+  "amount": null
+}

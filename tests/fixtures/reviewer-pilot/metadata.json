@@ -1,0 +1,10 @@
+{
+  "fixtures": {
+    "manifest.json": {
+      "synthetic": true
+    },
+    "fake-responses.json": {
+      "synthetic": true
+    }
+  }
+}

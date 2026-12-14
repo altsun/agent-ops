@@ -1,0 +1,13 @@
+test_aggregate_excludes_private_details (test_score.ScoreTests.test_aggregate_excludes_private_details) ... ok
+test_bounded_model_625_states (test_score.ScoreTests.test_bounded_model_625_states) ... ok
+test_different_head_excluded (test_score.ScoreTests.test_different_head_excluded) ... ok
+test_duplicate_root_across_heads (test_score.ScoreTests.test_duplicate_root_across_heads) ... ok
+test_missing_receipt_is_not_clean_review (test_score.ScoreTests.test_missing_receipt_is_not_clean_review) ... ok
+test_negative_controls (test_score.ScoreTests.test_negative_controls) ... ok
+test_synthetic_shared_and_exclusive (test_score.ScoreTests.test_synthetic_shared_and_exclusive) ... ok
+test_two_symptoms_one_root (test_score.ScoreTests.test_two_symptoms_one_root) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.029s
+
+OK

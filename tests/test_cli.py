@@ -214,3 +214,69 @@ def test_doctor_checks_scheduler_without_installing(tmp_path, monkeypatch, event
     result = runner.invoke(cli.app, ["doctor"])
     assert result.exit_code == 0, result.output
     assert json.loads(result.stdout)["scheduler"] == state
+
+
+def test_review_report_uses_only_requested_file(tmp_path, monkeypatch):
+    sample = tmp_path / "review.jsonl"
+    sample.write_text(json.dumps({
+        "sample_id": "R1",
+        "workflow": "codex",
+        "change_kind": "fix",
+        "size": "small",
+        "review_state": "complete",
+        "active_review_seconds": 180,
+        "rework_required": True,
+    }) + "\n", encoding="utf-8")
+
+    def disallow(*args, **kwargs):
+        pytest.fail("review-report must not resolve settings, credentials or HTTP clients")
+
+    monkeypatch.setattr(cli, "load_settings", disallow)
+    monkeypatch.setattr(cli, "token", disallow)
+    monkeypatch.setattr(httpx, "Client", disallow)
+    result = runner.invoke(cli.app, ["review-report", str(sample)])
+    assert result.exit_code == 0, result.output
+    cohort, = json.loads(result.stdout)["cohorts"]
+    assert cohort["median_active_review_seconds"] == 180
+    assert cohort["rework_rate_bps"] == 10000
+    assert "sample_id" not in result.stdout
+
+
+@pytest.mark.parametrize("live", [False, True])
+def test_dashboard_cli_makes_only_explicit_report_reads(monkeypatch, live):
+    from agentops import dashboard
+
+    calls = []
+    demo = dashboard.demo_data("model")
+
+    def fake_report(metric, group, start, end, timezone, endpoint):
+        calls.append((metric, group, endpoint))
+        return demo.usage if endpoint == "/v1/usage" else demo.costs
+
+    class FakeServer:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return None
+
+        def serve_forever(self):
+            return None
+
+    def fake_server(loader, port):
+        assert port == 0
+        data = loader("model")
+        assert data.synthetic is not live
+        assert data.review is None or not live
+        return FakeServer(), "http://127.0.0.1:1234/private/"
+
+    monkeypatch.setattr(cli, "report_data", fake_report)
+    monkeypatch.setattr(dashboard, "create_dashboard_server", fake_server)
+    args = ["dashboard", "--live"] if live else ["dashboard"]
+    result = runner.invoke(cli.app, args)
+    assert result.exit_code == 0, result.output
+    assert "Open privately on this computer" in result.stdout
+    assert calls == (
+        [("api-equivalent", "model", "/v1/usage"), ("api-equivalent", "model", "/v1/costs")]
+        if live else []
+    )

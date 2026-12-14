@@ -1,0 +1,66 @@
+{
+  "synthetic": true,
+  "manifest": {
+    "version": 1,
+    "budget_microusd": 100000,
+    "cases": [
+      {
+        "repo": "altsun/agent-ops",
+        "pr": 901001,
+        "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "public": true,
+        "closed": true,
+        "kind": "behavior",
+        "requirement": "Telemetry export is readable only by its owner.",
+        "verification": "Synthetic POSIX export permission example, inspired by PR #55.",
+        "changes": [
+          {
+            "path": "export.py",
+            "diff": "@@ -1 +1 @@\n-old()\n+write_export(mode=0o644)\n",
+            "new_lines": [
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "repo": "altsun/agent-ops",
+        "pr": 901002,
+        "head_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "public": true,
+        "closed": true,
+        "kind": "behavior",
+        "requirement": "Telemetry export is readable only by its owner.",
+        "verification": "Synthetic POSIX export permission example, inspired by PR #55.",
+        "changes": [
+          {
+            "path": "export.py",
+            "diff": "@@ -1 +1 @@\n-old()\n+write_export(mode=0o600)\n",
+            "new_lines": [
+              1
+            ]
+          }
+        ]
+      },
+      {
+        "repo": "altsun/agent-ops",
+        "pr": 901003,
+        "head_sha": "cccccccccccccccccccccccccccccccccccccccc",
+        "public": true,
+        "closed": true,
+        "kind": "dependency-only",
+        "requirement": "Telemetry export is readable only by its owner.",
+        "verification": "Synthetic POSIX export permission example, inspired by PR #55.",
+        "changes": [
+          {
+            "path": "export.py",
+            "diff": "@@ -1 +1 @@\n-old()\n+unrelated_version_update()\n",
+            "new_lines": [
+              1
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

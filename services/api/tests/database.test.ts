@@ -1,7 +1,9 @@
+import {admittedDashboardSql} from '../src/dashboard-admission.mjs';
 import {beforeAll,afterAll,beforeEach,describe,it,expect} from 'vitest';
 import pg from 'pg';
 import {migrate} from '../../../scripts/migrate.js';
-import {createHandler,type Env} from '../src/index.js';
+import {dashboardQuery,tcpDatabase} from '../src/database.js';
+import {createHandler,digest,type Env} from '../src/index.js';
 import {batch,environment,event,fixture,seed} from './helpers.js';
 
 const enabled=process.env.ENVIRONMENT==='test' && !!process.env.DATABASE_URL;
@@ -37,6 +39,59 @@ describe.skipIf(!enabled)('real PostgreSQL migrations, ingestion and NUMERIC cos
     expect(data.rows[0].known_amount).toBe('0.029600000000');
     expect(data.rows[0].usage_events).toBe('1');
     await expect(pool.query('UPDATE telemetry_events SET input_tokens=0')).rejects.toThrow('usage_is_append_only');
+  });
+  it('dashboard groups received usage independently of priced and unpriced cost rows',async()=>{
+    const keys=JSON.parse(env.TOKEN_REGISTRY);
+    keys.push({hash:await digest('synthetic-dashboard-database-token'),device_id:null,scopes:['dashboard:read'],revoked:false});
+    const scopedEnv={...env,TOKEN_REGISTRY:JSON.stringify(keys)};
+    const effective=()=>new Date('2026-11-09T00:00:00Z');
+    const api=createHandler(tcpDatabase(pool),effective);
+    expect((await ingest([event(),event({model_provider:'deepseek'})])).map((r:{status:string})=>r.status))
+      .toEqual(['accepted','accepted']);
+    const query=new URLSearchParams({from:'2026-10-31T17:00:00.000Z',to:'2026-11-30T17:00:00.000Z',
+      timezone:'Asia/Ho_Chi_Minh',group_by:'model',metric:'api_equivalent'});
+    const get=(kind:string)=>api(new Request(`http://localhost/v1/dashboard/${kind}?${query}`,{
+      headers:{authorization:'Bearer synthetic-dashboard-database-token'},
+    }),scopedEnv);
+    const usage=await get('usage');
+    expect(usage.status).toBe(200);
+    expect((await usage.json()).rows).toEqual([
+      {project_label:null,group_key:'synthetic-model',usage_events:'2',input_tokens:'24000',output_tokens:'5000'},
+    ]);
+    const costs=await get('costs');
+    expect(costs.status).toBe(200);
+    expect((await costs.json()).rows).toEqual([
+      {project_label:null,group_key:'synthetic-model',currency:'USD',known_amount:'0.029600000000',priced_events:'1',unpriced_events:'0'},
+      {project_label:null,group_key:'synthetic-model',currency:null,known_amount:null,priced_events:'0',unpriced_events:'1'},
+    ]);
+  });
+  it('bounds dashboard work across separate transactions and leaves ingestion available',async()=>{
+    const holders: pg.PoolClient[] = [];
+    try {
+      holders.push(await pool.connect());
+      holders.push(await pool.connect());
+      for (const client of holders) {
+        await client.query('BEGIN READ ONLY');
+        const admitted = await client.query(admittedDashboardSql('SELECT $1::text AS label'),['synthetic']);
+        expect(admitted.rows).toEqual([{report_rows:[{label:'synthetic'}]}]);
+      }
+      const db = tcpDatabase(pool);
+      await expect(dashboardQuery(db,'SELECT $1::text AS label',['synthetic']))
+        .rejects.toThrow('dashboard_capacity');
+      const {rows} = await pool.query('EXPLAIN (ANALYZE, FORMAT JSON) '+
+        admittedDashboardSql('SELECT event_id FROM telemetry_events'));
+      const plan=rows[0]['QUERY PLAN'][0].Plan;
+      expect(plan.Plans.length).toBeGreaterThan(0);
+      expect(plan.Plans.every((node:Record<string,unknown>)=>node['Actual Loops']===0)).toBe(true);
+      expect((await ingest([event()]))[0].status).toBe('accepted');
+      await holders[0]!.query('COMMIT');
+      await expect(dashboardQuery(db,'SELECT $1::text AS label',['room again']))
+        .resolves.toEqual([{label:'room again'}]);
+    } finally {
+      for (const client of holders) {
+        try { await client.query('ROLLBACK'); } finally { client.release(); }
+      }
+    }
   });
   it('concurrent identical events commit once and ACK safely',async()=>{
     const a=event();

@@ -188,10 +188,16 @@ describe.skipIf(!enabled)('management on dedicated real PostgreSQL',()=>{
     const events=Array.from({length:101},()=>event());
     for(const chunk of [events.slice(0,100),events.slice(100)]) expect((await handler(batch(chunk),env)).status).toBe(200);
     const url='/v1/events/export?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z';
+    const empty=await (await get(url+'&as_of=2000-01-01T00:00:00Z')).json();
+    expect(empty).toMatchObject({as_of:'2000-01-01T00:00:00Z',events:[],next_cursor:null});
     const first=await (await get(url)).json();
+    expect(first.as_of).toMatch(/\.\d{6}Z$/);
     expect(first.events).toHaveLength(100); expect(first.next_cursor).toBeTruthy();
     const second=await (await get(url+'&cursor='+first.next_cursor+'&as_of='+encodeURIComponent(first.as_of))).json();
     expect(second.events).toHaveLength(1); expect(second.next_cursor).toBeNull();
+    expect(second.as_of).toBe(first.as_of);
+    const ids=[...first.events,...second.events].map((row:{event_id:string})=>row.event_id);
+    expect(ids).toEqual(events.map(row=>row.event_id).sort());
     const replay=await (await handler(batch(second.events),env)).json();
     expect(replay.results[0].status).toBe('duplicate');
   });
