@@ -1,5 +1,7 @@
 # Local Agent Ops dashboard
 
+For the separately gated phone dashboard, see the [private web dashboard](private-web-dashboard.md).
+
 Run the read-only web dashboard on the computer where you use the CLI:
 
 ```sh
