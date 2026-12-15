@@ -31,16 +31,39 @@
 
 - Positive controls MUST show that a known-valid case is accepted; negative
   controls MUST show that a known-invalid case is rejected for the intended
-  reason. A negative-control test passes when the verifier detects the defect.
-  A crash, unrelated failure or skipped check is not a successful control.
-- An independent oracle MUST not simply reuse the implementation under test.
-  Prefer a separate specification, reference algorithm, or known-answer cases.
-  Mutation testing MUST target the relevant behavior and report surviving mutants.
+  reason. These names refer to validity of the case (known-valid / expected
+  PASS; known-invalid / expected FAIL), not whether a defect detector emits a
+  positive signal. A negative-control test itself passes when the verifier
+  detects the intended defect. A crash, unrelated failure or skipped check is
+  not a successful control.
+- An independent oracle MUST derive expected results independently of the
+  implementation under test: for example, from a mathematical formula, a
+  separately derived reference algorithm, or independently validated known-answer
+  cases. Changing languages, wrappers or tools alone does not establish
+  independence. Do not copy the implementation's decision logic or derive expected
+  results from its output. Document the oracle's derivation, shared assumptions
+  and common sources of error. Mutation testing MUST target the relevant
+  behavior and report surviving mutants.
 - Assess formal verification for every PR. For formalizable high-risk invariants,
   provide a precise specification, assumptions, proof/model-checking method,
   result, bounds, and counterexamples or negative controls as appropriate.
   Distinguish a proof of a model from verification of the actual implementation;
   unit tests, green CI, mocks and finite sampling alone are not formal proof.
+- For applicable formal claims, MUST assess non-vacuity: demonstrate that the
+  assumptions are satisfiable and relevant states, guards or antecedents are
+  reachable under the same assumptions and bounds as the proof. Check that
+  meaningful behavior is possible, including relevant failure/boundary paths.
+  An unreachable antecedent or contradictory assumptions do not establish the
+  intended safety property. Record witnesses, limitations and any justified
+  non-applicability. A witness establishes reachability, not the full invariant.
+- Controls and independent oracles validate verification evidence; they do not
+  replace formal proof. A mutation that exercises the intended counterexample
+  can serve as a negative control and mutation test without a duplicate run.
+  For a retry cap of three (excluding the initial attempt), for example, prove
+  the bound on reachable states, witness a failure at the cap, accept a correct
+  model, reject a model allowing a fourth retry, and compare the all-failure
+  case against an independent min(failure count, 3) formula. Keep regression
+  tests for actual defects distinct from this synthetic model's scope.
 - Run affected targeted checks before each commit when feasible. At PR level,
   record the risk level and rationale, invariant-to-check mapping, exact tested
   revision (final HEAD for merge readiness), commands, exit codes, results,
