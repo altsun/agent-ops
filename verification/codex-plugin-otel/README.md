@@ -69,3 +69,19 @@ and double billing reasoning output. Billing-mode rejection is covered by the
 unit tests.
 Native hook attestation, Windows client loading and true OTLP attribute names
 remain unverified; no tool or hook has been installed.
+
+### Ruff and strict typing follow-up
+
+Baseline PR head: `3c0fb54e4bc024e3b2025e479253011b1cf4b3d5`.
+The two fixed-arity tuple casts follow the existing validation of the three
+nonempty string identity fields. They do not add identity inference or allow
+events that previously failed validation. No hook was installed.
+
+On Python 3.12.16, after the locked dependencies were cached, offline commands
+`uv run --locked --offline ruff check src tests` and
+`uv run --locked --offline mypy` passed (21 source files type-checked).
+With inherited proxy variables removed, `uv run --locked --offline pytest -m
+'not e2e' -q` passed 528 tests and 59 subtests; 4 tests skipped, 3 deselected.
+An inherited SOCKS proxy caused an unrelated CLI test to fail before cleanup.
+The two bounded verification commands above passed all 216 traces and detected
+all five deliberately weakened variants. Native Codex/Windows remain unverified.

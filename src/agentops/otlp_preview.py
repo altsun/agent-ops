@@ -6,8 +6,9 @@ This deliberately refuses to infer attempt identity from token totals or times.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Any, Iterable
+from typing import Any, cast
 
 MAX_TOKENS = 2**53 - 1
 # Preview allowlist, not a claim about every native Codex OTLP exporter version.
@@ -75,7 +76,8 @@ def hook_observation(event: dict[str, Any]) -> Observation | None:
     usage = event.get("usage")
     if not isinstance(usage, dict) or usage.get("semantics") != "attempt_delta":
         return None
-    return _make(key, "hook", event.get("model_provider"), event.get("model"), usage)
+    return _make(cast(tuple[str, str, str], key), "hook",
+                 event.get("model_provider"), event.get("model"), usage)
 
 
 def _attributes(attributes: object) -> dict[str, object]:
@@ -137,7 +139,8 @@ def otlp_observations(payload: dict[str, Any]) -> tuple[list[Observation], int]:
                     skipped += 1
                     continue
                 counts = {name: attrs.get(attr, 0) for attr, name in COUNT_KEYS.items()}
-                accepted.append(_make(key, "otlp", attrs.get("gen_ai.provider.name"),
+                accepted.append(_make(cast(tuple[str, str, str], key), "otlp",
+                                      attrs.get("gen_ai.provider.name"),
                                       attrs.get("gen_ai.response.model"), counts))
     return accepted, skipped
 
