@@ -62,9 +62,40 @@ def model_check(preview):
         print(f"PASS negative control: ignore_{name} rejected ({failures} counterexample)")
 
 
+def model_check_upgrade(preview):
+    # Finite model: two independent frame positions, known-old and wrong
+    # provenance, plus a missing/duplicate target occurrence. The oracle
+    # constructs its expected old render by joining frame and rule components.
+    old_rule, new_rule = "# old", "# new"
+    frame = ("before", "after")
+    traces = 0
+    positives = 0
+    mutants = {"ignore_frame": 0, "ignore_provenance": 0, "ignore_uniqueness": 0}
+    for prefix_ok, suffix_ok, trust, cardinality in itertools.product(
+            (False, True), (False, True), (False, True), (0, 1, 2)):
+        current = "\n".join((frame[0] if prefix_ok else "changed", old_rule,
+                            frame[1] if suffix_ok else "changed"))
+        target = "\n".join((frame[0], *([new_rule] * cardinality), frame[1]))
+        oracle = prefix_ok and suffix_ok and trust and cardinality == 1
+        actual = preview.managed_upgrade_matches(current, target, old_rule if trust else None, new_rule)
+        assert actual == oracle, (current, target, trust, oracle)
+        traces += 1
+        positives += oracle
+        mutants["ignore_frame"] += oracle != (trust and cardinality == 1)
+        mutants["ignore_provenance"] += oracle != (prefix_ok and suffix_ok and cardinality == 1)
+        mutants["ignore_uniqueness"] += oracle != (prefix_ok and suffix_ok and trust and cardinality >= 1)
+    assert (traces, positives, mutants) == (24, 1, {
+        "ignore_frame": 3, "ignore_provenance": 1, "ignore_uniqueness": 1,
+    })
+    print(f"PASS bounded upgrade gate: {traces} cases, {positives} positive witness, "
+          f"mutants detected: {mutants}")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--reference-catalog", type=Path, required=True)
+    parser.add_argument("--upgrade-reference-catalog", type=Path, required=True,
+                        help="Local catalog containing the exact rule from PR #72")
     parser.add_argument("--powershell", type=Path, help="Optional native pwsh executable; exercises PS wrapper too")
     args = parser.parse_args()
     sys.path.insert(0, str(HERE))
@@ -268,7 +299,58 @@ def main():
             print("PASS PowerShell entrypoint")
         else:
             print("NOT RUN PowerShell entrypoint: no --powershell supplied")
+        # Upgrade separately: install the exact previous rule through the native
+        # resolver, then preview the exact new version on the same synthetic catalog.
+        assert git(source, "status", "--porcelain") == ""
+        before_upgrade = target2
+        upgrade = create("upgrade-clean", before_upgrade)
+        upgrade_local_drift = create("upgrade-local-drift", before_upgrade)
+        drift_file = upgrade_local_drift / "AGENTS.md"
+        drift_file.write_bytes(drift_file.read_bytes().replace(b"# Synthetic coding", b"# Unrelated local edit"))
+        upgrade_other_rule = create("upgrade-other-rule", before_upgrade)
+        manifest(upgrade_other_rule, pin=before_upgrade,
+                 extra={"rules": {"include": ["extra/project", "extra/unrelated"]}})
+        upgrade_manual = create("upgrade-manual-duplicate", before_upgrade)
+        with (upgrade_manual / "AGENTS.md").open("ab") as f:
+            f.write(rule.encode())
+        put(source, "catalog/rules/extra/unrelated.md", "# An unrelated selected rule\n")
+        new_rule = (args.upgrade_reference_catalog / preview.RULE_PATH).read_bytes()
+        assert preview.blob_id(new_rule) == "602d23439274c945c731b8397d90ca74af8e62cf"
+        put(source, preview.RULE_PATH, new_rule.decode("utf-8"))
+        upgraded_catalog = commit(source)
+        upgrade_paths = [upgrade, upgrade_local_drift, upgrade_other_rule, upgrade_manual]
+        upgrade_before = [tree(p) for p in upgrade_paths]
+        source_before = tree(source)
+        data_before = tree(data)
+        cmd2 = [sys.executable, "-I", "-B", str(HERE / "preview_shared_verification.py"),
+                "--catalog", str(source), "--expected-commit", upgraded_catalog,
+                "--include-diff", "--", *map(str, upgrade_paths)]
+        run = subprocess.run(cmd2, capture_output=True, text=True, timeout=90)
+        assert run.returncode == 2, (run.returncode, run.stdout, run.stderr)
+        r_clean, r_drift, r_other, r_manual = json.loads(run.stdout)["projects"]
+        assert r_clean["status"] == "rule_update_preview" and r_clean["prior_rule_verified"]
+        assert r_clean["changed_outputs"] == ["AGENTS.md"] and r_clean["unrelated_changes"] == []
+        assert r_drift["status"] == "blocked" and "drift" in r_drift["blockers"]
+        assert r_other["status"] == "blocked" and "unrelated_managed_changes" in r_other["blockers"]
+        assert r_manual["status"] == "blocked" and "duplicate_rule_in_manual_content" in r_manual["blockers"]
+        assert all(not r["applied"] and r["approval_required"] for r in (r_clean, r_drift, r_other, r_manual))
+        assert [tree(p) for p in upgrade_paths] == upgrade_before
+        assert tree(source) == source_before and tree(data) == data_before
+        upgraded_manifest = create("independent-target-render", sync=False)
+        old_pin = json.loads((upgrade / catalog.LOCK).read_text(encoding="utf-8"))
+        natural_target = catalog.resolve(source, upgraded_manifest)["files"]["AGENTS.md"]
+        historical_revision = old_pin["config_revision"].removeprefix("sha256:")
+        historical_section = json.loads(
+            (upgrade / ".agentops" / "snapshots" / f"{historical_revision}.json").read_text(encoding="utf-8")
+        )["files"]["AGENTS.md"]
+        # Exact implementation-independent witness: the native historical and
+        # target renders differ only by their checked-in old/new rule blocks.
+        old_parts = historical_section.split("\n" + rule.rstrip() + "\n")
+        new_parts = natural_target.split("\n" + new_rule.decode("utf-8").rstrip() + "\n")
+        assert len(old_parts) == len(new_parts) == 2 and old_parts == new_parts
+        print("PASS #70→#72 native-render fixture: clean preview, three controls blocked, no writes")
         model_check(preview)
+        model_check_upgrade(preview)
         print("PASS all executed synthetic fixture checks; no real-project acceptance implied")
         return 0
 

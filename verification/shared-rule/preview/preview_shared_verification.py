@@ -15,7 +15,9 @@ import sys
 import tempfile
 
 RULE = "core/verification"
-RULE_BLOB = "d12ba2d3c6ab2b36455bc1b624b79ceec27e046b"
+PRIOR_RULE_BLOB = "d12ba2d3c6ab2b36455bc1b624b79ceec27e046b"
+TARGET_RULE_BLOB = "602d23439274c945c731b8397d90ca74af8e62cf"
+RULE_PATH = "catalog/rules/core/verification.md"
 RENDERER_BLOBS = {
     "src/agentops/catalog.py": "fec87af371591956482aaab415c9beabdf72445b",
     "src/agentops/contract.py": "bd3151a5211d25ba53fa785f0f94158c210140dd",
@@ -48,10 +50,18 @@ def no_git_network():
                       GIT_CONFIG_VALUE_1="false")
 
 
-def git(source, *args):
+def git_bytes(source, *args):
     return subprocess.run(["git", "-c", f"safe.directory={source.as_posix()}",
                            "-C", str(source), *args], check=True, capture_output=True,
-                          text=True, timeout=20).stdout.strip()
+                          timeout=20).stdout
+
+
+def git(source, *args):
+    return git_bytes(source, *args).decode("utf-8").strip()
+
+
+def blob_id(data):
+    return hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()
 
 
 def reject_links(path):
@@ -85,9 +95,29 @@ def source_guard(source, expected):
         data = path.read_bytes().replace(b"\r\n", b"\n")
         require(hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest() == expected_blob,
                 "unexpected_renderer_blob")
-    data = reject_links(source / "catalog/rules/core/verification.md").read_bytes()
-    require(hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest() == RULE_BLOB,
+    data = reject_links(source / RULE_PATH).read_bytes()
+    require(blob_id(data) in (PRIOR_RULE_BLOB, TARGET_RULE_BLOB),
             "unexpected_verification_rule_blob")
+
+
+def trusted_prior_rule(source, lock, snapshot, target_blob):
+    """Only recognize the exact prior rule from the verified project's lock."""
+    if not lock or snapshot != "verified" or target_blob != TARGET_RULE_BLOB:
+        return None
+    try:
+        raw = git_bytes(source, "show", f"{lock['catalog_commit']}:{RULE_PATH}")
+    except subprocess.CalledProcessError:
+        return None
+    return raw.decode("utf-8").rstrip() if blob_id(raw) == PRIOR_RULE_BLOB else None
+
+
+def managed_upgrade_matches(current, target, previous_rule, target_rule):
+    """Reconstruct the entire known prior render; never ignore arbitrary drift."""
+    if not previous_rule or previous_rule == target_rule:
+        return False
+    old_block = f"\n{previous_rule}\n"
+    new_block = f"\n{target_rule}\n"
+    return target.count(new_block) == 1 and current == target.replace(new_block, old_block, 1)
 
 
 def safe(catalog, project, rel):
@@ -278,7 +308,10 @@ def plan(catalog, source, project, target, temp_root, include_diff):
         selection.setdefault("exclude", []).append(RULE)
         baseline = shadow_resolve(catalog, source, project, excluded, temp_root)
         files = resolved["files"]
-        rule_text = (source / "catalog/rules/core/verification.md").read_text(encoding="utf-8").rstrip()
+        rule_data = reject_links(source / RULE_PATH).read_bytes()
+        target_blob = blob_id(rule_data)
+        require(target_blob in (PRIOR_RULE_BLOB, TARGET_RULE_BLOB), "unexpected_verification_rule_blob")
+        rule_text = rule_data.decode("utf-8").rstrip()
         require(files["AGENTS.md"].count(rule_text) == 1 and
                 rule_text not in baseline["files"]["AGENTS.md"], "rule_selection_mismatch")
         require({k:v for k,v in files.items() if k != "AGENTS.md"} ==
@@ -296,6 +329,7 @@ def plan(catalog, source, project, target, temp_root, include_diff):
         observed = {}
         changed, adoption = [], []
         current_section = None
+        manual = None
         for relative in sorted(set(files) | set(owned)):
             path = safe(catalog, project, relative)
             require(not path.exists() or path.is_file(), "output_not_file")
@@ -319,7 +353,13 @@ def plan(catalog, source, project, target, temp_root, include_diff):
             report["local_diff"] = diff
         unrelated = [p for p in changed if p != "AGENTS.md"]
         if current_section not in (None, files["AGENTS.md"], baseline["files"]["AGENTS.md"]):
-            unrelated.append("AGENTS.md:other_managed_changes")
+            prior_rule = trusted_prior_rule(source, lock, report["snapshot"], target_blob)
+            if managed_upgrade_matches(current_section, files["AGENTS.md"], prior_rule, rule_text):
+                report["prior_rule_verified"] = True
+                if manual and prior_rule in manual:
+                    report["manual_contains_exact_rule"] = True
+            else:
+                unrelated.append("AGENTS.md:other_managed_changes")
         report["unrelated_changes"] = unrelated
         report["blockers"].extend(scope_blockers(
             bool(lock), bool(adoption), bool(unrelated), report["snapshot"] == "missing",

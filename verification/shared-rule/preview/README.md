@@ -1,10 +1,9 @@
 # Agent-Ops shared verification rollout preview
 
-Prototype offline, preview-only for the rule introduced by altsun/agent-ops PR #70.
+Offline, preview-only for first adoption and the exact rule revision from [PR #70](https://github.com/altsun/agent-ops/pull/70) to [PR #72](https://github.com/altsun/agent-ops/pull/72).
 
-- Target catalog checked on 2026-12-15: `8120d42df5ea5e16349d58f809bfcfe329d2da34`.
-- PR merge: `dcf2f3d3c04e93b95e43479383f1fc28233e6f72`.
-- The exact rule blob is `d12ba2d3c6ab2b36455bc1b624b79ceec27e046b`.
+- Previous catalog: `8120d42df5ea5e16349d58f809bfcfe329d2da34`, rule blob `d12ba2d3c6ab2b36455bc1b624b79ceec27e046b`.
+- Target catalog: `4f6957050757cabefcaa8bbd474034783169bade`, rule blob `602d23439274c945c731b8397d90ca74af8e62cf`.
 - References: [PR #70](https://github.com/altsun/agent-ops/pull/70), [configuration](https://github.com/altsun/agent-ops/blob/8120d42df5ea5e16349d58f809bfcfe329d2da34/docs/configuration.md), [resolver](https://github.com/altsun/agent-ops/blob/8120d42df5ea5e16349d58f809bfcfe329d2da34/src/agentops/catalog.py).
 
 ## Run on Windows
@@ -24,7 +23,7 @@ $projects = @(
 $python = Join-Path $catalog '.venv\Scripts\python.exe'
 .\Preview-SharedVerification.ps1 `
     -CatalogPath $catalog `
-    -ExpectedCommit '8120d42df5ea5e16349d58f809bfcfe329d2da34' `
+    -ExpectedCommit '4f6957050757cabefcaa8bbd474034783169bade' `
     -ProjectPath $projects `
     -PythonExe $python
 ```
@@ -35,14 +34,14 @@ Add `-IncludeDiff` for the actual native unified diff in the local JSON output. 
 
 | Status | Meaning |
 |---|---|
-| `rule_update_preview` | Native preview succeeded; the only changed managed content is addition of the exact PR #70 rule; ownership is unchanged. |
+| `rule_update_preview` | Native preview succeeded; the only changed managed content is addition or upgrade of the exact shared rule; ownership is unchanged. |
 | `revision_only_preview` | Managed outputs already match; lock/catalog metadata or explicit pin would change. |
 | `already_current` | No rule or revision update indicated. |
 | `opted_out` | Explicit `rules.exclude` is respected; no update proposed. |
 | `no_manifest` | No `.agentops.yaml`; do not initialize automatically. |
 | `blocked` | One or more safety gates failed; inspect `blockers`. A native diff may exist for diagnostic purposes, never for automatic application. |
 
-The report includes manifest and lock SHA-256, profile, ref and local resolved commit where available, includes/excludes, CodeRabbit opt-in, lock revision and owned paths, native status/drift, snapshot integrity, hypothetical pin and lock/snapshot metadata, changed outputs, adoption requirements and unrelated changes. For a stale explicit ref, the script resolves a reduced temporary shadow manifest against the new local catalog, verifies actual project context path safety, and uses the native distributor against the actual project with `dry_run=True, adopt=False`. If there is no hypothetical pin change it compares the shadow resolution with actual project resolution too. No manifest is rewritten. Rule-only scope is determined by comparing the current owned section with a second native resolution that excludes only `core/verification`; differences in other skills, rules, ownership, or CodeRabbit verifier are blocked. Existing CRLF/manual text outside managed markers is not rewritten. A same-content unowned file still requires separate adoption. Missing snapshots and recovery journals are blockers. Explicit opt-outs stay opted out. A semantically conflicting project-local rule cannot be inferred from text hashes; human review remains necessary.
+The report includes manifest and lock SHA-256, profile, ref and local resolved commit where available, includes/excludes, CodeRabbit opt-in, lock revision and owned paths, native status/drift, snapshot integrity, hypothetical pin and lock/snapshot metadata, changed outputs, adoption requirements and unrelated changes. For a stale explicit ref, the script resolves a reduced temporary shadow manifest against the new local catalog, verifies actual project context path safety, and uses the native distributor against the actual project with `dry_run=True, adopt=False`. If there is no hypothetical pin change it compares the shadow resolution with actual project resolution too. No manifest is rewritten. Rule-only scope is determined by comparing the current owned section with a second native resolution that excludes only `core/verification`; differences in other skills, rules, ownership, or CodeRabbit verifier are blocked. For the #70-to-#72 upgrade only, the old rule blob must match the reproducible lock with a verified snapshot. Replacing the single exact rule block in the new render with those old bytes must reconstruct the entire currently owned section. An old manual copy outside the managed section still blocks. Missing old Git history is not fetched or accepted. Existing CRLF/manual text outside managed markers is not rewritten. A same-content unowned file still requires separate adoption. Missing snapshots and recovery journals are blockers. Explicit opt-outs stay opted out. A semantically conflicting project-local rule cannot be inferred from text hashes; human review remains necessary.
 
 The lock metadata preview is not a lock file to copy into a project; actual lock/snapshot generation must remain the responsibility of the native distributor. No CodeRabbit executable is imported or run. No `.coderabbit.yaml`, workflow, hooks, telemetry settings, reviewer requests, or remote service are changed. Its local policy hash is reported, not a claim of hosted policy compliance.
 
@@ -52,10 +51,10 @@ The lock metadata preview is not a lock file to copy into a project; actual lock
 
 ## Reproduce synthetic verification
 
-Run with an existing Python environment. The harness copies five verified source blobs into a disposable local Git repository, creates synthetic catalog rules/skills and disposable projects and recovery storage, then exercises the exact resolver and read-only helper. It applies the old/new catalog **only to synthetic fixture setup**. It never edits the reference checkout or real projects. No dependency installs are needed.
+Run with an existing Python environment. The harness copies the pinned renderer and both verified rule blobs into a disposable local Git repository, creates synthetic catalog rules/skills and disposable projects and recovery storage, then exercises the exact resolver and read-only helper. It applies the old/new catalog **only to synthetic fixture setup**. It never edits the reference checkout or real projects. No dependency installs are needed.
 
 ```powershell
-& $python -I -B .\test_preview.py --reference-catalog $catalog --powershell (Get-Command pwsh).Source
+& $python -I -B .\test_preview.py --reference-catalog $previousCatalog --upgrade-reference-catalog $catalog --powershell (Get-Command pwsh).Source
 ```
 
 Without `--powershell`, the harness checks the Python helper and real resolver but records PowerShell native acceptance as NOT RUN. See `VERIFICATION.md` and `verification-results.txt` for executed evidence and limits.

@@ -25,6 +25,7 @@ PASS negative control: wrong catalog HEAD rejected
 PASS negative control: dirty catalog rejected
 PASS proposed lock: unchanged non-AGENTS ownership and hashes
 NOT RUN PowerShell entrypoint: no --powershell supplied
+PASS #70→#72 native-render fixture: clean preview, three controls blocked, no writes
 PASS bounded model: 64 gate vectors, agreement with independent known-answer oracle
 PASS negative control: ignore_lock rejected (1 counterexample)
 PASS negative control: ignore_adoption rejected (1 counterexample)
@@ -32,4 +33,5 @@ PASS negative control: ignore_unrelated rejected (1 counterexample)
 PASS negative control: ignore_snapshot rejected (1 counterexample)
 PASS negative control: ignore_manual_duplicate rejected (1 counterexample)
 PASS negative control: ignore_ownership rejected (1 counterexample)
+PASS bounded upgrade gate: 24 cases, 1 positive witness, mutants detected: {'ignore_frame': 3, 'ignore_provenance': 1, 'ignore_uniqueness': 1}
 PASS all executed synthetic fixture checks; no real-project acceptance implied
