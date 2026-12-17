@@ -4,10 +4,14 @@ import email.utils
 import json
 from pathlib import Path
 import sys
+import zipfile
+import zlib
 
 ECOSYSTEM = {"uv.lock": "PyPI", "package-lock.json": "npm"}
 MAX_AGE = dt.timedelta(days=7)
 MAX_RECEIPT = 16 * 1024 * 1024
+MAX_DB_EXPANDED = 2 * 1024**3
+MAX_DB_MEMBERS = 250_000
 
 
 def recent_database(headers, now):
@@ -24,6 +28,26 @@ def recent_database(headers, now):
         updated = email.utils.parsedate_to_datetime(values[0])
         return updated.tzinfo is not None and dt.timedelta() <= now - updated <= MAX_AGE
     except (TypeError, ValueError, OverflowError):
+        return False
+
+
+def database_accepted(headers, now, archive, *, max_members=MAX_DB_MEMBERS, max_size=MAX_DB_EXPANDED):
+    if not recent_database(headers, now):
+        return False
+    try:
+        with zipfile.ZipFile(archive) as db:
+            members = db.infolist()
+            if not members or len(members) > max_members:
+                return False
+            if sum(info.file_size for info in members) > max_size:
+                return False
+            if len({info.filename for info in members}) != len(members):
+                return False
+            if not any(not info.is_dir() and info.file_size for info in members):
+                return False
+            # Reads each member through to EOF to verify its CRC, without extracting files.
+            return db.testzip() is None
+    except (OSError, ValueError, RuntimeError, zipfile.BadZipFile, NotImplementedError, EOFError, zlib.error):
         return False
 
 
@@ -68,9 +92,14 @@ def classify(manifest, code, payload):
 
 
 def main(args):
-    if len(args) == 2 and args[0] == "db":
-        headers = Path(args[1])
-        return 0 if recent_database(headers.read_text(), dt.datetime.now(dt.timezone.utc)) else 2
+    if len(args) == 3 and args[0] == "db":
+        try:
+            accepted = database_accepted(
+                Path(args[1]).read_text(), dt.datetime.now(dt.timezone.utc), Path(args[2])
+            )
+        except (OSError, UnicodeError):
+            accepted = False
+        return 0 if accepted else 2
     manifest, status, report, stderr = args
     try:
         receipt = Path(report)

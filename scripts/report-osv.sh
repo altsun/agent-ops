@@ -28,7 +28,7 @@ for ecosystem in PyPI npm; do
      --max-filesize 536870912 --dump-header "$header" --output "$db" \
      --write-out '%{http_code}' "https://osv-vulnerabilities.storage.googleapis.com/$ecosystem/all.zip") ||
      [[ "$status" != 200 || ! -s "$db" ]] ||
-     ! python3 verification/osv-report/report.py db "$header"; then
+     ! timeout 120s python3 verification/osv-report/report.py db "$header" "$db" >/dev/null 2>&1; then
     rm -f -- "$db"
   fi
 done
