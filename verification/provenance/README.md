@@ -18,8 +18,21 @@ prove original authorship, certify a repository owner or grant release approval.
 3. For example, in Bash, with CHECK pointing to the trusted check.py and SHA
    set to the reviewed full ID, generate a local candidate outside the repo.
 
+<!-- archive-example:start -->
 ```bash
-git archive --format=tar --output=../source.tar "$SHA" &&
+(
+  for name in "${!GIT_@}"; do unset "$name"; done
+  export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+  export GIT_NO_REPLACE_OBJECTS=1 GIT_ALLOW_PROTOCOL='' GIT_NO_LAZY_FETCH=1
+  export GIT_TERMINAL_PROMPT=0 GIT_ATTR_NOSYSTEM=1
+  git archive --format=tar --output="${ARCHIVE:-../source.tar}" "$SHA"
+)
+```
+<!-- archive-example:end -->
+
+Only after the archive command succeeds, run:
+
+```bash
 python "$CHECK" --repo altsun/agent-ops --tag v1 --commit "$SHA" \
   --signers ../approved.allowed --archive ../source.tar --evidence ../proof.zip \
   --candidate > ../candidate.json
@@ -65,3 +78,13 @@ the decision rule only. The CLI checks a subset, with separate human review
 for identity, evidence meaning, timestamp and hosting controls. The integration
 oracle uses known file bytes, a known digest, a separate digest utility and
 fixture refs. It shares Git and OpenSSH with the checker.
+
+The L3 tag model enumerates all 32 combinations of ref syntax, existence,
+exact tag/commit binding and the two signatures; the only accepting state
+has all five witnesses and each dropped gate admits one counterexample.
+Real CLI controls cover a signed hierarchical tag, malformed names and an
+alias with mismatched binding. The archive control executes the documented
+Bash export with a conflicting global `tar.umask`, compares its output to
+an independently recorded baseline and checks that the ordinary export
+produces different bytes. These checks do not prove Git/OpenSSH or arbitrary
+local configuration, and do not exercise hosting or timestamp services.

@@ -38,8 +38,8 @@ def record(args):
 
     require(re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", args.repo), "repo")
     require(re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", args.commit), "full ID")
-    require(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", args.tag), "tag name")
     ref = "refs/tags/" + args.tag
+    require(git("check-ref-format", ref).returncode == 0, "tag name")
     resolved = git("show-ref", "--verify", "--hash", ref)
     require(resolved.returncode == 0, "missing tag")
     oid = resolved.stdout.decode().strip()
