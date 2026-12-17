@@ -1,0 +1,22 @@
+name: OSV dependency report (advisory)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: osv-dependency-report
+  cancel-in-progress: false
+jobs:
+  report:
+    if: github.repository == 'altsun/agent-ops' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7 (existing pinned checkout)
+        with:
+          persist-credentials: false
+      - name: Check report policy and controls
+        run: python3 verification/osv-report/check.py
+      - name: Report advisories for the two pinned manifests
+        shell: bash
+        run: bash scripts/report-osv.sh

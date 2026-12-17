@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+image='ghcr.io/google/osv-scanner:v2.8.0@sha256:50fc3820dc8119bb4475c8d2ae4a0c9483b66335595a9e0efa4dad230faa5b90'
+temp=$(mktemp -d)
+trap 'rm -rf -- "$temp"' EXIT
+
+# Publishing effects, package installation and user data are out of scope.
+# git show exports exact tracked files and never runs repository installers.
+exported="$temp/locks"
+cache="$temp/cache"
+mkdir -p "$exported" "$cache/osv-scalibr/PyPI" "$cache/osv-scalibr/npm"
+printf '\n' >"$exported/osv-scanner.toml"
+for lock in uv.lock package-lock.json; do
+  mode=$(git ls-tree HEAD -- "$lock" | cut -d' ' -f1)
+  if [[ "$mode" == 100644 ]] && git show "HEAD:$lock" >"$exported/$lock" && [[ -s "$exported/$lock" ]]; then
+    continue
+  fi
+  rm -f -- "$exported/$lock"
+done
+
+# Explicit official public database endpoints. No repository data is sent.
+# HTTP evidence is accepted only from the fresh, successful transfer itself.
+for ecosystem in PyPI npm; do
+  db="$cache/osv-scalibr/$ecosystem/all.zip"
+  header="$temp/$ecosystem.headers"
+  if ! status=$(curl --silent --fail --proto '=https' --max-time 180 \
+     --max-filesize 536870912 --dump-header "$header" --output "$db" \
+     --write-out '%{http_code}' "https://osv-vulnerabilities.storage.googleapis.com/$ecosystem/all.zip") ||
+     [[ "$status" != 200 || ! -s "$db" ]] ||
+     ! python3 verification/osv-report/report.py db "$header"; then
+    rm -f -- "$db"
+  fi
+done
+
+# Avoid running any process in the scanner with network access or credentials.
+# The report is scratch data only and is neither uploaded nor emitted verbatim.
+pull_ok=0
+if docker pull --platform=linux/amd64 "$image" >"$temp/pull.log" 2>&1; then
+  pull_ok=1
+fi
+chmod -R a+rX "$exported" "$cache"
+incomplete=0
+for lock in uv.lock package-lock.json; do
+  if [[ "$lock" == uv.lock ]]; then ecosystem=PyPI; else ecosystem=npm; fi
+  if [[ "$pull_ok" != 1 || ! -s "$exported/$lock" || ! -s "$cache/osv-scalibr/$ecosystem/all.zip" ]]; then
+    printf '%s: NOT SCANNED (scanner, manifest, or fresh database unavailable)\n' "$lock"
+    incomplete=1
+    continue
+  fi
+  code=0
+  timeout 180s docker run --rm --platform=linux/amd64 --network=none --cap-drop=ALL --read-only \
+    --security-opt=no-new-privileges --user 65534:65534 \
+    --tmpfs /tmp:rw,nosuid,nodev \
+    --env HOME=/tmp --env OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY=/db \
+    --mount "type=bind,src=$exported,dst=/locks,readonly" \
+    --mount "type=bind,src=$cache,dst=/db,readonly" \
+    --workdir /locks "$image" scan source --offline --all-packages --format=json --verbosity=warn \
+    --config /locks/osv-scanner.toml --lockfile "/locks/$lock" \
+    >"$temp/report.json" 2>"$temp/scanner.log" || code=$?
+  verdict=$(python3 verification/osv-report/report.py "$lock" "$code" \
+    "$temp/report.json" "$temp/scanner.log") || incomplete=1
+  printf '%s: %s\n' "$lock" "$verdict"
+done
+# This manual-only workflow is not a required check. Operational failure
+# stays visibly non-successful; reported vulnerabilities are advisory.
+exit "$((incomplete * 2))"
