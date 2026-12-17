@@ -56,6 +56,16 @@ def model():
             raise AssertionError("tag gate counterexample")
     print("Tag model: 32 states, one eligible, 5/5 omitted gates detected")
 
+    path_oracle = {None: "default", "": "default", "custom": "custom"}
+    for override, chosen in path_oracle.items():
+        archive = override or "default"
+        if (archive, archive) != (chosen, chosen):
+            raise AssertionError("path binding")
+    if not any((value or "default", "default") != (result, result)
+               for value, result in path_oracle.items()):
+        raise AssertionError("hardcoded path mutation")
+    print("Path model: 3 input classes, hardcoded verification path detected")
+
 
 def fixture():
     os.environ.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
@@ -111,16 +121,32 @@ def fixture():
     readme = CHECK.with_name("README.md").read_text(encoding="utf-8")
     example = readme.split("<!-- archive-example:start -->")[1]
     exporter = example.split("```bash\n", 1)[1].split("\n```", 1)[0]
+    example_expected = expected | {"repository": "altsun/agent-ops"}
+    Path("../approved.allowed").write_bytes(Path("one.allowed").read_bytes())
+    Path("../proof.zip").write_bytes(Path("proof").read_bytes())
     os.environ.update(GIT_CONFIG_GLOBAL=str(Path("global.gitconfig").resolve()),
-                      SHA=sha, ARCHIVE="source.tar")
+                      SHA=sha, CHECK=str(CHECK))
     try:
         if git("archive", "--format=tar", sha) == Path("source").read_bytes():
             raise AssertionError("global tar.umask negative control")
-        run("bash", "-c", exporter)
-        check(archive="source.tar")
+        for override in (None, "", "../custom archive.tar"):
+            if override is None:
+                os.environ.pop("ARCHIVE", None)
+            else:
+                os.environ["ARCHIVE"] = override
+            if override:
+                Path("../source.tar").write_bytes(b"stale archive")
+            run("bash", "-c", exporter)
+            if json.loads(Path("../candidate.json").read_bytes()) != example_expected:
+                raise AssertionError("documented candidate oracle")
+            if Path(override or "../source.tar").read_bytes() != Path("source").read_bytes():
+                raise AssertionError("documented archive path")
+            if override and Path("../source.tar").read_bytes() != b"stale archive":
+                raise AssertionError("custom export replaced the default")
     finally:
         os.environ["GIT_CONFIG_GLOBAL"] = os.devnull
-        del os.environ["SHA"], os.environ["ARCHIVE"]
+        for key in ("SHA", "CHECK", "ARCHIVE"):
+            os.environ.pop(key, None)
     check("record mismatch", repo="test/copy")
     check("tag signature", signers="two.allowed")
     check("full ID", commit=sha[:8])
@@ -157,7 +183,9 @@ if __name__ == "__main__":
     original = Path.cwd()
     with tempfile.TemporaryDirectory() as directory:
         try:
-            os.chdir(directory)
+            repo = Path(directory, "repo")
+            repo.mkdir()
+            os.chdir(repo)
             fixture()
         finally:
             os.chdir(original)

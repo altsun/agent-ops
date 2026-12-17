@@ -20,23 +20,19 @@ prove original authorship, certify a repository owner or grant release approval.
 
 <!-- archive-example:start -->
 ```bash
+archive_path="${ARCHIVE:-../source.tar}"
 (
   for name in "${!GIT_@}"; do unset "$name"; done
   export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
   export GIT_NO_REPLACE_OBJECTS=1 GIT_ALLOW_PROTOCOL='' GIT_NO_LAZY_FETCH=1
   export GIT_TERMINAL_PROMPT=0 GIT_ATTR_NOSYSTEM=1
-  git archive --format=tar --output="${ARCHIVE:-../source.tar}" "$SHA"
-)
-```
-<!-- archive-example:end -->
-
-Only after the archive command succeeds, run:
-
-```bash
+  git archive --format=tar --output="$archive_path" "$SHA"
+) &&
 python "$CHECK" --repo altsun/agent-ops --tag v1 --commit "$SHA" \
-  --signers ../approved.allowed --archive ../source.tar --evidence ../proof.zip \
+  --signers ../approved.allowed --archive "$archive_path" --evidence ../proof.zip \
   --candidate > ../candidate.json
 ```
+<!-- archive-example:end -->
 
 4. Only use output after exit zero. Independently review all fields. Authenticate
    the exact JSON bytes (UTF-8, final LF) with an approved detached signature and
@@ -86,5 +82,5 @@ Real CLI controls cover a signed hierarchical tag, malformed names and an
 alias with mismatched binding. The archive control executes the documented
 Bash export with a conflicting global `tar.umask`, compares its output to
 an independently recorded baseline and checks that the ordinary export
-produces different bytes. These checks do not prove Git/OpenSSH or arbitrary
+produces different bytes. The path model checks unset, empty and explicit\n`ARCHIVE` inputs; the export and checker must always select the same path.\nThe full README example runs against fixture keys with default and custom\npaths, including a stale default archive during the custom-path run.\nThese checks do not prove Git/OpenSSH or arbitrary
 local configuration, and do not exercise hosting or timestamp services.
