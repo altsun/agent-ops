@@ -203,6 +203,31 @@ for published, expected in publication_cases:
         assert archive_accept({**identity, "affected": [entry], "published": published}, target) is expected
 print("41 timestamp and Python version known-answer checks passed.")
 
+# Independently labeled versions: exact matching permits the scanner's one
+# lower-case v prefix, not trimming, case folding, aliases, tags or ranges.
+npm_versions = (
+    ("1.2.3", True), ("v1.2.3", True), ("1.2.3-rc.1+build.7", True),
+    ("0.0.0", True), ("latest", False), ("not-a-version", False),
+    ("^1.2.3", False), ("npm:other@1.2.3", False), ("V1.2.3", False),
+    ("vv1.2.3", False), (" 1.2.3", False), ("1.2.3 ", False),
+    ("01.2.3", False), ("1.2", False),
+)
+for version, answer in npm_versions:
+    candidate = {"package": npm_advisory["package"], "versions": [version]}
+    row = {**identity, "affected": [candidate]}
+    assert archive_accept(row, "npm") is answer, version
+    # Arbitrary strings do not poison a structurally valid matching candidate.
+    assert archive_accept({**row, "affected": [candidate, npm_advisory]}, "npm"), version
+    assert archive_accept({**row, "affected": [candidate, pypi]}, "PyPI"), version
+assert archive_accept({**identity, "affected": [{
+    **npm_advisory, "versions": ["legacy-tag"],
+}]}, "npm")  # A non-GIT version range is an independent evidence path.
+assert not archive_accept({**identity, "affected": [{
+    "package": npm_advisory["package"], "versions": ["legacy-tag"], "ranges": git["ranges"],
+}]}, "npm")  # A Git-only range is not an npm pin witness.
+print("44 npm explicit-version and range controls passed.")
+
+
 
 
 # Known-answer fixture: name from the registry alias, both lock versions,

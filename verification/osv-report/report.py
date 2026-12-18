@@ -145,8 +145,17 @@ def _advisory_envelope(record, ecosystem):
                 or any(not isinstance(version, str) or not version.strip() for version in versions)
                 or not isinstance(ranges, list)):
             raise ValueError("malformed affected versions or ranges")
-        is_pypi = package.get("ecosystem") == "PyPI" and ecosystem == "PyPI"
-        usable = any(_pypi_advisory_version(version) for version in versions) if is_pypi else bool(versions)
+        target = package.get("ecosystem") == ecosystem
+        is_pypi = target and ecosystem == "PyPI"
+        if is_pypi:
+            usable = any(_pypi_advisory_version(version) for version in versions)
+        elif target and ecosystem == "npm":
+            # The pinned matcher compares raw strings except for one lower-case
+            # v prefix. The same grammar as the exact lock guard establishes
+            # possible compatibility, not an actual match to our locked pairs.
+            usable = any(SEMVER.fullmatch(version.removeprefix("v")) for version in versions)
+        else:
+            usable = False
         for span in ranges:
             if not isinstance(span, dict) or span.get("type") not in ("SEMVER", "ECOSYSTEM", "GIT"):
                 raise ValueError("malformed affected range")

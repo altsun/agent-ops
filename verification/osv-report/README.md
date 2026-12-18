@@ -18,7 +18,11 @@ readable, bounded ZIP with valid member CRCs are required. Each advisory must
 also be valid UTF-8 JSON with a nonempty ID and a timezone-aware modification
 timestamp and structurally valid affected entries. The archive needs at least
 one non-withdrawn record with an affected package in its downloaded ecosystem
-and a version or non-GIT range. Mixed ecosystem records are allowed; foreign,
+and a version or non-GIT range. npm explicit versions must match the lock
+guard's version grammar after removing at most one lowercase `v`; opaque
+historical values remain in the archive but cannot establish evidence alone.
+This does not validate npm range semantics or prove any match to a locked pair.
+Mixed ecosystem records are allowed; foreign,
 identity-only, and withdrawn entries do not establish usable coverage. This
 addresses the pinned loader silently skipping malformed JSON. CRC and the envelope check do
 not prove authenticity, full OSV schema validity or advisory completeness.
