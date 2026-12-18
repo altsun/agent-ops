@@ -58,7 +58,16 @@ def test_archive(content):
     return out.getvalue()
 
 
-plain = b'{"id":"TEST-ONLY","modified":"2026-12-17T12:00:00Z"}'
+stamp_osv = "2026-12-17T12:00:00Z"
+identity = {"id": "TEST-ONLY", "modified": stamp_osv}
+pypi = {"package": {"ecosystem": "PyPI", "name": "fixture"}, "versions": ["1.2.3"]}
+npm_advisory = {"package": {"ecosystem": "npm", "name": "@fixture/demo"}, "ranges": [
+    {"type": "SEMVER", "events": [{"introduced": "0"}, {"fixed": "2.0.0"}]},
+]}
+git = {"ranges": [{"type": "GIT", "repo": "https://example.invalid/repo",
+                   "events": [{"introduced": "0"}]}]}
+literal = lambda record: json.dumps(record).encode("utf-8")
+plain = literal({**identity, "affected": [pypi]})
 valid_zip = test_archive(plain)
 damaged_zip = valid_zip.replace(plain, plain.upper(), 1)
 assert len(valid_zip) == len(damaged_zip) and valid_zip != damaged_zip
@@ -72,12 +81,12 @@ for date, archive in product(("fresh", "stale"), ("valid", "damaged", "empty", "
         "empty": BytesIO(test_archive(b"")),
         "missing": BytesIO(),
     }[archive]
-    assert database_accepted(stamp(0 if date == "fresh" else 8), now, data) is (
+    assert database_accepted(stamp(0 if date == "fresh" else 8), now, data, "PyPI") is (
         (date, archive) in expected_db
     ), (date, archive)
 assert recent_database(stamp(0), now)  # The old gate alone accepted the damaged case.
-assert not database_accepted(stamp(0), now, BytesIO(valid_zip), max_members=0)
-assert not database_accepted(stamp(0), now, BytesIO(valid_zip), max_size=len(plain) - 1)
+assert not database_accepted(stamp(0), now, BytesIO(valid_zip), "PyPI", max_members=0)
+assert not database_accepted(stamp(0), now, BytesIO(valid_zip), "PyPI", max_size=len(plain) - 1)
 print("10 synthetic archive/freshness cases passed.")
 # Independent negative fixtures retain valid directory metadata and CRC. The
 # old freshness/CRC gate accepted them, but the pinned ZIP loader silently
@@ -91,12 +100,68 @@ for advisory in bad_advisories:
     archive = test_archive(advisory)
     with ZipFile(BytesIO(archive)) as fixture:
         assert fixture.testzip() is None
-    assert not database_accepted(stamp(0), now, BytesIO(archive))
+    assert not database_accepted(stamp(0), now, BytesIO(archive), "PyPI")
 only_metadata = BytesIO()
 with ZipFile(only_metadata, "w", compression=ZIP_STORED) as fixture:
     fixture.writestr("metadata.txt", b"not an advisory")
-assert not database_accepted(stamp(0), now, BytesIO(only_metadata.getvalue()))
+assert not database_accepted(stamp(0), now, BytesIO(only_metadata.getvalue()), "PyPI")
 print("Four CRC-valid malformed/non-advisory database controls passed.")
+
+# Independent labels for archive content and selected ecosystem. Retain a
+# valid timestamp and CRC throughout so failures cannot be explained by age,
+# corrupted bytes, or the ZIP fixture itself.
+entries = {"PyPI": pypi, "npm": npm_advisory}
+archive_cases = 0
+for target, active, python_present, npm_present in product(
+    ("PyPI", "npm"), (False, True), (False, True), (False, True)
+):
+    record = dict(identity)
+    record["affected"] = [git] + (
+        [entries["PyPI"]] if python_present else []
+    ) + ([entries["npm"]] if npm_present else [])
+    if not active:
+        record["withdrawn"] = stamp_osv
+    raw = test_archive(literal(record))
+    with ZipFile(BytesIO(raw)) as fixture:
+        assert fixture.testzip() is None
+    expected = active and (python_present if target == "PyPI" else npm_present)
+    assert database_accepted(stamp(0), now, BytesIO(raw), target) is expected, (
+        target, active, python_present, npm_present
+    )
+    archive_cases += 1
+
+for wrong in (
+    identity,  # No affected information, even though the identity is valid.
+    {**identity, "affected": [pypi], "withdrawn": stamp_osv},
+    {**identity, "affected": [npm_advisory]},
+    {**identity, "affected": [{**pypi, "versions": "1.2.3"}]},
+    {**identity, "affected": [pypi, {"package": None}]},
+    {**identity, "affected": [pypi, {**npm_advisory, "ranges": None}]},
+    {**identity, "affected": [{**pypi, "versions": [], "ranges": git["ranges"]}]},
+    {**identity, "affected": [pypi], "withdrawn": "not-a-time"},
+    {**identity, "affected": [pypi, {"ranges": [
+        {"type": "ECOSYSTEM", "events": [{"fixed": "1.2.3"}]},
+    ]}]},
+):
+    raw = test_archive(literal(wrong))
+    with ZipFile(BytesIO(raw)) as fixture:
+        assert fixture.testzip() is None
+    assert not database_accepted(stamp(0), now, BytesIO(raw), "PyPI"), wrong
+    archive_cases += 1
+
+# An inactive/foreign record alongside usable target data is allowed.
+# A malformed record, even following one valid record, is not.
+for valid, expected in ((True, True), (False, False)):
+    multiple = BytesIO()
+    with ZipFile(multiple, "w", compression=ZIP_STORED) as archive:
+        archive.writestr("pypi.json", plain)
+        archive.writestr("other.json", literal({
+            **identity, "id": "TEST-OTHER", "affected": [npm_advisory],
+        }) if valid else b'{"id":"malformed"')
+    assert database_accepted(stamp(0), now, BytesIO(multiple.getvalue()), "PyPI") is expected
+    archive_cases += 1
+print(f"{archive_cases} active/compatible advisory archive controls passed.")
+
 
 # Known-answer fixture: name from the registry alias, both lock versions,
 # and scoped names must survive. Input bytes for npm are never rewritten.
