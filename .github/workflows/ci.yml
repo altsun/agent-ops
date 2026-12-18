@@ -49,7 +49,7 @@ jobs:
         shell: bash
         run: |
           result=0
-          git diff --quiet HEAD^1 HEAD -- scripts/report-osv.sh verification/osv-report/check-image.py verification/osv-report/image-verification.md ||
+          git diff --quiet HEAD^1 HEAD -- .github/workflows/ci.yml scripts/report-osv.sh verification/osv-report/check-image.py verification/osv-report/image-verification.md ||
             result=$?
           case "$result" in
             0) echo 'enabled=false' >> "$GITHUB_OUTPUT" ;;
@@ -62,7 +62,8 @@ jobs:
         run: |
           grep -Fx "image='$OSV_IMAGE'" scripts/report-osv.sh
           docker pull --platform=linux/amd64 "$OSV_IMAGE"
-          python3 verification/osv-report/check-image.py --image
+          umask 077
+          python3 verification/osv-report/check-image.py --image --workflow .github/workflows/ci.yml --runner scripts/report-osv.sh
   api-database:
     runs-on: ubuntu-latest
     services:
