@@ -94,10 +94,29 @@ def _reject_constant(_value):
     raise ValueError("invalid JSON constant")
 
 
+# PEP 440 version spellings; unlike the lock guard, this accepts legacy
+# separators, leading v, epoch, pre/post/dev releases, and local labels.
+PYPI_ADVISORY_VERSION = re.compile(
+    r"v?(?:[0-9]+!)?[0-9]+(?:\.[0-9]+)*"
+    r"(?:[-_.]?(?:alpha|beta|preview|pre|rc|a|b|c)[-_.]?[0-9]*)?"
+    r"(?:-[0-9]+|[-_.]?(?:post|rev|r)[-_.]?[0-9]*)?"
+    r"(?:[-_.]?dev[-_.]?[0-9]*)?"
+    r"(?:\+[a-z0-9]+(?:[-_.][a-z0-9]+)*)?",
+    re.IGNORECASE | re.ASCII,
+)
+
+
+def _pypi_advisory_version(value):
+    # Long or nonstandard legacy tags stay in the ZIP, but cannot establish
+    # usable version evidence by themselves.
+    value = value.strip()
+    return len(value) <= 256 and PYPI_ADVISORY_VERSION.fullmatch(value) is not None
+
+
 def _osv_timestamp(value):
     return (
         isinstance(value, str)
-        and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})", value)
+        and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])", value)
         and dt.datetime.fromisoformat(value).tzinfo is not None
     )
 
@@ -106,7 +125,7 @@ def _advisory_envelope(record, ecosystem):
     """Validate consumed field shapes and identify an active target record."""
     if (not isinstance(record, dict) or not isinstance(record.get("id"), str)
             or not record["id"].strip() or not _osv_timestamp(record.get("modified"))
-            or ("withdrawn" in record and not _osv_timestamp(record["withdrawn"]))):
+            or any(key in record and not _osv_timestamp(record[key]) for key in ("published", "withdrawn"))):
         raise ValueError("malformed advisory identity")
     affected = record.get("affected", [])
     if not isinstance(affected, list):
@@ -126,7 +145,8 @@ def _advisory_envelope(record, ecosystem):
                 or any(not isinstance(version, str) or not version.strip() for version in versions)
                 or not isinstance(ranges, list)):
             raise ValueError("malformed affected versions or ranges")
-        usable = bool(versions)
+        is_pypi = package.get("ecosystem") == "PyPI" and ecosystem == "PyPI"
+        usable = any(_pypi_advisory_version(version) for version in versions) if is_pypi else bool(versions)
         for span in ranges:
             if not isinstance(span, dict) or span.get("type") not in ("SEMVER", "ECOSYSTEM", "GIT"):
                 raise ValueError("malformed affected range")
@@ -134,6 +154,7 @@ def _advisory_envelope(record, ecosystem):
             if not isinstance(events, list) or not events:
                 raise ValueError("missing affected range events")
             introduced = False
+            usable_boundaries = True
             for point in events:
                 if not isinstance(point, dict) or len(point) != 1:
                     raise ValueError("malformed affected range event")
@@ -142,9 +163,13 @@ def _advisory_envelope(record, ecosystem):
                         or not isinstance(value, str) or not value.strip()):
                     raise ValueError("malformed affected range boundary")
                 introduced |= kind == "introduced"
+                if is_pypi and span["type"] != "GIT" and (kind, value) not in (
+                    ("introduced", "0"), ("limit", "*"),
+                ):
+                    usable_boundaries &= _pypi_advisory_version(value)
             if not introduced:
                 raise ValueError("missing introduced event")
-            usable |= span["type"] in ("SEMVER", "ECOSYSTEM")
+            usable |= span["type"] in ("SEMVER", "ECOSYSTEM") and usable_boundaries
         # Mixed ecosystem records and repository-only GIT ranges are valid,
         # but neither a foreign package nor a GIT-only span proves lock coverage.
         active |= package.get("ecosystem") == ecosystem and usable and "withdrawn" not in record
