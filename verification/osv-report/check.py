@@ -6,12 +6,15 @@ import json
 import tomllib
 from io import BytesIO
 from zipfile import ZIP_STORED, ZipFile
-from report import classify, database_accepted, expected_inventory, recent_database, scanner_manifest
+from report import classify, database_accepted, expected_inventory, recent_database, scanner_manifest, verdict_exit
 
-SCANNED, CLEAN, UNKNOWN = "FINDINGS", "NO KNOWN FINDINGS", "NOT SCANNED"
-# The only two business-success outcomes, stated independently as fixtures.
+SCANNED, UNVERIFIED, UNKNOWN = "FINDINGS", "NO MATCHES (ADVISORY MATCH COVERAGE UNVERIFIED)", "NOT SCANNED"
+# Receipt labels, stated independently of the scanner classifier.
+for output, status in ((SCANNED, 0), (UNVERIFIED, 2), (UNKNOWN, 2), ("unexpected", 2)):
+    assert verdict_exit(output) == status
+print("Four exit-status controls passed.")
 EXPECTED = {
-    (0, True, True, True, True, False): CLEAN,
+    (0, True, True, True, True, False): UNVERIFIED,
     (1, True, True, True, True, True): SCANNED,
 }
 now = datetime(2026, 12, 17, 12, tzinfo=timezone.utc)
@@ -41,7 +44,7 @@ positive = {"results": [{
     "source": {"path": "/locks/uv.lock"},
     "packages": [{"package": {"name": "only-a-fixture", "version": "1.2.3", "ecosystem": "PyPI"}}],
 }]}
-assert classify("uv.lock", 0, positive, {("only-a-fixture", "1.2.3")}) == CLEAN
+assert classify("uv.lock", 0, positive, {("only-a-fixture", "1.2.3")}) == UNVERIFIED
 warning = deepcopy(positive)
 warning["errors"] = ["partial-scan"]
 assert classify("uv.lock", 0, warning, {("only-a-fixture", "1.2.3")}) == UNKNOWN
@@ -264,7 +267,7 @@ for manifest, ecosystem, wanted, extra in (
                 oracle = UNKNOWN
                 if set(collection) == wanted:
                     if (code, vulnerability) == (0, False):
-                        oracle = CLEAN
+                        oracle = UNVERIFIED
                     if (code, vulnerability) == (1, True):
                         oracle = SCANNED
                 assert classify(manifest, code, receipt, wanted) == oracle, (manifest, collection, code)
