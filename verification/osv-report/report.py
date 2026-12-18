@@ -3,7 +3,10 @@ import datetime as dt
 import email.utils
 import json
 from pathlib import Path
+import re
 import sys
+import tomllib
+from urllib.parse import unquote, urlsplit
 import zipfile
 import zlib
 
@@ -12,6 +15,11 @@ MAX_AGE = dt.timedelta(days=7)
 MAX_RECEIPT = 16 * 1024 * 1024
 MAX_DB_EXPANDED = 2 * 1024**3
 MAX_DB_MEMBERS = 250_000
+PYPI_REGISTRY = "https://pypi.org/simple"
+NPM_NAME = re.compile(r"(?:@[a-z0-9_.-]+/)?[a-z0-9_.-]+")
+SEMVER = re.compile(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?")
+PYPI_NAME = re.compile(r"[a-zA-Z0-9](?:[a-zA-Z0-9_.-]*[a-zA-Z0-9])?")
+PYPI_VERSION = re.compile(r"[0-9][0-9a-zA-Z.!+_-]*")
 
 
 def recent_database(headers, now):
@@ -51,9 +59,117 @@ def database_accepted(headers, now, archive, *, max_members=MAX_DB_MEMBERS, max_
         return False
 
 
-def classify(manifest, code, payload):
+def _unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON key")
+        result[key] = value
+    return result
+
+
+def _npm_inventory(data):
+    root = json.loads(data, object_pairs_hook=_unique_object)
+    if not isinstance(root, dict) or type(root.get("lockfileVersion")) is not int or root["lockfileVersion"] != 3:
+        raise ValueError("unsupported npm lock format")
+    rows = root.get("packages")
+    if not isinstance(rows, dict) or not isinstance(rows.get(""), dict):
+        raise ValueError("missing npm packages")
+    pairs = set()
+    for path, row in rows.items():
+        if path == "":
+            continue
+        if not isinstance(row, dict) or row.get("link") or not path.startswith("node_modules/"):
+            raise ValueError("unsupported npm package location or source")
+        path_parts = path.removeprefix("node_modules/").split("/node_modules/")
+        if any(not NPM_NAME.fullmatch(part) for part in path_parts):
+            raise ValueError("invalid npm package path")
+        name, version, resolved = row.get("name", path_parts[-1]), row.get("version"), row.get("resolved")
+        if not all(isinstance(value, str) for value in (name, version, resolved)):
+            raise ValueError("missing npm package identity")
+        if not NPM_NAME.fullmatch(name) or not SEMVER.fullmatch(version):
+            raise ValueError("non-exact npm package identity")
+        url = urlsplit(resolved)
+        tarball = f"/{name}/-/{name.rsplit('/', 1)[-1]}-{version}.tgz"
+        if (url.scheme != "https" or url.netloc != "registry.npmjs.org" or url.query
+                or url.fragment or unquote(url.path) != tarball):
+            raise ValueError("unrecognized npm registry artifact")
+        pairs.add((name, version))
+    return pairs
+
+
+def _pypi_name(name):
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def _uv_inventory(data):
+    root = tomllib.loads(data)
+    if type(root.get("version")) is not int or root["version"] != 1:
+        raise ValueError("unsupported uv lock format")
+    rows = root.get("package")
+    if not isinstance(rows, list):
+        raise ValueError("missing uv packages")
+    pairs = set()
+    has_root = False
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError("invalid uv package")
+        name, version, source = row.get("name"), row.get("version"), row.get("source")
+        if not isinstance(name, str) or not PYPI_NAME.fullmatch(name):
+            raise ValueError("invalid uv package name")
+        if not isinstance(version, str) or not PYPI_VERSION.fullmatch(version):
+            raise ValueError("invalid exact uv version")
+        if source in ({"editable": "."}, {"virtual": "."}):
+            if has_root:
+                raise ValueError("ambiguous local root package")
+            has_root = True
+            continue  # Repository code is not an artifact from PyPI.
+        if source != {"registry": PYPI_REGISTRY}:
+            raise ValueError("unsupported uv source")
+        pairs.add((_pypi_name(name), version))
+    return pairs
+
+
+def expected_inventory(manifest, raw):
+    if not 0 < len(raw) <= MAX_RECEIPT:
+        raise ValueError("empty or oversized lock")
+    data = raw.decode("utf-8")
+    if manifest == "uv.lock":
+        pairs = _uv_inventory(data)
+    elif manifest == "package-lock.json":
+        pairs = _npm_inventory(data)
+    else:
+        raise ValueError("unknown lockfile")
+    if not pairs:
+        raise ValueError("no registry package pairs")
+    return pairs
+
+
+def scanner_manifest(manifest, raw):
+    expected = expected_inventory(manifest, raw)
+    if manifest == "package-lock.json":
+        return raw
+    # The pinned extractor treats an editable root as a PyPI package. Project
+    # exactly the official-registry pins, retaining both versions of any
+    # package resolved under different platform or Python markers.
+    rows = ['version = 1\n']
+    for name, version in sorted(expected):
+        rows.append(f'\n[[package]]\nname = "{name}"\nversion = "{version}"\n'
+                    f'source = {{ registry = "{PYPI_REGISTRY}" }}\n')
+    return "".join(rows).encode("utf-8")
+
+
+def bounded_read(path):
+    with Path(path).open("rb") as stream:
+        raw = stream.read(MAX_RECEIPT + 1)
+    if not 0 < len(raw) <= MAX_RECEIPT:
+        raise ValueError("empty or oversized input")
+    return raw
+
+
+def classify(manifest, code, payload, expected):
     ecosystem = ECOSYSTEM.get(manifest)
-    if ecosystem is None or code not in (0, 1) or not isinstance(payload, dict):
+    if ecosystem is None or not expected or type(code) is not int or code not in (0, 1) or not isinstance(payload, dict):
         return "NOT SCANNED"
     if payload.get("errors"):
         return "NOT SCANNED"
@@ -70,6 +186,7 @@ def classify(manifest, code, payload):
     pkgs = row.get("packages")
     if not isinstance(pkgs, list) or not pkgs:
         return "NOT SCANNED"
+    actual = set()
     vulnerable = False
     for entry in pkgs:
         if not isinstance(entry, dict) or not isinstance(entry.get("package"), dict):
@@ -79,6 +196,12 @@ def classify(manifest, code, payload):
             isinstance(metadata.get(key), str) and metadata[key].strip() for key in ("name", "version")
         ):
             return "NOT SCANNED"
+        name, version = metadata["name"], metadata["version"]
+        if ecosystem == "PyPI":
+            if not PYPI_NAME.fullmatch(name):
+                return "NOT SCANNED"
+            name = _pypi_name(name)
+        actual.add((name, version))
         advisories = entry.get("vulnerabilities", [])
         if not isinstance(advisories, list) or any(
             not isinstance(v, dict) or not isinstance(v.get("id"), str) or not v["id"].strip()
@@ -86,6 +209,8 @@ def classify(manifest, code, payload):
         ):
             return "NOT SCANNED"
         vulnerable |= bool(advisories)
+    if actual != expected:
+        return "NOT SCANNED"
     return {(0, False): "NO KNOWN FINDINGS", (1, True): "FINDINGS"}.get(
         (code, vulnerable), "NOT SCANNED"
     )
@@ -100,12 +225,22 @@ def main(args):
         except (OSError, UnicodeError):
             accepted = False
         return 0 if accepted else 2
-    manifest, status, report, stderr = args
+    if len(args) == 3 and args[0] == "prepare":
+        try:
+            source, target = map(Path, args[1:])
+            if source.name != target.name:
+                raise ValueError("manifest filename changed")
+            target.write_bytes(scanner_manifest(source.name, bounded_read(source)))
+        except (OSError, UnicodeError, ValueError, RecursionError):
+            return 2
+        return 0
+    manifest, status, report, stderr, lock = args
     try:
-        receipt = Path(report)
-        if not (0 < receipt.stat().st_size <= MAX_RECEIPT) or Path(stderr).stat().st_size:
-            raise ValueError("absent/oversized report or scanner diagnostics")
-        result = classify(manifest, int(status), json.loads(receipt.read_text()))
+        if Path(stderr).stat().st_size:
+            raise ValueError("scanner diagnostics")
+        expected = expected_inventory(manifest, bounded_read(lock))
+        payload = json.loads(bounded_read(report), object_pairs_hook=_unique_object)
+        result = classify(manifest, int(status), payload, expected)
     except (OSError, UnicodeError, ValueError, RecursionError):
         result = "NOT SCANNED"
     # Only consumer-tested, fixed state labels are emitted; never raw diagnostics.
