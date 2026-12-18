@@ -1,10 +1,12 @@
 """Independent bounded contract check. No network, CLI or real repo scan."""
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
-from itertools import product
+from itertools import combinations, product
+import json
+import tomllib
 from io import BytesIO
 from zipfile import ZIP_STORED, ZipFile
-from report import classify, database_accepted, recent_database
+from report import classify, database_accepted, expected_inventory, recent_database, scanner_manifest
 
 SCANNED, CLEAN, UNKNOWN = "FINDINGS", "NO KNOWN FINDINGS", "NOT SCANNED"
 # The only two business-success outcomes, stated independently as fixtures.
@@ -24,7 +26,7 @@ for case in product((0, 1, 2, 127), *([[False, True]] * 5)):
         "packages": [entry] if packages else [],
     }] if rows else []}
     expected = EXPECTED.get(case, UNKNOWN)
-    assert classify("package-lock.json", code, report) == expected, case
+    assert classify("package-lock.json", code, report, {("synthetic", "1.0")}) == expected, case
     cases += 1
 
 stamp = lambda days: "Last-Modified: " + format_datetime(now - timedelta(days=days), usegmt=True)
@@ -39,11 +41,11 @@ positive = {"results": [{
     "source": {"path": "/locks/uv.lock"},
     "packages": [{"package": {"name": "only-a-fixture", "version": "1.2.3", "ecosystem": "PyPI"}}],
 }]}
-assert classify("uv.lock", 0, positive) == CLEAN
+assert classify("uv.lock", 0, positive, {("only-a-fixture", "1.2.3")}) == CLEAN
 warning = deepcopy(positive)
 warning["errors"] = ["partial-scan"]
-assert classify("uv.lock", 0, warning) == UNKNOWN
-assert classify("api/uv.lock", 0, positive) == UNKNOWN
+assert classify("uv.lock", 0, warning, {("only-a-fixture", "1.2.3")}) == UNKNOWN
+assert classify("api/uv.lock", 0, positive, {("only-a-fixture", "1.2.3")}) == UNKNOWN
 cases += 3
 print(f"{cases} bounded policy cases passed (synthetic receipts and dates).")
 
@@ -56,7 +58,7 @@ def test_archive(content):
     return out.getvalue()
 
 
-plain = b'{"fixture": "ordinary synthetic content"}'
+plain = b'{"id":"TEST-ONLY","modified":"2026-12-17T12:00:00Z"}'
 valid_zip = test_archive(plain)
 damaged_zip = valid_zip.replace(plain, plain.upper(), 1)
 assert len(valid_zip) == len(damaged_zip) and valid_zip != damaged_zip
@@ -77,3 +79,109 @@ assert recent_database(stamp(0), now)  # The old gate alone accepted the damaged
 assert not database_accepted(stamp(0), now, BytesIO(valid_zip), max_members=0)
 assert not database_accepted(stamp(0), now, BytesIO(valid_zip), max_size=len(plain) - 1)
 print("10 synthetic archive/freshness cases passed.")
+# Independent negative fixtures retain valid directory metadata and CRC. The
+# old freshness/CRC gate accepted them, but the pinned ZIP loader silently
+# drops malformed advisories before producing a receipt.
+bad_advisories = (
+    b'{"id":"TEST-ONLY",',
+    b'{"id":"TEST-ONLY","modified":"not-a-time"}',
+    b'{"id":"TEST-ONLY","modified":"2026-12-17T12:00:00Z","extra":NaN}',
+)
+for advisory in bad_advisories:
+    archive = test_archive(advisory)
+    with ZipFile(BytesIO(archive)) as fixture:
+        assert fixture.testzip() is None
+    assert not database_accepted(stamp(0), now, BytesIO(archive))
+only_metadata = BytesIO()
+with ZipFile(only_metadata, "w", compression=ZIP_STORED) as fixture:
+    fixture.writestr("metadata.txt", b"not an advisory")
+assert not database_accepted(stamp(0), now, BytesIO(only_metadata.getvalue()))
+print("Four CRC-valid malformed/non-advisory database controls passed.")
+
+# Known-answer fixture: name from the registry alias, both lock versions,
+# and scoped names must survive. Input bytes for npm are never rewritten.
+npm = {
+    "lockfileVersion": 3,
+    "packages": {
+        "": {"name": "fixture"},
+        "node_modules/a": {"version": "1.0.0", "resolved": "https://registry.npmjs.org/a/-/a-1.0.0.tgz"},
+        "node_modules/a/node_modules/a": {
+            "version": "2.0.0", "resolved": "https://registry.npmjs.org/a/-/a-2.0.0.tgz",
+        },
+        "node_modules/local-alias": {
+            "name": "@scope/b", "version": "1.3.0-rc.1",
+            "resolved": "https://registry.npmjs.org/@scope/b/-/b-1.3.0-rc.1.tgz",
+        },
+    },
+}
+npm_raw = json.dumps(npm).encode()
+npm_answer = {("a", "1.0.0"), ("a", "2.0.0"), ("@scope/b", "1.3.0-rc.1")}
+assert expected_inventory("package-lock.json", npm_raw) == npm_answer
+assert scanner_manifest("package-lock.json", npm_raw) == npm_raw
+
+uv_raw = b"""
+version = 1
+revision = 5
+[[package]]
+name = "local-root"
+version = "0.1.0"
+source = { editable = "." }
+[[package]]
+name = "Fixture_Package"
+version = "2.4.0"
+source = { registry = "https://pypi.org/simple" }
+[[package]]
+name = "fixture.package"
+version = "2.5.0"
+source = { registry = "https://pypi.org/simple" }
+"""
+uv_answer = {("fixture-package", "2.4.0"), ("fixture-package", "2.5.0")}
+assert expected_inventory("uv.lock", uv_raw) == uv_answer
+projected = tomllib.loads(scanner_manifest("uv.lock", uv_raw).decode())["package"]
+assert {(item["name"], item["version"]) for item in projected} == uv_answer
+assert all(item["source"] == {"registry": "https://pypi.org/simple"} for item in projected)
+
+# Independent bounded oracle: only the literal, complete expected set can
+# receive a verdict. Enumerate all subsets, including decoy/old versions.
+for manifest, ecosystem, wanted, extra in (
+    ("package-lock.json", "npm", npm_answer, ("a", "9.9.9")),
+    ("uv.lock", "PyPI", uv_answer, ("local-root", "0.1.0")),
+):
+    candidates = sorted(wanted | {extra})
+    counts = 0
+    for width in range(len(candidates) + 1):
+        for collection in combinations(candidates, width):
+            for code, vulnerability in product((0, 1, 2), (False, True)):
+                entries = [{"package": {"name": name, "version": version, "ecosystem": ecosystem}}
+                           for name, version in collection]
+                if entries and vulnerability:
+                    entries[0]["vulnerabilities"] = [{"id": "TEST-ONLY-PRESENT"}]
+                receipt = {"results": [{"source": {"path": "/locks/" + manifest}, "packages": entries}]}
+                oracle = UNKNOWN
+                if set(collection) == wanted:
+                    if (code, vulnerability) == (0, False):
+                        oracle = CLEAN
+                    if (code, vulnerability) == (1, True):
+                        oracle = SCANNED
+                assert classify(manifest, code, receipt, wanted) == oracle, (manifest, collection, code)
+                counts += 1
+    print(f"{manifest}: {counts} bounded complete/partial/foreign/empty receipt cases passed.")
+
+invalid_locks = (
+    ("uv.lock", b''),
+    ("uv.lock", uv_raw.replace(b'https://pypi.org/simple', b'https://private.invalid/simple')),
+    ("uv.lock", uv_raw.replace(b'{ editable = "." }', b'{ git = "https://example.invalid/local" }')),
+    ("uv.lock", uv_raw.split(b'name = "Fixture_Package"')[0].rsplit(b"[[package]]", 1)[0]),
+    ("package-lock.json", npm_raw.replace(b'3, "packages"', b'2, "packages"')),
+    ("package-lock.json", npm_raw.replace(b'https://registry.npmjs.org/a', b'https://example.invalid/a')),
+    ("package-lock.json", npm_raw.replace(b'/a-1.0.0.tgz', b'/unrelated-1.0.0.tgz')),
+    ("package-lock.json", b'{"lockfileVersion": 3, "packages": {"": {}}}'),
+    ("package-lock.json", b'{"lockfileVersion": 3, "packages": {"": {}, "": {}}}'),
+)
+for manifest, invalid in invalid_locks:
+    try:
+        scanner_manifest(manifest, invalid)
+    except ValueError:
+        continue
+    raise AssertionError(f"unsupported manifest survived: {manifest}")
+print(f"Two manifest known answers and {len(invalid_locks)} malformed/unsupported controls passed.")
