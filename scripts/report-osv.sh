@@ -42,13 +42,34 @@ if docker pull --platform=linux/amd64 "$image" >"$temp/pull.log" 2>&1; then
   pull_ok=1
 fi
 chmod -R a+rX "$exported" "$cache"
+
+# The isolated runner owns this private scratch tree. The container sees only
+# read-only mounts, and the companion checks these pre-scan byte identities
+# against its post-scan reads. This is not a publisher signature.
+stage_npm_coverage() {
+  local lock="$exported/package-lock.json" db="$cache/osv-scalibr/npm/all.zip"
+  local lock_sum db_sum commit
+  cmp -s "$tracked/package-lock.json" "$lock" || return 1
+  chmod a-w -- "$lock" "$db" "$exported/osv-scanner.toml" || return 1
+  lock_sum=$(sha256sum -- "$lock") && db_sum=$(sha256sum -- "$db") &&
+    commit=$(git rev-parse HEAD) || return 1
+  printf '%s %s %s\n' "${lock_sum%% *}" "${db_sum%% *}" "$commit"
+}
+
 incomplete=0
 for lock in uv.lock package-lock.json; do
   if [[ "$lock" == uv.lock ]]; then ecosystem=PyPI; else ecosystem=npm; fi
   if [[ "$pull_ok" != 1 || ! -s "$exported/$lock" || ! -s "$cache/osv-scalibr/$ecosystem/all.zip" ]]; then
     printf '%s: NOT SCANNED (scanner, manifest, or fresh database unavailable)\n' "$lock"
     incomplete=1
+    if [[ "$ecosystem" == npm ]]; then
+      printf '%s coverage: NOT VERIFIED (scan inputs unavailable)\n' "$lock"
+    fi
     continue
+  fi
+  npm_identity=
+  if [[ "$ecosystem" == npm ]]; then
+    npm_identity=$(stage_npm_coverage 2>/dev/null) || npm_identity=
   fi
   code=0
   timeout 180s docker run --rm --platform=linux/amd64 --network=none --cap-drop=ALL --read-only \
@@ -63,6 +84,21 @@ for lock in uv.lock package-lock.json; do
   verdict=$(python3 verification/osv-report/report.py "$lock" "$code" \
     "$temp/report.json" "$temp/scanner.log" "$tracked/$lock") || incomplete=1
   printf '%s: %s\n' "$lock" "$verdict"
+  if [[ "$ecosystem" == npm ]]; then
+    coverage='NOT VERIFIED (staging identity unavailable)'
+    if [[ -n "$npm_identity" ]]; then
+      read -r npm_lock_sha npm_db_sha npm_commit <<<"$npm_identity"
+      # Companion exit describes supporting evidence only, not the existing
+      # report verdict. Suppress exception details and never emit raw JSON.
+      coverage=$(timeout 45s python3 -B verification/osv-report/npm-coverage.py \
+        --lock "$exported/$lock" --archive "$cache/osv-scalibr/npm/all.zip" \
+        --archive-sha256 "$npm_db_sha" --receipt "$temp/report.json" --engine-exit "$code" \
+        --runner-summary --lock-sha256 "$npm_lock_sha" --headers "$temp/npm.headers" \
+        --stderr-file "$temp/scanner.log" --commit "$npm_commit" --image "$image" 2>/dev/null) ||
+        coverage=${coverage:-'NOT VERIFIED (companion or scanner unavailable)'}
+    fi
+    printf '%s coverage: %s\n' "$lock" "$coverage"
+  fi
 done
 # This manual-only workflow is not a required check. Operational failure
 # stays visibly non-successful; reported vulnerabilities are advisory.
