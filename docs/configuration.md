@@ -110,3 +110,10 @@ separately review the distributed script and choose whether to run it from the
 project checkout. Distribution/status only prove file identity and ownership, not
 policy correctness or hosted CodeRabbit behavior. No automatic review or execution
 is introduced. The distribution tests read the catalog script as text only.
+
+## Source code provenance
+
+The existing default `core/git` rule includes provenance requirements. Review
+the pinned update in preview before adopting it. Explicit exclusions still
+apply. Sync distributes instructions only. The optional offline
+[release checker](../verification/provenance/README.md) stays in agent-ops.
