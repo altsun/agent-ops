@@ -15,6 +15,7 @@ MAX_AGE = dt.timedelta(days=7)
 MAX_RECEIPT = 16 * 1024 * 1024
 MAX_DB_EXPANDED = 2 * 1024**3
 MAX_DB_MEMBERS = 250_000
+MAX_ADVISORY = 16 * 1024 * 1024
 PYPI_REGISTRY = "https://pypi.org/simple"
 NPM_NAME = re.compile(r"(?:@[a-z0-9_.-]+/)?[a-z0-9_.-]+")
 SEMVER = re.compile(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?")
@@ -51,10 +52,27 @@ def database_accepted(headers, now, archive, *, max_members=MAX_DB_MEMBERS, max_
                 return False
             if len({info.filename for info in members}) != len(members):
                 return False
-            if not any(not info.is_dir() and info.file_size for info in members):
-                return False
-            # Reads each member through to EOF to verify its CRC, without extracting files.
-            return db.testzip() is None
+            advisory_count = 0
+            for info in members:
+                if info.is_dir():
+                    continue
+                with db.open(info) as stream:
+                    if not info.filename.endswith(".json"):
+                        # Still check member CRC, but do not retain non-JSON bytes.
+                        while stream.read(64 * 1024):
+                            pass
+                        continue
+                    if not 0 < info.file_size <= MAX_ADVISORY:
+                        return False
+                    raw = stream.read(MAX_ADVISORY + 1)
+                    if len(raw) != info.file_size:
+                        return False
+                    advisory = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object,
+                                          parse_constant=_reject_constant)
+                    if not _valid_advisory_envelope(advisory):
+                        return False
+                    advisory_count += 1
+            return advisory_count > 0
     except (OSError, ValueError, RuntimeError, zipfile.BadZipFile, NotImplementedError, EOFError, zlib.error):
         return False
 
@@ -66,6 +84,22 @@ def _unique_object(pairs):
             raise ValueError("duplicate JSON key")
         result[key] = value
     return result
+
+
+def _reject_constant(_value):
+    raise ValueError("invalid JSON constant")
+
+
+def _valid_advisory_envelope(record):
+    if not isinstance(record, dict) or not isinstance(record.get("id"), str) or not record["id"].strip():
+        return False
+    stamp = record.get("modified")
+    if not isinstance(stamp, str):
+        return False
+    try:
+        return dt.datetime.fromisoformat(stamp).tzinfo is not None
+    except ValueError:
+        return False
 
 
 def _npm_inventory(data):
