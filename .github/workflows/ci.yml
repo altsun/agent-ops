@@ -30,6 +30,7 @@ jobs:
         run: |
           bash -n scripts/report-osv.sh
           python3 verification/osv-report/check.py
+          python3 verification/osv-report/test-npm-coverage.py
   osv-image-fixture:
     # Fixtures are opt-in by diff. Draft same-repository PRs also run them.
     if: github.event_name == 'pull_request' && github.repository == 'altsun/agent-ops' && github.event.pull_request.head.repo.full_name == github.repository
@@ -49,7 +50,13 @@ jobs:
         shell: bash
         run: |
           result=0
-          git diff --quiet HEAD^1 HEAD -- .github/workflows/ci.yml scripts/report-osv.sh verification/osv-report/check-image.py verification/osv-report/image-verification.md ||
+          git diff --quiet HEAD^1 HEAD -- \
+            .github/workflows/ci.yml \
+            scripts/report-osv.sh \
+            verification/osv-report/check-image.py \
+            verification/osv-report/image-verification.md \
+            verification/osv-report/npm-coverage.py \
+            verification/osv-report/report.py ||
             result=$?
           case "$result" in
             0) echo 'enabled=false' >> "$GITHUB_OUTPUT" ;;
