@@ -23,14 +23,23 @@ identity-only, and withdrawn entries do not establish usable coverage. This
 addresses the pinned loader silently skipping malformed JSON. CRC and the envelope check do
 not prove authenticity, full OSV schema validity or advisory completeness.
 
-- **NO KNOWN FINDINGS** requires complete exact coverage of distinct in-scope
-  `(name, version)` pairs and no recorded advisories; it does not mean the
-  repository is vulnerability-free.
-- **FINDINGS** also requires complete coverage. Findings remain advisory. No
-  database snapshot or raw receipt is saved; a later run is a new assessment.
+- **NO MATCHES (ADVISORY MATCH COVERAGE UNVERIFIED)** means the receipt
+  contained the exact locked inventory but the pinned scanner reported no
+  matches. This deliberately exits nonzero: package extraction completeness
+  is not advisory decode or matching completeness.
+- **FINDINGS** also requires complete inventory coverage. Reported findings
+  remain advisory, not a comprehensive list. No raw receipt or database
+  snapshot is saved.
 - **NOT SCANNED** includes unreadable/empty/partial/foreign inventories, scanner
-  errors or stale data. An incomplete manual run returns nonzero without
-  changing any merge gate. No package names or raw diagnostics are reported.
+  errors or stale data. It also exits nonzero without changing any merge gate.
+  No package names or raw diagnostics are reported.
+
+The [pinned matcher](https://github.com/google/osv-scalibr/blob/5246807f6ff8/enricher/vulnmatch/osvlocal/internal/vulns/vulnerability.go#L122-L135)
+compares explicit version strings literally apart from a lowercase `v` prefix;
+range matching is separate. A historical PyPI spelling such as `1.0-7` can be
+valid in an archive yet not match the literal pin `1.0.post7`. The envelope
+checks allow historical records but do not claim scanner equivalence or
+rewrite public advisory data.
 
 ```sh
 bash -n scripts/report-osv.sh
@@ -40,7 +49,8 @@ python3 verification/osv-report/check.py
 The bounded verifier compares synthetic receipts to independent labels for the
 literal known inventories: all subsets/supersets over fixture keys, including
 one unknown key and alternate version, across supported and unsupported exit
-statuses. Complete clean and complete findings cases are reachable. Independent
+statuses. Complete zero-match and findings receipts are reachable; only reported findings
+can exit successfully. Independent
 manifest fixtures cover npm aliases, scope, nested versions, exact bytes, and
 UV normalization, multiple versions and editable-root exclusion. Negative
 controls cover partial, foreign, empty and malformed evidence, registry and
