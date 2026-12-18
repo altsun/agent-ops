@@ -2,7 +2,7 @@
 """Offline positive/negative controls for OSV Scanner v2.8.0; no real advisories."""
 import argparse
 from copy import deepcopy
-from hashlib import file_digest
+from hashlib import file_digest, sha256
 from pathlib import Path
 import json
 import os
@@ -287,11 +287,19 @@ def verify_ci_routing(workflow, work_dir):
     step = source.split("      - name: Check whether this PR changes the OSV fixture or runner\n", 1)[1]
     block = step.split("        run: |\n", 1)[1].split("      - name: ", 1)[0]
     gate = dedent(block)
+    watched_companion = (
+        "verification/osv-report/npm-coverage.py",
+        "verification/osv-report/report.py",
+    )
     cases = (
         (".github/workflows/ci.yml", "enabled=true"),
         ("scripts/report-osv.sh", "enabled=true"),
         ("verification/osv-report/check-image.py", "enabled=true"),
         ("verification/osv-report/image-verification.md", "enabled=true"),
+        (watched_companion[0], "enabled=true"),
+        (watched_companion[1], "enabled=true"),
+        ("verification/osv-report/test-npm-coverage.py", "enabled=false"),
+        ("verification/osv-report/npm-coverage.md", "enabled=false"),
         ("verification/osv-report/image-release-result.txt", "enabled=false"),
         ("src/unrelated/example.py", "enabled=false"),
     )
@@ -312,10 +320,10 @@ def verify_ci_routing(workflow, work_dir):
                                   stdin=subprocess.DEVNULL, check=True)
             return proc.stdout.decode().strip()
 
-        def run_gate():
+        def run_gate(candidate=gate):
             output = Path(env["GITHUB_OUTPUT"])
             output.unlink(missing_ok=True)
-            proc = subprocess.run(("bash", "-e", "-c", gate), cwd=repo, env=env,
+            proc = subprocess.run(("bash", "-e", "-c", candidate), cwd=repo, env=env,
                                   stdin=subprocess.DEVNULL, capture_output=True, check=False)
             return proc.returncode, output.read_text().strip() if output.exists() else ""
 
@@ -334,10 +342,64 @@ def verify_ci_routing(workflow, work_dir):
             git("add", "--", path)
             git("commit", "-qm", "Synthetic change")
             demand(run_gate() == (0, answer), f"routing mismatch for {path}")
+            if path in watched_companion:
+                # Remove one actual shell allowlist operand at a time. This
+                # negative must complete normally but skip the required job.
+                mutant = gate.replace(" " + path, "", 1)
+                demand(mutant != gate and run_gate(mutant) == (0, "enabled=false"),
+                       f"missing watch-path control did not isolate {path}")
+            if path == "src/unrelated/example.py":
+                mutant = gate.replace(" " + watched_companion[0], " " + path, 1)
+                demand(mutant != gate and run_gate(mutant) == (0, "enabled=true"),
+                       "broadened watch-path control did not admit unrelated source")
             git("reset", "--hard", base)
         git("commit", "--allow-empty", "-qm", "Synthetic no change")
         demand(run_gate() == (0, "enabled=false"), "empty diff must not start the image")
-    print("CI path gate PASS: four opt-ins, three no-op diffs, missing-parent failure")
+    print("CI path gate PASS: six opt-ins, five no-op diffs, missing-parent failure; 3/3 route mutants detected")
+    verify_ci_standalone_route(source)
+
+
+def verify_ci_standalone_route(source):
+    step = source.split("      - name: Verify offline OSV reporting and exact lock coverage\n", 1)[1]
+    step = step.split("\n  osv-image-fixture:", 1)[0]
+    demand(step.splitlines()[0].strip() == "if: runner.os == 'Linux'",
+           "standalone companion suite must remain in the Linux client")
+    block = dedent(step.split("        run: |\n", 1)[1])
+    commands = (
+        ("bash -n scripts/report-osv.sh", "syntax"),
+        ("python3 verification/osv-report/check.py", "legacy"),
+        ("python3 verification/osv-report/test-npm-coverage.py", "npm-standalone"),
+    )
+    # Run that exact YAML shell body with inert command functions. Flags, paths
+    # or extra commands fail closed; no real test suite or network is invoked.
+    stub = r'''bash() {
+  [[ "$#" == 2 && "$1" == -n && "$2" == scripts/report-osv.sh ]] || return 91
+  printf 'syntax\n'
+}
+python3() {
+  [[ "$#" == 1 ]] || return 92
+  case "$1" in
+    verification/osv-report/check.py) printf 'legacy\n' ;;
+    verification/osv-report/test-npm-coverage.py) printf 'npm-standalone\n' ;;
+    *) return 93 ;;
+  esac
+}
+'''
+    def checked(candidate):
+        result = subprocess.run(("/usr/bin/bash", "-e", "-c", stub + candidate),
+                                env={"PATH": "/nonexistent"}, capture_output=True,
+                                stdin=subprocess.DEVNULL, check=False, text=True)
+        return result.returncode, result.stdout.splitlines()
+
+    expected = [label for _, label in commands]
+    demand(checked(block) == (0, expected), "regular Linux step missed required standalone checks")
+    for command, label in commands:
+        lines = block.splitlines()
+        demand(lines.count(command) == 1, f"expected one regular Linux {label} command")
+        incomplete = "\n".join(line for line in lines if line != command)
+        demand(checked(incomplete) == (0, [item for item in expected if item != label]),
+               f"standalone omission control for {label} changed the wrong commands")
+    print("Linux client test routing PASS: syntax, legacy and npm standalone; 3/3 omissions detected")
 
 
 # A single inert executable is installed under four tool names in a sterile
@@ -352,7 +414,11 @@ import sys
 tool = Path(sys.argv[0]).name
 args = sys.argv[1:]
 root = Path(os.environ["OSV_FIXTURE_ROOT"])
+scenario = os.environ["OSV_FIXTURE_SCENARIO"]
 if tool == "git":
+    if args == ["rev-parse", "HEAD"]:
+        print("a" * 40)
+        raise SystemExit(0)
     mode, _, _, ref = (args + [""] * 4)[:4]
     lock = ref if mode == "ls-tree" else args[-1].removeprefix("HEAD:")
     if lock not in {"uv.lock", "package-lock.json"}:
@@ -367,14 +433,18 @@ elif tool == "curl":
     ecosystem = args[-1].split("/")[-2]
     if ecosystem not in {"npm", "PyPI"}:
         raise ValueError("unexpected advisory ecosystem")
+    if ecosystem == "npm" and scenario == "missing":
+        raise SystemExit(22)
     shutil.copyfile(root / "cache/osv-scalibr" / ecosystem / "all.zip",
                     args[args.index("--output") + 1])
     Path(args[args.index("--dump-header") + 1]).write_text(
-        "Last-Modified: " + email.utils.formatdate(None, usegmt=True) + "\n"
+        "Last-Modified: " + email.utils.formatdate(
+            0 if ecosystem == "npm" and scenario == "stale" else None, usegmt=True
+        ) + "\n"
     )
     sys.stdout.write("200")
 elif tool == "timeout":
-    if args[:2] not in (["120s", "python3"], ["180s", "docker"]):
+    if args[:2] not in (["120s", "python3"], ["180s", "docker"], ["45s", "python3"]):
         raise ValueError("unexpected timeout command")
     os.execvp(args[1], args[1:])
 elif tool == "docker":
@@ -382,7 +452,31 @@ elif tool == "docker":
         print(json.dumps(args), file=journal)
     if args[0] == "run":
         lock = Path(args[args.index("--lockfile") + 1]).name
-        sys.stdout.buffer.write((root / (lock + ".receipt")).read_bytes())
+        result = json.loads((root / (lock + ".receipt")).read_text())
+        if lock == "package-lock.json":
+            mounts = {arg.split(",dst=", 1)[1].split(",", 1)[0]: arg.split(",src=", 1)[1].split(",", 1)[0]
+                      for arg in args if arg.startswith("type=bind,src=") and arg.endswith(",readonly")}
+            staged_lock = Path(mounts["/locks"]) / lock
+            staged_db = Path(mounts["/db"]) / "osv-scalibr/npm/all.zip"
+            if any(p.stat().st_mode & 0o222 for p in (staged_lock, staged_db,
+                                                       staged_lock.with_name("osv-scanner.toml"))):
+                raise ValueError("npm staged files not sealed")
+            if scenario == "changed":
+                # Fixture simulates an out-of-band host writer, not Docker access.
+                staged_db.chmod(0o644)
+                with staged_db.open("ab") as db:
+                    db.write(b"host-mutation-control")
+            if scenario == "stale-after":
+                (staged_lock.parent.parent / "npm.headers").write_text("Last-Modified: " +
+                    email.utils.formatdate(0, usegmt=True) + "\n")
+            if scenario == "diagnostics":
+                print("MUST-NOT-LEAK-TEST", file=sys.stderr)
+            if scenario == "mismatch":
+                for pkg in result["results"][0]["packages"]:
+                    pkg["vulnerabilities"] = []
+                print(json.dumps(result))
+                raise SystemExit(0)
+        print(json.dumps(result))
         raise SystemExit(1)  # controlled fixture has findings
     if args[0] != "pull":
         raise ValueError("unexpected Docker command")
@@ -416,6 +510,20 @@ def verify_runner_image_argv(runner, work_dir):
         helper = root / "verification/osv-report"
         helper.mkdir(parents=True)
         (helper / "report.py").write_bytes(validator.read_bytes())
+        companion = validator.with_name("npm-coverage.py")
+        (helper / companion.name).write_bytes(companion.read_bytes())
+        npm_zip = root / "cache/osv-scalibr/npm/all.zip"
+        opaque_zip = npm_zip.read_bytes()
+        # Keep #80's actual-image fixture unchanged (the legacy v-prefix is
+        # valid for the pinned scanner). Only the separate inert join uses
+        # strict metadata for its positive control.
+        with ZipFile(npm_zip) as original_archive:
+            rows = {m: original_archive.read(m) for m in original_archive.namelist()}
+        rows["TEST-OSV-NPM-EXACT.json"] = rows["TEST-OSV-NPM-EXACT.json"].replace(b"v1.2.3", b"1.2.3")
+        with ZipFile(npm_zip, "w", compression=ZIP_DEFLATED) as strict_archive:
+            for name, data in rows.items():
+                strict_archive.writestr(name, data)
+        strict_zip = npm_zip.read_bytes()
         bins, tmp = root / "bin", root / "tmp"
         bins.mkdir()
         tmp.mkdir(mode=0o700)
@@ -423,7 +531,7 @@ def verify_runner_image_argv(runner, work_dir):
             path = bins / name
             path.write_text("#!" + sys.executable + "\n" + ADAPTER)
             path.chmod(0o700)
-        for name in ("mktemp", "mkdir", "rm", "cut", "chmod"):
+        for name in ("mktemp", "mkdir", "rm", "cut", "chmod", "cmp", "sha256sum"):
             (bins / name).symlink_to("/usr/bin/" + name)
         (bins / "python3").symlink_to(sys.executable)
         env = {
@@ -431,21 +539,38 @@ def verify_runner_image_argv(runner, work_dir):
             "OSV_FIXTURE_ROOT": str(root),
         }
 
-        def run_candidate(source):
+        def run_candidate(source, scenario="pass"):
             journal = root / "docker-argv.jsonl"
             journal.unlink(missing_ok=True)
             script = root / "runner.sh"
             script.write_text(source)
-            result = subprocess.run(("/usr/bin/bash", str(script)), env=env, cwd=root,
+            npm_zip.write_bytes(opaque_zip if scenario == "unsupported" else strict_zip)
+            result = subprocess.run(("/usr/bin/bash", str(script)),
+                                    env=dict(env, OSV_FIXTURE_SCENARIO=scenario), cwd=root,
                                     capture_output=True, stdin=subprocess.DEVNULL,
                                     text=True, timeout=20, check=False)
-            demand(result.returncode == 0 and not result.stderr,
-                   f"synthetic runner did not complete: {result.returncode}, {result.stderr!r}, {result.stdout!r}")
-            demand(result.stdout.splitlines() == ["uv.lock: FINDINGS", "package-lock.json: FINDINGS"],
-                   "synthetic receipt acceptance changed")
+            demand(not result.stderr, f"synthetic runner leaked stderr: {result.stderr!r}")
+            lines = result.stdout.splitlines()
+            demand(len(lines) == 3 and lines[0] == "uv.lock: FINDINGS", "PyPI output or coverage lane changed")
+            demand(lines[2].startswith("package-lock.json coverage:"), "missing npm coverage line")
+            demand(all(token not in result.stdout for token in ("TEST-OSV-", "agentops-fixture", "MUST-NOT-LEAK-TEST")),
+                   "coverage output leaked evidence payload")
             trace = [json.loads(line) for line in journal.read_text().splitlines()]
-            demand(len(trace) == 3 and [argv[0] for argv in trace] == ["pull", "run", "run"],
-                   "expected a single pull and two scans")
+            commands = ["pull", "run"] if scenario in ("missing", "stale") else ["pull", "run", "run"]
+            demand([argv[0] for argv in trace] == commands, "unexpected number of scanner calls")
+            return result.returncode, lines, trace
+
+        def complete_trace(source):
+            status, lines, trace = run_candidate(source)
+            demand(status == 0 and lines[1] == "package-lock.json: FINDINGS", "synthetic receipt acceptance changed")
+            demand(lines[2].startswith("package-lock.json coverage: TUPLE AGREEMENT FOR SUPPLIED SNAPSHOT;"),
+                   f"expected strict npm coverage agreement: {lines[2]!r}")
+            for wanted in ("relevant-ids=2", "locked-pairs=7", "unresolved=0", "expected-tuples=3",
+                           "scanner-tuples=3", "missing=0", "unexpected=0", "commit=" + "a" * 40,
+                           "archive-sha256=" + sha256(strict_zip).hexdigest(),
+                           "receipt-sha256=" + sha256((json.dumps(solved_fixture("npm")) + "\n").encode()).hexdigest(),
+                           "lock-sha256=" + sha256((root / "locks" / MANIFEST["npm"]).read_bytes()).hexdigest()):
+                demand(wanted in lines[2], f"runner omitted provenance or counts: {wanted}")
             return trace
 
         def check_images(trace):
@@ -457,11 +582,30 @@ def verify_runner_image_argv(runner, work_dir):
                 demand(argv[-len(tail) - 1] == EXPECTED_IMAGE, f"{manifest} image mismatch")
                 demand("--network=none" in argv and "--read-only" in argv, "scanner isolation flags missing")
 
-        check_images(run_candidate(original))
+        check_images(complete_trace(original))
+        cases = {
+            "missing": (2, "NOT SCANNED", "NOT VERIFIED (scan inputs unavailable)"),
+            "stale": (2, "NOT SCANNED", "NOT VERIFIED (scan inputs unavailable)"),
+            "stale-after": (0, "FINDINGS", "NOT VERIFIED (database freshness)"),
+            "changed": (0, "FINDINGS", "NOT VERIFIED (invalid or changed companion input)"),
+            "diagnostics": (2, "NOT SCANNED", "NOT VERIFIED (scanner diagnostics)"),
+            "unsupported": (0, "FINDINGS", "MISMATCH OR UNSUPPORTED;"),
+            "mismatch": (2, "NO MATCHES (ADVISORY MATCH COVERAGE UNVERIFIED)", "MISMATCH OR UNSUPPORTED;"),
+        }
+        for scenario, (want_status, want_report, want_coverage) in cases.items():
+            status, lines, _ = run_candidate(original, scenario)
+            demand(status == want_status and lines[1].startswith("package-lock.json: " + want_report)
+                   and lines[2].startswith("package-lock.json coverage: " + want_coverage),
+                   f"unexpected {scenario} routing/output: {status} {lines!r}")
+            if scenario == "unsupported":
+                demand("unresolved=1" in lines[2], "opaque relevant metadata silently accepted")
+            if scenario == "mismatch":
+                demand("missing=3" in lines[2], "false-clean exact inventory did not report missing tuples")
+        print("npm coverage routing PASS: exact positive, 7 failure controls, unchanged report verdict/exit/PyPI")
         for key, candidate in alternatives.items():
             # The synthetic runner must still complete; only the intended
             # changed argument may explain failure of the independent check.
-            trace = run_candidate(candidate)
+            trace = complete_trace(candidate)
             try:
                 check_images(trace)
             except ValueError as exc:
