@@ -40,8 +40,8 @@ def recent_database(headers, now):
         return False
 
 
-def database_accepted(headers, now, archive, *, max_members=MAX_DB_MEMBERS, max_size=MAX_DB_EXPANDED):
-    if not recent_database(headers, now):
+def database_accepted(headers, now, archive, ecosystem, *, max_members=MAX_DB_MEMBERS, max_size=MAX_DB_EXPANDED):
+    if ecosystem not in ECOSYSTEM.values() or not recent_database(headers, now):
         return False
     try:
         with zipfile.ZipFile(archive) as db:
@@ -52,7 +52,8 @@ def database_accepted(headers, now, archive, *, max_members=MAX_DB_MEMBERS, max_
                 return False
             if len({info.filename for info in members}) != len(members):
                 return False
-            advisory_count = 0
+            identities = set()
+            active = False
             for info in members:
                 if info.is_dir():
                     continue
@@ -69,11 +70,14 @@ def database_accepted(headers, now, archive, *, max_members=MAX_DB_MEMBERS, max_
                         return False
                     advisory = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object,
                                           parse_constant=_reject_constant)
-                    if not _valid_advisory_envelope(advisory):
+                    key, usable = _advisory_envelope(advisory, ecosystem)
+                    if key in identities:
                         return False
-                    advisory_count += 1
-            return advisory_count > 0
-    except (OSError, ValueError, RuntimeError, zipfile.BadZipFile, NotImplementedError, EOFError, zlib.error):
+                    identities.add(key)
+                    active |= usable
+            return active
+    except (OSError, ValueError, RuntimeError, OverflowError, zipfile.BadZipFile,
+            NotImplementedError, EOFError, zlib.error):
         return False
 
 
@@ -90,16 +94,61 @@ def _reject_constant(_value):
     raise ValueError("invalid JSON constant")
 
 
-def _valid_advisory_envelope(record):
-    if not isinstance(record, dict) or not isinstance(record.get("id"), str) or not record["id"].strip():
-        return False
-    stamp = record.get("modified")
-    if not isinstance(stamp, str):
-        return False
-    try:
-        return dt.datetime.fromisoformat(stamp).tzinfo is not None
-    except ValueError:
-        return False
+def _osv_timestamp(value):
+    return (
+        isinstance(value, str)
+        and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})", value)
+        and dt.datetime.fromisoformat(value).tzinfo is not None
+    )
+
+
+def _advisory_envelope(record, ecosystem):
+    """Validate consumed field shapes and identify an active target record."""
+    if (not isinstance(record, dict) or not isinstance(record.get("id"), str)
+            or not record["id"].strip() or not _osv_timestamp(record.get("modified"))
+            or ("withdrawn" in record and not _osv_timestamp(record["withdrawn"]))):
+        raise ValueError("malformed advisory identity")
+    affected = record.get("affected", [])
+    if not isinstance(affected, list):
+        raise ValueError("malformed affected inventory")
+    active = False
+    for entry in affected:
+        if not isinstance(entry, dict):
+            raise ValueError("malformed affected entry")
+        package = entry.get("package", {})
+        if not isinstance(package, dict) or ("package" in entry and any(
+            not isinstance(package.get(field), str) or not package[field].strip()
+            for field in ("ecosystem", "name")
+        )):
+            raise ValueError("malformed affected package identity")
+        versions, ranges = entry.get("versions", []), entry.get("ranges", [])
+        if (not isinstance(versions, list)
+                or any(not isinstance(version, str) or not version.strip() for version in versions)
+                or not isinstance(ranges, list)):
+            raise ValueError("malformed affected versions or ranges")
+        usable = bool(versions)
+        for span in ranges:
+            if not isinstance(span, dict) or span.get("type") not in ("SEMVER", "ECOSYSTEM", "GIT"):
+                raise ValueError("malformed affected range")
+            events = span.get("events")
+            if not isinstance(events, list) or not events:
+                raise ValueError("missing affected range events")
+            introduced = False
+            for point in events:
+                if not isinstance(point, dict) or len(point) != 1:
+                    raise ValueError("malformed affected range event")
+                kind, value = next(iter(point.items()))
+                if (kind not in ("introduced", "fixed", "last_affected", "limit")
+                        or not isinstance(value, str) or not value.strip()):
+                    raise ValueError("malformed affected range boundary")
+                introduced |= kind == "introduced"
+            if not introduced:
+                raise ValueError("missing introduced event")
+            usable |= span["type"] in ("SEMVER", "ECOSYSTEM")
+        # Mixed ecosystem records and repository-only GIT ranges are valid,
+        # but neither a foreign package nor a GIT-only span proves lock coverage.
+        active |= package.get("ecosystem") == ecosystem and usable and "withdrawn" not in record
+    return record["id"], active
 
 
 def _npm_inventory(data):
@@ -251,10 +300,10 @@ def classify(manifest, code, payload, expected):
 
 
 def main(args):
-    if len(args) == 3 and args[0] == "db":
+    if len(args) == 4 and args[0] == "db":
         try:
             accepted = database_accepted(
-                Path(args[1]).read_text(), dt.datetime.now(dt.timezone.utc), Path(args[2])
+                Path(args[1]).read_text(), dt.datetime.now(dt.timezone.utc), Path(args[2]), args[3]
             )
         except (OSError, UnicodeError):
             accepted = False
