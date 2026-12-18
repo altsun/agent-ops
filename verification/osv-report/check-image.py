@@ -287,11 +287,19 @@ def verify_ci_routing(workflow, work_dir):
     step = source.split("      - name: Check whether this PR changes the OSV fixture or runner\n", 1)[1]
     block = step.split("        run: |\n", 1)[1].split("      - name: ", 1)[0]
     gate = dedent(block)
+    watched_companion = (
+        "verification/osv-report/npm-coverage.py",
+        "verification/osv-report/report.py",
+    )
     cases = (
         (".github/workflows/ci.yml", "enabled=true"),
         ("scripts/report-osv.sh", "enabled=true"),
         ("verification/osv-report/check-image.py", "enabled=true"),
         ("verification/osv-report/image-verification.md", "enabled=true"),
+        (watched_companion[0], "enabled=true"),
+        (watched_companion[1], "enabled=true"),
+        ("verification/osv-report/test-npm-coverage.py", "enabled=false"),
+        ("verification/osv-report/npm-coverage.md", "enabled=false"),
         ("verification/osv-report/image-release-result.txt", "enabled=false"),
         ("src/unrelated/example.py", "enabled=false"),
     )
@@ -312,10 +320,10 @@ def verify_ci_routing(workflow, work_dir):
                                   stdin=subprocess.DEVNULL, check=True)
             return proc.stdout.decode().strip()
 
-        def run_gate():
+        def run_gate(candidate=gate):
             output = Path(env["GITHUB_OUTPUT"])
             output.unlink(missing_ok=True)
-            proc = subprocess.run(("bash", "-e", "-c", gate), cwd=repo, env=env,
+            proc = subprocess.run(("bash", "-e", "-c", candidate), cwd=repo, env=env,
                                   stdin=subprocess.DEVNULL, capture_output=True, check=False)
             return proc.returncode, output.read_text().strip() if output.exists() else ""
 
@@ -334,10 +342,64 @@ def verify_ci_routing(workflow, work_dir):
             git("add", "--", path)
             git("commit", "-qm", "Synthetic change")
             demand(run_gate() == (0, answer), f"routing mismatch for {path}")
+            if path in watched_companion:
+                # Remove one actual shell allowlist operand at a time. This
+                # negative must complete normally but skip the required job.
+                mutant = gate.replace(" " + path, "", 1)
+                demand(mutant != gate and run_gate(mutant) == (0, "enabled=false"),
+                       f"missing watch-path control did not isolate {path}")
+            if path == "src/unrelated/example.py":
+                mutant = gate.replace(" " + watched_companion[0], " " + path, 1)
+                demand(mutant != gate and run_gate(mutant) == (0, "enabled=true"),
+                       "broadened watch-path control did not admit unrelated source")
             git("reset", "--hard", base)
         git("commit", "--allow-empty", "-qm", "Synthetic no change")
         demand(run_gate() == (0, "enabled=false"), "empty diff must not start the image")
-    print("CI path gate PASS: four opt-ins, three no-op diffs, missing-parent failure")
+    print("CI path gate PASS: six opt-ins, five no-op diffs, missing-parent failure; 3/3 route mutants detected")
+    verify_ci_standalone_route(source)
+
+
+def verify_ci_standalone_route(source):
+    step = source.split("      - name: Verify offline OSV reporting and exact lock coverage\n", 1)[1]
+    step = step.split("\n  osv-image-fixture:", 1)[0]
+    demand(step.splitlines()[0].strip() == "if: runner.os == 'Linux'",
+           "standalone companion suite must remain in the Linux client")
+    block = dedent(step.split("        run: |\n", 1)[1])
+    commands = (
+        ("bash -n scripts/report-osv.sh", "syntax"),
+        ("python3 verification/osv-report/check.py", "legacy"),
+        ("python3 verification/osv-report/test-npm-coverage.py", "npm-standalone"),
+    )
+    # Run that exact YAML shell body with inert command functions. Flags, paths
+    # or extra commands fail closed; no real test suite or network is invoked.
+    stub = r'''bash() {
+  [[ "$#" == 2 && "$1" == -n && "$2" == scripts/report-osv.sh ]] || return 91
+  printf 'syntax\n'
+}
+python3() {
+  [[ "$#" == 1 ]] || return 92
+  case "$1" in
+    verification/osv-report/check.py) printf 'legacy\n' ;;
+    verification/osv-report/test-npm-coverage.py) printf 'npm-standalone\n' ;;
+    *) return 93 ;;
+  esac
+}
+'''
+    def checked(candidate):
+        result = subprocess.run(("/usr/bin/bash", "-e", "-c", stub + candidate),
+                                env={"PATH": "/nonexistent"}, capture_output=True,
+                                stdin=subprocess.DEVNULL, check=False, text=True)
+        return result.returncode, result.stdout.splitlines()
+
+    expected = [label for _, label in commands]
+    demand(checked(block) == (0, expected), "regular Linux step missed required standalone checks")
+    for command, label in commands:
+        lines = block.splitlines()
+        demand(lines.count(command) == 1, f"expected one regular Linux {label} command")
+        incomplete = "\n".join(line for line in lines if line != command)
+        demand(checked(incomplete) == (0, [item for item in expected if item != label]),
+               f"standalone omission control for {label} changed the wrong commands")
+    print("Linux client test routing PASS: syntax, legacy and npm standalone; 3/3 omissions detected")
 
 
 # A single inert executable is installed under four tool names in a sterile

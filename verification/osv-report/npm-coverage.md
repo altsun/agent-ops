@@ -105,3 +105,28 @@ Docker argv under three independent retained-pin override negatives;
 the adapters never pull an image or call a scanner.
 Actual immutable image + real same-run receipt and npm/PyPI current
 production validation remain **not run** in this local candidate.
+
+
+## CI admission regression
+
+The existing same-repository PR image gate watches both the npm companion
+and its transitive Python report validator (as well as the original runner,
+image verifier and workflow paths). No new workflow, job or trigger is added.
+Ordinary Linux client CI executes the standalone npm suite; a test-only or
+companion-note-only change need not pull the image.
+
+Re-run the actual YAML shell path gate and the regular Linux check route
+with inert commands (no Docker, network, or live advisory input):
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python3 verification/osv-report/check-image.py --workflow .github/workflows/ci.yml --runner scripts/report-osv.sh
+```
+
+Expected: six single-path opt-ins, five no-op diffs including empty,
+and one missing-parent failure. Three executable counterexamples (remove
+either watched runtime dependency, or accidentally watch unrelated source)
+show the gate produces the wrong result if regressed. The same check verifies
+syntax plus both legacy and companion standalone command routes; each of three
+omission controls completes with precisely the corresponding check absent.
+This is bounded to the listed paths and actual embedded shell snippets, not
+a full model of GitHub Actions event scheduling.
