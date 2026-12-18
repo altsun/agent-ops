@@ -319,9 +319,14 @@ def classify(manifest, code, payload, expected):
         vulnerable |= bool(advisories)
     if actual != expected:
         return "NOT SCANNED"
-    return {(0, False): "NO KNOWN FINDINGS", (1, True): "FINDINGS"}.get(
+    return {(0, False): "NO MATCHES (ADVISORY MATCH COVERAGE UNVERIFIED)", (1, True): "FINDINGS"}.get(
         (code, vulnerable), "NOT SCANNED"
     )
+
+
+def verdict_exit(result):
+    # A complete inventory report alone cannot prove advisory matching coverage.
+    return 0 if result == "FINDINGS" else 2
 
 
 def main(args):
@@ -353,7 +358,7 @@ def main(args):
         result = "NOT SCANNED"
     # Only consumer-tested, fixed state labels are emitted; never raw diagnostics.
     print(result)
-    return 2 if result == "NOT SCANNED" else 0
+    return verdict_exit(result)
 
 
 if __name__ == "__main__":
