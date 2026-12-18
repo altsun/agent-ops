@@ -8,12 +8,14 @@ trap 'rm -rf -- "$temp"' EXIT
 # Publishing effects, package installation and user data are out of scope.
 # git show exports exact tracked files and never runs repository installers.
 exported="$temp/locks"
+tracked="$temp/tracked"
 cache="$temp/cache"
-mkdir -p "$exported" "$cache/osv-scalibr/PyPI" "$cache/osv-scalibr/npm"
+mkdir -p "$exported" "$tracked" "$cache/osv-scalibr/PyPI" "$cache/osv-scalibr/npm"
 printf '\n' >"$exported/osv-scanner.toml"
 for lock in uv.lock package-lock.json; do
   mode=$(git ls-tree HEAD -- "$lock" | cut -d' ' -f1)
-  if [[ "$mode" == 100644 ]] && git show "HEAD:$lock" >"$exported/$lock" && [[ -s "$exported/$lock" ]]; then
+  if [[ "$mode" == 100644 ]] && git show "HEAD:$lock" >"$tracked/$lock" &&
+    python3 verification/osv-report/report.py prepare "$tracked/$lock" "$exported/$lock" >/dev/null 2>&1; then
     continue
   fi
   rm -f -- "$exported/$lock"
@@ -28,7 +30,7 @@ for ecosystem in PyPI npm; do
      --max-filesize 536870912 --dump-header "$header" --output "$db" \
      --write-out '%{http_code}' "https://osv-vulnerabilities.storage.googleapis.com/$ecosystem/all.zip") ||
      [[ "$status" != 200 || ! -s "$db" ]] ||
-     ! timeout 120s python3 verification/osv-report/report.py db "$header" "$db" >/dev/null 2>&1; then
+     ! timeout 120s python3 verification/osv-report/report.py db "$header" "$db" "$ecosystem" >/dev/null 2>&1; then
     rm -f -- "$db"
   fi
 done
@@ -59,7 +61,7 @@ for lock in uv.lock package-lock.json; do
     --config /locks/osv-scanner.toml --lockfile "/locks/$lock" \
     >"$temp/report.json" 2>"$temp/scanner.log" || code=$?
   verdict=$(python3 verification/osv-report/report.py "$lock" "$code" \
-    "$temp/report.json" "$temp/scanner.log") || incomplete=1
+    "$temp/report.json" "$temp/scanner.log" "$tracked/$lock") || incomplete=1
   printf '%s: %s\n' "$lock" "$verdict"
 done
 # This manual-only workflow is not a required check. Operational failure
