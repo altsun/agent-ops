@@ -162,6 +162,45 @@ for valid, expected in ((True, True), (False, False)):
     archive_cases += 1
 print(f"{archive_cases} active/compatible advisory archive controls passed.")
 
+# Literal independent labels: weird-but-valid PyPI spellings remain usable,
+# and unrecognized legacy tags never become coverage evidence on their own.
+version_cases = [
+    (["v1.0", "legacy-build"], True), (["V1!2.0RC1.post2.dev1+linux"], True),
+    (["1.0-7"], True), ([" 1.2_preview-3 "], True), (["1.0rev4"], True),
+    (["not a version"], False), (["1.2-anything"], False), (["1.0++local"], False),
+    (["1.0.*"], False), (["1.0.dev1.post1"], False), (["1!"], False),
+]
+def archive_accept(record, target="PyPI"):
+    return database_accepted(stamp(0), now, BytesIO(test_archive(literal(record))), target)
+
+for versions, expected in version_cases:
+    assert archive_accept({**identity, "affected": [{**pypi, "versions": versions}]}) is expected
+boundary_cases = [
+    ([{"introduced": "0"}, {"fixed": "v2.0"}], True),
+    ([{"introduced": "1!2.0rc1"}, {"last_affected": "2!1.0"}, {"limit": "*"}], True),
+    ([{"introduced": "legacy"}, {"fixed": "2.0"}], False),
+    ([{"introduced": "0"}, {"fixed": "not a version"}], False),
+    ([{"introduced": "0"}, {"last_affected": "1.0.anything"}], False),
+    ([{"introduced": "0"}, {"limit": "bad-tag"}], False),
+]
+for points, expected in boundary_cases:
+    review_entry = {"package": pypi["package"], "ranges": [{"type": "ECOSYSTEM", "events": points}]}
+    assert archive_accept({**identity, "affected": [review_entry]}) is expected
+    # Uncounted legacy material must not poison independent modern evidence.
+    assert archive_accept({**identity, "affected": [review_entry, pypi]})
+
+publication_cases = [
+    (stamp_osv, True), ("2026-12-17T12:00:00.123456789Z", True),
+    ("2026-12-17T19:00:00+07:00", True), (123, False), (None, False),
+    ("2026-12-17T12:00:00", False), ("2026-12-17T12:00:00+07:60", False),
+    ("2026-12-17T12:00:00.1234567890Z", False), ("2026-02-30T12:00:00Z", False),
+]
+for published, expected in publication_cases:
+    for target, entry in (("PyPI", pypi), ("npm", npm_advisory)):
+        assert archive_accept({**identity, "affected": [entry], "published": published}, target) is expected
+print("41 timestamp and Python version known-answer checks passed.")
+
+
 
 # Known-answer fixture: name from the registry alias, both lock versions,
 # and scoped names must survive. Input bytes for npm are never rewritten.
