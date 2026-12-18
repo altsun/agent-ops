@@ -25,6 +25,11 @@ jobs:
       - run: uv run ruff check src tests
       - run: uv run mypy
       - run: uv run pytest -m "not e2e"
+      - name: Verify offline OSV reporting and exact lock coverage
+        if: runner.os == 'Linux'
+        run: |
+          bash -n scripts/report-osv.sh
+          python3 verification/osv-report/check.py
   api-database:
     runs-on: ubuntu-latest
     services:
