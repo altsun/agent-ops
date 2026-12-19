@@ -1,5 +1,5 @@
 import {neon} from '@neondatabase/serverless';
-import type {Pool} from 'pg';
+import type {Pool, PoolClient} from 'pg';
 import {admittedDashboardSql,unwrapDashboardRows} from './dashboard-admission.mjs';
 import {DASHBOARD_MAX_PAGE,DASHBOARD_PAGE_SIZE} from '../../dashboard/report-policy.mjs';
 
@@ -31,7 +31,7 @@ export function neonDashboardDatabase(url: string): Database {
   };
 }
 
-export function tcpDatabase(pool: Pool): Database {
+export function tcpDatabase(pool: Pool, verifyReadOnly?: (client: PoolClient) => Promise<void>): Database {
   return {
     query: async (text, params) => (await pool.query(text,params)).rows,
     dashboardQuery: async (text,params) => {
@@ -39,6 +39,8 @@ export function tcpDatabase(pool: Pool): Database {
       let broken: Error|boolean = false;
       try {
         await client.query('BEGIN READ ONLY');
+        // Run on the same pinned transaction/backend, including behind a pooler.
+        if (verifyReadOnly) await verifyReadOnly(client);
         await client.query(dashboardTimeout);
         const {rows} = await client.query(admittedDashboardSql(text),params);
         const result = unwrapDashboardRows(rows) as Row[];

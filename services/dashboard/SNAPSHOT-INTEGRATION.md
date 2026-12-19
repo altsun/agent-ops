@@ -8,6 +8,10 @@ tested against memory; that is not a hosted integration receipt.
 
 ## Windows publisher interface
 
+See [one-shot Windows publisher](SNAPSHOT-WINDOWS-PUBLISHER.md) for the local
+command and isolated source-only check. No production configuration is
+performed by this integration.
+
 The Windows publisher runs under the same user who owns the dedicated
 `dashboard:read` credential in Windows Vault. The report API stays loopback;
 do not bind it publicly or introduce a tunnel. Retain the exact source scope
@@ -18,15 +22,15 @@ memory just before use through the installed credential-store interface;
 avoid logs, CLI arguments, shell transcripts, temporary files and telemetry.
 Do not elevate to obtain a credential and do not fall back to plaintext.
 
-A single instance is scheduled every 30 minutes. Do not overlap jobs or replay
-a backlog after sleep, and make no change on a failed refresh:
+If a schedule is separately approved, configure a single instance every 30
+minutes. Do not overlap jobs or replay a backlog after sleep:
 
 1. Freeze `captured_at` and derive the current ICT month. Read the two report
    routes `/v1/dashboard/usage` and `/v1/dashboard/costs`, model grouping,
    page 1, with the existing exact official wire schema, matching window and
    metrics, under strict time and streamed byte bounds. Do not accept redirected
-   responses or use a write/admin credential. The source read API and Vault
-   retrieval runner are intentionally not part of this patch.
+   responses or use a write/admin credential. The source API remains independently
+   configured; verify its dedicated scope before launching the publisher.
 2. Call `projectSnapshot(month, capturedAt, usage, costs)` in
    `services/dashboard/local-snapshot/project.mjs`. It rejects partial pages
    and inconsistent counts, uses exact integer/decimal accounting and maps
@@ -38,9 +42,9 @@ a backlog after sleep, and make no change on a failed refresh:
    Require `admitSnapshot(bytes, now)` and respect the Worker margin of at
    least 65 seconds remaining. Use just the fixed `PUT /v1/snapshot`
    with the storage write-only bearer, `Content-Type: application/json`,
-   no redirect, and bounded deadline. The latest previously valid snapshot is
-   untouched on failure. A caller that omits the write integration starts no
-   job and creates no snapshot.
+   no redirect and bounded deadline. An uncertain PUT may already have
+   committed. Do not retry or infer the prior snapshot was preserved. A caller
+   that omits the write integration starts no job and creates no snapshot.
 4. The optional owner-only Vercel loader issues a fixed, redirect-free GET to
    the independently approved storage origin using the separate read-only
    bearer. It bounds streamed bytes and observes the supplied signal. The
