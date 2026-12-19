@@ -1,6 +1,6 @@
 Native Windows synthetic verification, 2026-12-19
 PowerShell 7.7.0; Python 3.12; exact catalog inputs 8120d42 and 4f69570.
-Original harness stopped at the data-root safety assertion. Fixture-only storage isolation and an ASCII result message allow a complete run without access to actual project data.
+Disposable fixture-state isolation; PowerShell wrapper and direct helper verified after the CRLF, prior-manual-copy and bytecode review corrections.
 
 PASS: five reference blobs match pinned GitHub blob IDs
 PASS fixture pinned: rule_update_preview
@@ -30,7 +30,9 @@ PASS negative control: dirty catalog rejected
 PASS proposed lock: unchanged non-AGENTS ownership and hashes
 PASS PowerShell entrypoint
 PASS Windows fixture ACL unchanged; synthetic project junction rejected
-PASS #70 to #72 native-render fixture: clean preview, three controls blocked, no writes
+PASS #70 to #72 native-render fixture: clean preview, four controls blocked, no writes
+PASS manual rule oracle: 16 exact-text, line-ending and trust cases
+PASS direct CLI without -B preserved the catalog tree, including ignored files
 PASS bounded model: 64 gate vectors, agreement with independent known-answer oracle
 PASS negative control: ignore_lock rejected (1 counterexample)
 PASS negative control: ignore_adoption rejected (1 counterexample)

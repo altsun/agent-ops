@@ -120,6 +120,12 @@ def managed_upgrade_matches(current, target, previous_rule, target_rule):
     return target.count(new_block) == 1 and current == target.replace(new_block, old_block, 1)
 
 
+def contains_manual_rule(manual, *verified_rules):
+    """Compare exact text except for platform line endings; never rewrite it."""
+    manual_lf = (manual or "").replace("\r\n", "\n")
+    return any(rule and rule in manual_lf for rule in verified_rules)
+
+
 def safe(catalog, project, rel):
     return reject_links(catalog.safe_path(project, rel))
 
@@ -340,7 +346,6 @@ def plan(catalog, source, project, target, temp_root, include_diff):
             if relative == "AGENTS.md":
                 current_section = current
                 manual = before.replace(current, "", 1) if before is not None and current is not None else before
-                report["manual_contains_exact_rule"] = bool(manual and rule_text in manual)
             if relative not in owned and path.exists():
                 adoption.append(relative)
             if current != files.get(relative):
@@ -352,12 +357,11 @@ def plan(catalog, source, project, target, temp_root, include_diff):
         if include_diff:
             report["local_diff"] = diff
         unrelated = [p for p in changed if p != "AGENTS.md"]
+        prior_rule = trusted_prior_rule(source, lock, report["snapshot"], target_blob)
+        report["manual_contains_exact_rule"] = contains_manual_rule(manual, rule_text, prior_rule)
         if current_section not in (None, files["AGENTS.md"], baseline["files"]["AGENTS.md"]):
-            prior_rule = trusted_prior_rule(source, lock, report["snapshot"], target_blob)
             if managed_upgrade_matches(current_section, files["AGENTS.md"], prior_rule, rule_text):
                 report["prior_rule_verified"] = True
-                if manual and prior_rule in manual:
-                    report["manual_contains_exact_rule"] = True
             else:
                 unrelated.append("AGENTS.md:other_managed_changes")
         report["unrelated_changes"] = unrelated
@@ -408,6 +412,8 @@ def main():
         tmp = root(tempfile.gettempdir())
         require(all(not tmp.is_relative_to(p) for p in [source, *projects]), "unsafe_temp_root")
         # Use the exact checkout source rather than a possibly stale installed package.
+        # Direct CLI invocations have the same no-write contract as the PS wrapper.
+        sys.dont_write_bytecode = True
         sys.path.insert(0, str(source / "src"))
         from agentops import catalog
         require(Path(catalog.__file__).resolve() == source / "src/agentops/catalog.py", "wrong_resolver_import")

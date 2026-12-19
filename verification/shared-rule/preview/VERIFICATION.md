@@ -55,3 +55,9 @@ For the upgrade comparator, assume a validated renderer, verified prior snapshot
 - Temporary shadow manifests omit project identity, telemetry and agent labels; rules, skills and project reference paths necessary for rendering remain local and are removed with the temporary directory on normal exit. A hard process termination may leave temporary files. Keep optional diff output private.
 
 **Gate:** Windows native synthetic verification passed. Real-project inventory remains NOT RUN. No real synchronization, adoption, rollout, or deployment is authorized.
+
+## Review follow-up
+
+- A manual copy of either pinned rule, outside the managed section, is compared exactly after CRLF-to-LF normalization. The prior rule must come from the hash-verified snapshot and locked catalog even when the current managed section matches the excluded baseline. A 16-state independent fixture oracle crosses rule text, trust, and line ending; a synthetic integration control removes an exclusion while leaving the prior manual copy intact.
+- The direct Python CLI is exercised with `-I` and deliberately **without** `-B`. Its own bytecode suppression is required to preserve the full fixture catalog file tree, including Git-ignored files. The PowerShell wrapper and native resolver are also exercised.
+- No real user project, ACL change, adoption, application, or production state is part of this evidence.

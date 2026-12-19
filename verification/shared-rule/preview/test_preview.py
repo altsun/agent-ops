@@ -214,7 +214,7 @@ def main():
             f.write(b"rules: {}\n")
         manual_dup = create("manual-duplicate")
         with (manual_dup / "AGENTS.md").open("ab") as f:
-            f.write(rule.encode())
+            f.write(rule.replace("\n", "\r\n").encode())
         # New target, same synthetic catalog except the exact PR #70 rule and registration.
         put(source, "catalog/rules/core/verification.md", rule)
         put(source, "config/defaults.yaml", "rules:\n  include: [core/coding, core/security, core/git, core/verification]\nskills:\n  include: [implement-feature]\n")
@@ -232,7 +232,8 @@ def main():
         before = {p.name: tree(p) for p in paths}
         journal_before = tree(data)
         catalog_before = tree(source)
-        cmd = [sys.executable, "-I", "-B", str(HERE / "preview_shared_verification.py"),
+        # Deliberately do not pass -B: the direct helper must enforce read-only imports.
+        cmd = [sys.executable, "-I", str(HERE / "preview_shared_verification.py"),
                "--catalog", str(source), "--expected-commit", target2, "--include-diff", "--", *map(str, paths)]
         run = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
         assert run.returncode == 2, (run.returncode, run.stdout, run.stderr)
@@ -352,12 +353,20 @@ def main():
         upgrade_manual = create("upgrade-manual-duplicate", before_upgrade)
         with (upgrade_manual / "AGENTS.md").open("ab") as f:
             f.write(rule.encode())
+        upgrade_baseline = create("upgrade-baseline-duplicate", before_upgrade, sync=False)
+        manifest(upgrade_baseline, pin=before_upgrade,
+                 extra={"rules": {"include": ["extra/project"], "exclude": [preview.RULE]}})
+        catalog.distribute(upgrade_baseline, catalog.resolve(source, upgrade_baseline),
+                           dry_run=False, adopt=True)
+        manifest(upgrade_baseline, pin=before_upgrade)
+        with (upgrade_baseline / "AGENTS.md").open("ab") as f:
+            f.write(rule.replace("\n", "\r\n").encode())
         put(source, "catalog/rules/extra/unrelated.md", "# An unrelated selected rule\n")
         new_rule = (args.upgrade_reference_catalog / preview.RULE_PATH).read_bytes()
         assert preview.blob_id(new_rule) == "602d23439274c945c731b8397d90ca74af8e62cf"
         put(source, preview.RULE_PATH, new_rule.decode("utf-8"))
         upgraded_catalog = commit(source)
-        upgrade_paths = [upgrade, upgrade_local_drift, upgrade_other_rule, upgrade_manual]
+        upgrade_paths = [upgrade, upgrade_local_drift, upgrade_other_rule, upgrade_manual, upgrade_baseline]
         upgrade_before = [tree(p) for p in upgrade_paths]
         source_before = tree(source)
         data_before = tree(data)
@@ -366,13 +375,16 @@ def main():
                 "--include-diff", "--", *map(str, upgrade_paths)]
         run = subprocess.run(cmd2, capture_output=True, text=True, timeout=90)
         assert run.returncode == 2, (run.returncode, run.stdout, run.stderr)
-        r_clean, r_drift, r_other, r_manual = json.loads(run.stdout)["projects"]
+        r_clean, r_drift, r_other, r_manual, r_baseline = json.loads(run.stdout)["projects"]
         assert r_clean["status"] == "rule_update_preview" and r_clean["prior_rule_verified"]
         assert r_clean["changed_outputs"] == ["AGENTS.md"] and r_clean["unrelated_changes"] == []
         assert r_drift["status"] == "blocked" and "drift" in r_drift["blockers"]
         assert r_other["status"] == "blocked" and "unrelated_managed_changes" in r_other["blockers"]
         assert r_manual["status"] == "blocked" and "duplicate_rule_in_manual_content" in r_manual["blockers"]
-        assert all(not r["applied"] and r["approval_required"] for r in (r_clean, r_drift, r_other, r_manual))
+        assert r_baseline["status"] == "blocked" and "duplicate_rule_in_manual_content" in r_baseline["blockers"]
+        assert r_baseline["unrelated_changes"] == []
+        assert all(not r["applied"] and r["approval_required"]
+                   for r in (r_clean, r_drift, r_other, r_manual, r_baseline))
         assert [tree(p) for p in upgrade_paths] == upgrade_before
         assert tree(source) == source_before and tree(data) == data_before
         upgraded_manifest = create("independent-target-render", sync=False)
@@ -387,7 +399,25 @@ def main():
         old_parts = historical_section.split("\n" + rule.rstrip() + "\n")
         new_parts = natural_target.split("\n" + new_rule.decode("utf-8").rstrip() + "\n")
         assert len(old_parts) == len(new_parts) == 2 and old_parts == new_parts
-        print("PASS #70 to #72 native-render fixture: clean preview, three controls blocked, no writes")
+        print("PASS #70 to #72 native-render fixture: clean preview, four controls blocked, no writes")
+        target_snippet = "target\nline"
+        prior_snippet = "prior\nline"
+        cases = 0
+        for newline, text_case, trusted in itertools.product(
+            ("\n", "\r\n"),
+            ("target", "prior", "near_miss", "empty"),
+            (False, True),
+        ):
+            fragment = {"target": target_snippet, "prior": prior_snippet,
+                        "near_miss": "prior\nother", "empty": ""}[text_case]
+            source_text = "manual header" + newline + fragment.replace("\n", newline)
+            expected_duplicate = text_case == "target" or text_case == "prior" and trusted
+            assert preview.contains_manual_rule(
+                source_text, target_snippet, prior_snippet if trusted else None
+            ) == expected_duplicate
+            cases += 1
+        print(f"PASS manual rule oracle: {cases} exact-text, line-ending and trust cases")
+        print("PASS direct CLI without -B preserved the catalog tree, including ignored files")
         model_check(preview)
         model_check_upgrade(preview)
         print("PASS all executed synthetic fixture checks; no real-project acceptance implied")
