@@ -117,6 +117,16 @@ def main():
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_bytes(raw)
         print("PASS: five reference blobs match pinned GitHub blob IDs")
+        # Windows platformdirs may use a Known Folder instead of LOCALAPPDATA.
+        # Substitute only the storage locator in the synthetic catalog, never
+        # the pinned resolver/distributor or the parent's user configuration.
+        if sys.platform == "win32":
+            put(source, "src/platformdirs.py",
+                "from pathlib import Path\n"
+                "def user_data_path(appname, *, appauthor):\n"
+                "    assert appname == 'agentops' and appauthor is False\n"
+                f"    return Path({str(data)!r}) / 'agentops'\n")
+
         rule = (source / "catalog/rules/core/verification.md").read_text(encoding="utf-8")
         (source / "catalog/rules/core/verification.md").unlink()
         put(source, ".gitattributes", "* text eol=lf\n")
@@ -292,11 +302,40 @@ def main():
                           " -CatalogPath " + quote(source) + " -ExpectedCommit " + quote(target2) +
                           " -PythonExe " + quote(sys.executable) + " -ProjectPath @(" + quote(pinned) +
                           "," + quote(current) + ") -IncludeDiff\nexit $LASTEXITCODE\n", encoding="utf-8")
+            if sys.platform == "win32":
+                audit = base / "read-fixture-acls.ps1"
+                acl_paths = [source, pinned, current, data, pinned / ".agentops.yaml", pinned / "AGENTS.md"]
+                audit.write_text("\n".join("(Get-Acl -LiteralPath " + quote(path) + ").Sddl"
+                                            for path in acl_paths), encoding="utf-8")
+                ps_command = [str(args.powershell), "-NoProfile", "-File"]
+                acl_before = subprocess.check_output([*ps_command, str(audit)], timeout=30)
+                assert len(acl_before.splitlines()) == len(acl_paths)
             pp = subprocess.run([str(args.powershell), "-NoProfile", "-File", str(ps)], capture_output=True, text=True, timeout=90)
             assert pp.returncode == 0, (pp.stdout, pp.stderr)
             assert [r["status"] for r in json.loads(pp.stdout)["projects"]] == ["rule_update_preview", "already_current"]
             assert before == {p.name: tree(p) for p in paths} and journal_before == tree(data) and git(source, "status", "--porcelain") == ""
             print("PASS PowerShell entrypoint")
+            if sys.platform == "win32":
+                assert subprocess.check_output([*ps_command, str(audit)], timeout=30) == acl_before
+                link = base / "fixture-project-junction"
+                mk_junction = base / "make-fixture-junction.ps1"
+                mk_junction.write_text("$ErrorActionPreference = 'Stop'\nNew-Item -ItemType Junction -Path "
+                                       + quote(link) + " -Target " + quote(pinned)
+                                       + " | Out-Null\n", encoding="utf-8")
+                subprocess.run([*ps_command, str(mk_junction)], check=True, timeout=30)
+                assert link.is_junction() and link.resolve() == pinned
+                try:
+                    link_run = subprocess.run([sys.executable, "-I", "-B",
+                                               str(HERE / "preview_shared_verification.py"), "--catalog",
+                                               str(source), "--expected-commit", target2, "--", str(link)],
+                                              capture_output=True, text=True, timeout=90)
+                    assert link_run.returncode == 1
+                    assert json.loads(link_run.stdout)["fatal"] == "reparse_or_symlink"
+                    assert before[pinned.name] == tree(pinned)
+                finally:
+                    # rmdir removes the junction itself, never its target.
+                    link.rmdir()
+                print("PASS Windows fixture ACL unchanged; synthetic project junction rejected")
         else:
             print("NOT RUN PowerShell entrypoint: no --powershell supplied")
         # Upgrade separately: install the exact previous rule through the native
@@ -348,7 +387,7 @@ def main():
         old_parts = historical_section.split("\n" + rule.rstrip() + "\n")
         new_parts = natural_target.split("\n" + new_rule.decode("utf-8").rstrip() + "\n")
         assert len(old_parts) == len(new_parts) == 2 and old_parts == new_parts
-        print("PASS #70→#72 native-render fixture: clean preview, three controls blocked, no writes")
+        print("PASS #70 to #72 native-render fixture: clean preview, three controls blocked, no writes")
         model_check(preview)
         model_check_upgrade(preview)
         print("PASS all executed synthetic fixture checks; no real-project acceptance implied")

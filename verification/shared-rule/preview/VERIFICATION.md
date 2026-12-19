@@ -26,7 +26,7 @@ The test reference files were reconstructed from the connected GitHub file reads
 | E4 | Fail closed on drift, recovery, corrupt/missing lock or snapshot, adoption, local verifier conflict, extra changes and duplicates. | Known-answer fixture cases PASS, including native status and native preview conflict paths. |
 | E5 | No eligible candidate may bypass any scope gate. | Exhaustive bounded Boolean model of actual `scope_blockers`, independent singleton-vector oracle, six targeted mutations rejected. PASS. |
 | E7 | Clean installed prior section can upgrade, but unrelated managed drift and a prior manual duplicate cannot. | Exact prior/target native rule fixture, three negative cases, independent render-parts oracle and unchanged fixture trees: PASS. |
-| E6 | PowerShell invocation and Windows-native filesystem behavior. | NOT RUN: no pwsh in execution environment. Native Windows ACL, junction/reparse and symlink handling remain unaccepted. The harness supports PowerShell entrypoint testing with `--powershell`. |
+| E6 | PowerShell invocation and Windows-native filesystem behavior. | PASS on Windows with PowerShell 7.7.0: preview-only fixture invocation, unchanged SDDL for six fixture paths, and a synthetic project junction rejected with `reparse_or_symlink`. |
 
 ## Executed commands
 
@@ -47,11 +47,11 @@ For the upgrade comparator, assume a validated renderer, verified prior snapshot
 
 ## Limits and deferred acceptance
 
-- No native PowerShell/Windows runtime in this environment. Windows-specific reparse point and ACL behavior, invocation from PowerShell 7, and real project paths are not verified.
+- Windows checks use disposable fixtures. The pinned renderer and distributor bytes are unchanged. Only the data-directory locator is isolated in the synthetic catalog; this does not verify the Windows Known Folder provider, all reparse-point kinds, or real project ACLs. The ASCII harness message also works when stdout uses a legacy Windows code page.
 - No full checkout or upstream test suite run. The integration uses four verified renderer/schema blobs and two verified rule blobs, real resolver and contract behavior with a synthetic catalog; it does not establish all real catalog output differences. No real personal project manifests, lock files or local recovery journals were inspected.
 - No OS-level network or filesystem sandbox is established by this wrapper. The source, Git, Python and installed packages must be trusted. Run disconnected or in an appropriate sandbox if hard offline enforcement is required. Git network protocols and optional index writes are disabled for preview; the script has no fetch or install command.
 - Lock/snapshot hashes are local integrity records, not signed attestations. The wrapper checks observed input/output hashes again and rejects drift, but does not lock editors or promise protection against concurrent adversarial modifications. Do not use concurrently edited project trees for approval.
 - Detection of manual duplication is exact-text only, not a semantic assessment of policy conflicts. Native hosted CodeRabbit settings and manual-only behavior are not independently verified; the wrapper never modifies or invokes them.
 - Temporary shadow manifests omit project identity, telemetry and agent labels; rules, skills and project reference paths necessary for rendering remain local and are removed with the temporary directory on normal exit. A hard process termination may leave temporary files. Keep optional diff output private.
 
-**Gate:** Native PowerShell and real-project inventory remain NOT RUN. No apply readiness is asserted, no application/push/merge/deploy was performed.
+**Gate:** Windows native synthetic verification passed. Real-project inventory remains NOT RUN. No real synchronization, adoption, rollout, or deployment is authorized.
