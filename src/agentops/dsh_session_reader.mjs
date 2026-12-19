@@ -1,7 +1,7 @@
 // Read one DeepSeek Harness v4 session log and emit only allowlisted usage metadata.
 // Raw message, prompt, response, tool, and attachment content never reaches stdout.
 import { readFileSync, statSync } from 'node:fs'
-import { zstdDecompressSync } from 'node:zlib'
+import * as zlib from 'node:zlib'
 
 const MAX_COMPRESSED_BYTES = 256 * 1024 * 1024
 const MAX_DECOMPRESSED_BYTES = 512 * 1024 * 1024
@@ -28,8 +28,8 @@ try {
 let text
 try {
   if (file.endsWith('.zstd')) {
-    if (typeof zstdDecompressSync !== 'function') fail('node_zstd_unavailable', 6)
-    const decoded = zstdDecompressSync(raw, { maxOutputLength: MAX_DECOMPRESSED_BYTES })
+    if (typeof zlib.zstdDecompressSync !== 'function') fail('node_zstd_unavailable', 6)
+    const decoded = zlib.zstdDecompressSync(raw, { maxOutputLength: MAX_DECOMPRESSED_BYTES })
     if (decoded.length > MAX_DECOMPRESSED_BYTES) fail('session_too_large', 4)
     text = decoded.toString('utf8')
   } else {
