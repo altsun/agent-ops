@@ -50,7 +50,11 @@ for(const path of paths) for(const method of methods) for(const config of config
   checked++;
 }
 const workerURL=new URL("../../services/dashboard/worker.mjs",import.meta.url);
-const source=readFileSync(workerURL,"utf8").replaceAll(
+const viewURL=new URL("./site/view.mjs",workerURL);
+const viewSource=readFileSync(viewURL,"utf8").replace(
+  '"./window.mjs"',JSON.stringify(new URL("./window.mjs",viewURL).href));
+const source=readFileSync(workerURL,"utf8").replace(
+  '"./site/view.mjs"',JSON.stringify(viewURL.href)).replaceAll(
   '"./report-policy.mjs"', JSON.stringify(new URL("./report-policy.mjs",workerURL).href))
   .replaceAll('"../api/src/validation/dashboard-response.cjs"',
     JSON.stringify(new URL("../api/src/validation/dashboard-response.cjs",workerURL).href));
@@ -63,7 +67,11 @@ for(const [old,bad,model] of [
   ['url.pathname !== "/"','false',{...base,path:"/v1/usage"}],
   ['private, no-store','public, max-age=3600',base],
 ]) {
-  const mutant=source.replace(old,bad);
+  const dataURL = code => "data:text/javascript;base64,"+Buffer.from(code).toString("base64");
+  const mutant = old.startsWith("private,") ?
+    source.replace(JSON.stringify(viewURL.href),JSON.stringify(dataURL(viewSource.replace(old,bad)))) :
+    source.replace(old,bad);
+  if (old.startsWith("private,")) assert.ok(viewSource.includes(old));
   assert.notEqual(mutant,source);
   const {createHandler:badHandler}=await import("data:text/javascript;base64,"+Buffer.from(mutant).toString("base64"));
   await assert.rejects(check(badHandler,model),assert.AssertionError);

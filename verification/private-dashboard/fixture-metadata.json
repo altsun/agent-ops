@@ -10,6 +10,9 @@
     "verification/private-dashboard/check.mjs": {"synthetic": true},
     "verification/private-dashboard/fixture-router.mjs": {"synthetic": true},
     "verification/private-dashboard/fixtures.mjs": {"synthetic": true},
-    "verification/private-dashboard/regression.mjs": {"synthetic": true}
+    "verification/private-dashboard/regression.mjs": {"synthetic": true},
+    "verification/private-dashboard/vercel-browser.py": {"synthetic": true},
+    "verification/private-dashboard/vercel-check.mjs": {"synthetic": true},
+    "verification/private-dashboard/vercel-regression.mjs": {"synthetic": true}
   }
 }
