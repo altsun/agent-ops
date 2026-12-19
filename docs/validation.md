@@ -408,18 +408,34 @@ v26.13.0, post-change working tree):
   contains `agentops/dsh_import.py`, `agentops/dsh_session_reader.mjs`, and the
   updated canonical schema with `deepseek_harness`.
 
-Formal verification: **NOT APPLICABLE** for this bounded adapter/normalization
-change. No new state machine, concurrency, authorization policy or financial
-formula was introduced; deterministic-ID replay and total arithmetic are
-covered by executable examples and negative controls. Independent oracle:
-DSH's installed token-meter normalization and TokenUsage JSDoc, rather than a
-second implementation in this repository. Shared assumption: DSH's own
-disjoint-bucket accounting is truthful; a real provider billing receipt is not
-verified here. Limits: Windows-only smoke evidence, Node v26.13.0 rather than
-the minimum zstd-capable Node 22.15, no live DSH plugin/hook, no automatic or
-scheduled collection, no cloud sync, and no PostgreSQL/E2E run (the generated
-validator contract test ran; DB integration tests were skipped). DeepSeek
-pricing remains unpriced or prototype-only; this change seeds no prices.
+Formal verification: the earlier `NOT APPLICABLE` assessment was insufficient
+under the L3 policy because bounded token arithmetic and deterministic replay
+are formalizable high-risk invariants. It was withdrawn and replaced by the
+bounded models in `verification/dsh-import/check.py` and its detailed
+specification in `verification/dsh-import/README.md`. `python
+verification/dsh-import/check.py` exited 0 with: 123,532 bounded token inputs
+matching an independent set-based DSH oracle (0 mismatches); four targeted
+token mutants rejected with 1,355 / 8,116 / 4,318 / 4,512 counterexamples and
+no survivors; all 25 reachable idempotency states and 8 actions explored with
+all three outcomes (captured, duplicate, conflict) reachable and explicit
+witnesses; three replay mutants rejected (overwrite capture time, overwrite on
+conflict, duplicate creates a row) and no survivors. Non-vacuity witnesses
+include accepted complete/unknown-cache/zero/`MAX`-boundary usage, rejected
+inconsistent/reasoning-over-output/insufficient-cache usage, the three replay
+outcomes, and safe/unsafe scheduler ownership transitions. Method: bounded
+model checking plus mutation negative controls, not an unbounded proof or
+proof-assistant certificate. Independent oracle derivation: DSH's installed
+`TokenUsage` JSDoc and token-meter equations (set-based candidate complete
+prompts), not a second copy of the Python branches or values derived from its
+output. Shared assumptions: DSH's disjoint-bucket accounting is truthful and
+the deterministic UUIDv5 ID / duplicate comparison mirrors the model; a real
+provider billing receipt is not verified. Limits: finite representative bounds
+(0..3, `MAX-1`, `MAX`), no concurrency/crash proof, Windows-only smoke
+evidence, Node v26.13.0 rather than the minimum zstd-capable Node 22.15, no
+live DSH plugin/hook, no cloud sync, and no local PostgreSQL/E2E run (the
+generated validator contract test ran; DB integration tests were skipped).
+Opt-in scheduled polling is separately recorded below. DeepSeek pricing
+remains unpriced or prototype-only; this change seeds no prices.
 
 ## DeepSeek Harness automatic polling task (2026-12-20)
 
@@ -470,14 +486,27 @@ Evidence mapping:
   `NextRunTime=00:10:00 +07`, pending 220 -> 227, and `spool_count=0`; no
   storage warning. This confirms one automatic interval, not reboot/logon,
   locked-session, missed-run or multi-device behavior.
+- **Formal verification**: the same `verification/dsh-import/check.py` contains
+  an exhaustive scheduler ownership model over 3 states x 5 operations (15
+  pairs). It verifies previews never mutate state, a foreign task is never
+  modified/removed and its non-preview operations are refused, install reaches
+  owned from absent/owned, uninstall reaches absent from owned/absent, and
+  status preserves state. Witnesses reach every state and the install,
+  uninstall, status, preview, foreign-refusal and idempotence paths. Two
+  mutants (remove owner guard; preview mutates) were both rejected with
+  counterexamples `foreign/apply_install` and `absent/preview_install`; no
+  survivors. This is a bounded transition model of the ownership logic, not a
+  proof of Windows Task Scheduler or the PowerShell runtime.
 
 Executed commands/results after the scheduler changes (Windows, post-change
 working tree): `python -m pytest -q -p no:cacheprovider tests/test_install_plan.py
 tests/test_scheduler.py tests/test_background.py tests/test_cli.py` -> **43
-passed**; `python -m pytest -q -m "not e2e"` -> **595 passed, 14 skipped, 3
-deselected, 59 subtests passed**; `python -m ruff check src tests` -> passed;
-`python -m mypy` -> passed (22 files). `npm` checks were unchanged from the
-previous commit (no Node/schema changes in this step). The Task Scheduler
+passed**; `tests/test_dsh_verification.py` -> **1 passed** (runs
+`verification/dsh-import/check.py`, exit 0); the full Python non-E2E suite
+including the new wrapper -> **596 passed, 14 skipped, 3 deselected, 59
+subtests passed**; `python -m ruff check src tests` -> passed; `python -m mypy`
+-> passed (22 files). `npm` checks were unchanged from the previous commit (no
+Node/schema changes in this step). The Task Scheduler
 queries require the normal signed-in user token (a low-integrity confined
 process is denied CIM access); the actual task itself runs under that owner
 token as intended. No network sync, cloud deployment, or production change was

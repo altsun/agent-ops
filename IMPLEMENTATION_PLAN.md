@@ -73,3 +73,12 @@ is no DSH live plugin/hook, no cloud sync credential/deployment, and no
 reboot/logon or multi-device guarantee. The generated task XML no longer has an
 encoding declaration, which real Task Scheduler registration rejected as
 malformed. See docs/deepseek-harness.md and docs/validation.md.
+
+2026-12-20 formal verification follow-up: the DSH import's earlier
+`NOT APPLICABLE` note was insufficient under L3. Added
+`verification/dsh-import/check.py` with bounded exhaustive checks for token
+normalization (123,532 inputs against an independent set-based oracle), a
+25-state idempotent replay model, and a 15-pair scheduler ownership model,
+plus non-vacuity witnesses and targeted mutation controls with no surviving
+mutants. These are bounded models, not an unbounded implementation proof;
+tests/test_dsh_verification.py runs the checker in the Python suite.
