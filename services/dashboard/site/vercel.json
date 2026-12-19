@@ -1,0 +1,13 @@
+{
+  "framework": null,
+  "fluid": true,
+  "installCommand": "",
+  "buildCommand": "",
+  "outputDirectory": "public",
+  "rewrites": [
+    {
+      "source": "/",
+      "destination": "/api/dashboard"
+    }
+  ]
+}

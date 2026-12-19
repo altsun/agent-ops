@@ -14,7 +14,7 @@
     "verify:node-types": "node verification/node-types/check.mjs --installed && node verification/node-types/runtime-smoke.mjs",
     "verify:neon-query": "node verification/neon-query/check.mjs",
     "test": "npm run schemas:build && npm run verify:neon-query && vitest run && npm run test:dashboard",
-    "test:dashboard": "node --test verification/private-dashboard/regression.mjs && node verification/private-dashboard/check.mjs && node verification/private-dashboard/report-policy-check.mjs && node verification/private-dashboard/wire-check.mjs",
+    "test:dashboard": "node --test verification/private-dashboard/regression.mjs && node verification/private-dashboard/check.mjs && node verification/private-dashboard/report-policy-check.mjs && node verification/private-dashboard/wire-check.mjs && node --test verification/private-dashboard/vercel-regression.mjs && node verification/private-dashboard/vercel-check.mjs && node verification/private-dashboard/vercel-live-check.mjs && node verification/private-dashboard/vercel-snapshot-check.mjs && node verification/dashboard-snapshot-source/projection.mjs && node verification/private-dashboard/snapshot-store-check.mjs && node verification/private-dashboard/snapshot-integration-check.mjs && node verification/private-dashboard/snapshot-reader-check.mjs",
     "test:integration": "npm run schemas:build && vitest run services/api/tests/database.test.ts",
     "test:e2e": "npm run schemas:build && tsx scripts/run-e2e.ts",
     "db:migrate:local": "tsx scripts/migrate.ts",
