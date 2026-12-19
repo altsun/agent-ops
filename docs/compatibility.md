@@ -82,8 +82,9 @@ and [DeepSeek pricing](https://api-docs.deepseek.com/quick_start/pricing/).
 ## DeepSeek Harness session-log import (2026-12-19)
 
 `agentops import-dsh` imports committed usage from local DeepSeek Harness
-`0.3.0-rc.4` v4 session logs. It is an offline normalized import, not an
-installed DSH plugin, live hook, or automatic collector. The mapping was checked
+`0.3.0-rc.4` v4 session logs. It is a normalized import, not an installed DSH
+plugin or live hook. Automatic mode is an opt-in Windows Task Scheduler task
+that polls `import-dsh` every five minutes. The mapping was checked
 against that installed version's `TokenUsage` contract, v4 event catalog,
 session log reader, and token-meter normalization. The Node reader is bounded
 and allowlists only usage metadata; prompts, responses, reasoning text, tool
@@ -108,3 +109,11 @@ version's log serialization and local import, not future DSH versions, a live
 plugin callback, or provider billing. Live DeepSeek billing remains unpriced
 until a reviewed price contract is configured. See the
 [import guide](deepseek-harness.md) and [validation evidence](validation.md).
+
+On 2026-12-19 the separately owned DSH polling task was installed for the
+signed-in owner with explicit user permission. A manual trigger produced
+`LastTaskResult=0` and increased pending outbox rows from 184 to 220 with no
+spool files; the five-minute trigger reported the next run. This is one Windows
+interactive-token smoke check, not evidence for reboot/logon behavior, locked
+sessions, other machines, or central delivery. The Codex sync task and hooks
+were not installed or changed.

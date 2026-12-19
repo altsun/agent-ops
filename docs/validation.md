@@ -420,3 +420,65 @@ the minimum zstd-capable Node 22.15, no live DSH plugin/hook, no automatic or
 scheduled collection, no cloud sync, and no PostgreSQL/E2E run (the generated
 validator contract test ran; DB integration tests were skipped). DeepSeek
 pricing remains unpriced or prototype-only; this change seeds no prices.
+
+## DeepSeek Harness automatic polling task (2026-12-20)
+
+Verification risk: **L3 High**. A persistent Windows Task Scheduler entry is
+new local automation and executes a local import every five minutes for the
+signed-in owner. It does not add network, authorization, cloud deployment, or
+financial calculation. Intended behavior: an explicitly permitted, separately
+owned owner task runs `import-dsh` every five minutes with the chosen data
+directory/sessions root/Node, hidden and without overlap; previews never
+register or execute anything; unowned tasks are refused. Acceptance: generated
+XML has the expected paths/arguments/repetition/principal; the existing sync
+task and hooks are unchanged; a real Windows registration succeeds only after
+the encoding issue is fixed; a manual trigger and a scheduled trigger both
+return 0 and add new pending events with no spool file.
+
+Evidence mapping:
+
+- **Ownership and preview**: `tests/test_scheduler.py` covers dry-run
+  `manage_dsh_task`/`dsh_task_script` for the separately named
+  `agent-ops-dsh-<device>` task, owned-description refusal, uninstall/status
+  scripts, bad identity/action rejection, missing parameters, and the Typer
+  `scheduler install-dsh` preview using an explicit initialized data dir.
+  `subprocess.run` is monkeypatched to fail if preview executes a task.
+- **Action contract**: `tests/test_install_plan.py` asserts the exact
+  `pythonw -m agentops.background --env AGENTOPS_DATA_DIR=... <agentops.exe>
+  import-dsh --root ... --node ...` argv, `PT5M` interval, `PT4M` limit,
+  `IgnoreNew`, `StartWhenAvailable`, `InteractiveToken`, `LeastPrivilege`,
+  optional `--node`, and rejection of relative/missing roots or uninitialized
+  data dirs. The XML encoding-declaration regression is asserted so the
+  in-memory `Register-ScheduledTask -Xml` form stays registrable.
+- **Environment launcher**: `tests/test_background.py` keeps the existing
+  no-environment behavior intact and verifies leading `--env NAME=value`
+  overrides reach the child while inherited values and later command arguments
+  (including a literal `--env`) are preserved. Malformed override names are
+  rejected with a fixed error.
+- **Real Windows smoke (explicit user permission)**: preview first; a first
+  registration attempt failed because Task Scheduler rejected the XML encoding
+  declaration as malformed. Removing the declaration (covered by the
+  regression assertion) made registration succeed. The installed task is
+  `agent-ops-dsh-<device-id>`, `Ready`, with the installed venv's
+  `pythonw.exe` action, `AGENTOPS_DATA_DIR` pointing to the ignored local
+  client, and explicit sessions root/Node path. No Codex sync task existed or
+  was installed; no hooks/trust were changed.
+- **Execution**: after a manual `Start-ScheduledTask`, `LastTaskResult` changed
+  from never-run to `0`, `LastRunTime` was 00:03:57 +07, and pending outbox
+  rows grew 184 -> 220 with `spool_count=0`. Without another manual action, the
+  five-minute trigger ran at 00:05:01 +07 with `LastTaskResult=0`,
+  `NextRunTime=00:10:00 +07`, pending 220 -> 227, and `spool_count=0`; no
+  storage warning. This confirms one automatic interval, not reboot/logon,
+  locked-session, missed-run or multi-device behavior.
+
+Executed commands/results after the scheduler changes (Windows, post-change
+working tree): `python -m pytest -q -p no:cacheprovider tests/test_install_plan.py
+tests/test_scheduler.py tests/test_background.py tests/test_cli.py` -> **43
+passed**; `python -m pytest -q -m "not e2e"` -> **595 passed, 14 skipped, 3
+deselected, 59 subtests passed**; `python -m ruff check src tests` -> passed;
+`python -m mypy` -> passed (22 files). `npm` checks were unchanged from the
+previous commit (no Node/schema changes in this step). The Task Scheduler
+queries require the normal signed-in user token (a low-integrity confined
+process is denied CIM access); the actual task itself runs under that owner
+token as intended. No network sync, cloud deployment, or production change was
+performed.

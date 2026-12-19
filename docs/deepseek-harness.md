@@ -2,8 +2,10 @@
 
 `agentops import-dsh` reads committed token usage from local **DeepSeek Harness
 (DSH) v4 session logs** into the existing local outbox. It is an offline,
-explicitly invoked normalized import. It does not install a DSH plugin or hook,
-does not run a background collector, and does not upload anything.
+explicitly invoked normalized import. It does not install a DSH plugin or hook
+and does not upload anything. A separately owned Windows Task Scheduler task
+that repeats the local import every five minutes is available as an opt-in
+automatic mode (see below).
 
 The mapping was checked against the installed DeepSeek Harness `0.3.0-rc.4`
 Windows Desktop packages: the `TokenUsage` contract, the v4 session event
@@ -118,6 +120,55 @@ the inherited prefix, so the parent call is not counted again under the child.
 A seeded log without that cut marker is skipped rather than risking double
 counting. Ordinary sessions are read from sequence zero.
 
+## Automatic polling on Windows (opt-in Task Scheduler task)
+
+The scheduled mode is a separate, owner-account task named
+`agent-ops-dsh-<device-id>` with description
+`agent-ops managed dsh import <device-id>`. It does not modify or reuse the
+existing `agent-ops-sync-<device-id>` task, Codex hooks, or trust settings.
+Preview first; installing requires explicit approval and `--no-dry-run`:
+
+```powershell
+uv run agentops scheduler install-dsh C:/installed/agentops.exe `
+  --sessions-root C:/Users/you/.dsh/sessions `
+  --data-dir C:/path/to/initialized/agentops-data `
+  --node "C:/Program Files/nodejs/node.exe"
+
+# Apply only after reviewing the preview.
+uv run agentops scheduler install-dsh C:/installed/agentops.exe `
+  --sessions-root C:/Users/you/.dsh/sessions `
+  --data-dir C:/path/to/initialized/agentops-data `
+  --node "C:/Program Files/nodejs/node.exe" --no-dry-run
+
+uv run agentops scheduler status-dsh --data-dir C:/path/to/initialized/agentops-data
+uv run agentops scheduler uninstall-dsh --data-dir C:/path/to/initialized/agentops-data --no-dry-run
+```
+
+The task runs the installed runtime's `pythonw.exe` with
+`-m agentops.background` and no console window, every **5 minutes**
+(`PT5M`), with `IgnoreNew`, `StartWhenAvailable`, a four-minute execution
+limit, current-user `InteractiveToken`, and `LeastPrivilege`. Its argument list
+sets `AGENTOPS_DATA_DIR` to the explicit `--data-dir` and runs:
+
+```text
+<agentops.exe> import-dsh --root <sessions-root> [--node <node.exe>]
+```
+
+All paths must be absolute; the sessions root must exist and the data
+directory must already be initialized by `agentops setup` with its
+`events.db`. Passing `--node` is recommended for Task Scheduler because its
+`PATH` can differ from an interactive shell. The task reads only local session
+logs and writes only the local outbox; it performs no network call. Uploading
+still requires the separately configured `agentops telemetry sync --once`
+task or another explicit sync invocation with credentials. The task runs only
+while its owner is logged on, so it is not a service or a logon guarantee.
+
+Preview is the default for install/uninstall. A task with the same name and a
+different description is refused as `unowned_task`. The generated XML has no
+encoding declaration because Windows Task Scheduler rejects that form when
+passed as an in-memory `Register-ScheduledTask -Xml` string. Status reports
+`Ready`, `Running`, `not_installed`, or the Task Scheduler state string.
+
 ## Limits and diagnostics
 
 Only the DSH v4 JSONL persistence representation is read, compressed with
@@ -130,6 +181,8 @@ compressed files (`dsh_node_zstd_unavailable` otherwise).
 
 The command prints JSON counts (`sessions_scanned`, `sessions_skipped`,
 `records_seen`, `events_ready`, `events_captured`, `events_duplicate`,
-`events_skipped`, `diagnostics`). It has no live automatic capture: rerun it to
-pick up newly committed events. Installing a DSH plugin/hook or a scheduler for
-automatic capture remains a separate, uninstalled release gate.
+`events_skipped`, `diagnostics`). Scheduled polling can lag by up to five
+minutes plus its run time; rerun the command manually to pick up newly
+committed events immediately. There is no live DSH plugin/hook and no logon
+trigger; installing a DSH plugin or changing global hooks remains a separate,
+uninstalled release gate.

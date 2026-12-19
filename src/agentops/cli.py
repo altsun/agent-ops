@@ -252,6 +252,42 @@ def scheduler_uninstall(dry_run: bool = True) -> None:
     typer.echo(json.dumps(manage_task("uninstall", settings.device_id, dry_run=dry_run)))
 
 
+@scheduler.command("install-dsh")
+def scheduler_install_dsh(executable: Path, sessions_root: Path | None = None,
+                          data_dir: Path | None = None, node: Path | None = None,
+                          dry_run: bool = True) -> None:
+    """Install the separate owner-account five-minute DSH import task."""
+    from agentops.dsh_import import default_sessions_root
+    from agentops.scheduler import manage_dsh_task
+
+    selected_data = (data_dir or data_root()).resolve()
+    selected_root = (sessions_root or default_sessions_root()).resolve()
+    try:
+        settings = load_settings(selected_data)
+        result = manage_dsh_task(
+            "install", settings.device_id, executable.resolve(),
+            sessions_root=selected_root, data_dir=selected_data,
+            node=node.resolve() if node is not None else None, dry_run=dry_run)
+    except (OSError, ValueError) as error:
+        raise typer.BadParameter(str(error)) from None
+    typer.echo(json.dumps(result))
+
+
+@scheduler.command("status-dsh")
+def scheduler_status_dsh(data_dir: Path | None = None) -> None:
+    from agentops.scheduler import manage_dsh_task
+    settings = load_settings((data_dir or data_root()).resolve())
+    typer.echo(json.dumps(manage_dsh_task("status", settings.device_id, dry_run=False)))
+
+
+@scheduler.command("uninstall-dsh")
+def scheduler_uninstall_dsh(dry_run: bool = True, data_dir: Path | None = None) -> None:
+    from agentops.scheduler import manage_dsh_task
+    settings = load_settings((data_dir or data_root()).resolve())
+    typer.echo(json.dumps(manage_dsh_task(
+        "uninstall", settings.device_id, dry_run=dry_run)))
+
+
 @config.command("sync")
 @app.command("sync")
 def config_sync(catalog: Path, project: Path = Path("."), dry_run: bool = True,
