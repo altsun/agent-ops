@@ -77,7 +77,8 @@ export function synthetic(view) {
 }
 
 const cell = (name, value) => `<div><dt>${name}</dt><dd>${value}</dd></div>`;
-export function render(view,data,mode) {
+export function render(view,data,mode,{capturedAt} = {}) {
+  const snapshot = mode === "snapshot" || mode === "snapshot-fixture";
   const links = Object.entries(GROUPS).map(([k,name]) => `<a href="?group=${k}&amp;month=${view.key}"${k===view.group?' aria-current="page"':""}>${name}</a>`).join("");
   const options = view.months.map(m=>`<option${m.key===view.key?" selected":""}>${m.key}</option>`).join("");
   const name = r => label(view.group==="project"?r.project_label:r.group_key);
@@ -102,10 +103,10 @@ export function render(view,data,mode) {
   };
   const card = (title,value) => `<div class="card"><small>${title}</small><strong>${value}</strong></div>`;
   return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Agent Ops | Báo cáo riêng tư</title><style>${CSS}</style></head><body><main>
-<header><div class="kicker">AGENT OPS / BÁO CÁO RIÊNG TƯ</div><h1>Agent của cậu dùng bao nhiêu?</h1><span class="badge">${mode==="synthetic"?"Dữ liệu giả lập":"Báo cáo đã nhận"}</span><p class="muted">Tháng ${view.key} · Giờ Việt Nam · Chỉ đọc</p></header>
-<div class="controls"><nav aria-label="Phân nhóm">${links}</nav><form method="get" action="/"><input type="hidden" name="group" value="${view.group}"><label>Tháng<select name="month">${options}</select></label><button type="submit">Xem báo cáo</button></form></div>
+<header><div class="kicker">AGENT OPS / BÁO CÁO RIÊNG TƯ</div><h1>Agent của cậu dùng bao nhiêu?</h1><span class="badge">${mode==="synthetic" || mode==="snapshot-fixture"?"Dữ liệu giả lập":snapshot?"Bản tổng hợp gần nhất":"Báo cáo đã nhận"}</span><p class="muted">Tháng ${view.key} · Giờ Việt Nam · Chỉ đọc</p></header>
+${snapshot?"":`<div class="controls"><nav aria-label="Phân nhóm">${links}</nav><form method="get" action="/"><input type="hidden" name="group" value="${view.group}"><label>Tháng<select name="month">${options}</select></label><button type="submit">Xem báo cáo</button></form></div>`}
 <div class="cards">${card("Lượt đã nhận",number(data.usage.totals.usage_events))}${card("Token vào đã biết",number(data.usage.totals.input_tokens))}${card("Token ra đã biết",number(data.usage.totals.output_tokens))}${card("Lượt chưa có giá",number(data.costs.totals.unpriced_events))}</div>
 <section aria-labelledby="usage"><h2 id="usage">Lượt dùng và token</h2><p class="muted">Tổng phía trên tính cả tháng. Chi tiết hiển thị theo từng trang.</p>${content(data.usage.rows.map(r=>item(r,[cell("Lượt dùng",number(r.usage_events)),cell("Token vào",number(r.input_tokens)),cell("Token ra",number(r.output_tokens)) ])),data.usage,"usage")}</section>
 <section aria-labelledby="cost"><h2 id="cost">Chi phí API quy đổi</h2><p class="muted">Ước tính tham chiếu, không phải số tiền subscription thực trả.</p>${content(data.costs.rows.map(r=>item(r,[cell("Phần đã có giá",money(r.known_amount,r.currency)),cell("Lượt có giá",number(r.priced_events)),cell("Lượt chưa có giá",number(r.unpriced_events)) ])),data.costs,"cost")}</section>
-<footer>Tải lại trang để đọc báo cáo mới. Không tự tải lại.</footer></main></body></html>`;
+${snapshot?`<footer>Thời điểm bắt đầu tổng hợp (UTC): <time>${esc(capturedAt)}</time>. Chỉ tháng hiện tại theo giờ Việt Nam, theo nhóm model. Không phải dữ liệu trực tiếp.</footer>`:"<footer>Tải lại trang để đọc báo cáo mới. Không tự tải lại.</footer>"}</main></body></html>`;
 }
