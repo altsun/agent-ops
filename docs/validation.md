@@ -335,3 +335,88 @@ surface, since delivery idempotency only applies to matching event IDs.
 - No live DeepSeek provider request, production migration, deployment, global hook
   or scheduled task was installed. Unit attribution uses official hook structure
   plus isolated local config; a real DeepSeek hook capture remains a release gate.
+
+## DeepSeek Harness usage import (2026-12-19)
+
+Verification risk: **L3 High**. The change reads local untrusted session logs,
+adds a privacy boundary around prompt/response content, and feeds token counts
+that later enter financial cost reporting. It does not change PostgreSQL cost
+calculation, authentication, deployment, or the existing Codex capture path.
+Intended behavior: an explicit offline command imports only allowlisted DSH v4
+usage metadata into the existing SQLite outbox; unknown usage, unregistered
+projects, corrupt logs and fork prefixes fail closed without leaking content.
+Acceptance: schema/validator accepts `agent_provider=deepseek_harness`; DSH
+disjoint buckets map to complete canonical prompt accounting; repeat import is
+idempotent with stable IDs; no prompt/response/path bytes reach the event;
+Node+zstd reading works against isolated synthetic logs; the installed DSH
+version's real session store can be read locally.
+
+Invariant-to-evidence mapping:
+
+- **Provider contract**: `tests/test_dsh_import.py` and the generated validator
+  test in `services/api/tests/contract.test.ts` accept only the reviewed
+  `deepseek_harness` provider alongside `codex`; `other_harness` and `null`
+  are rejected. The JSON Schema is regenerated from `scripts/define-contract.py`
+  and the compiled TypeScript validator is regenerated from that schema.
+- **Token accounting**: pure mapping tests use expected values derived
+  independently from the installed DSH `0.3.0-rc.4` `TokenUsage` contract and
+  `dsh-token-meter` turn-usage rules (disjoint buckets, total consistency,
+  optional cache fields unknown, reasoning subset). Positive, zero, cache
+  read/write, missing-total, unknown-cache, inconsistent-total, reasoning
+  overflow and overflow-limit cases are covered. No test derives expectations
+  from the importer implementation.
+- **Truthful unknowns**: missing `usage`, malformed usage and external provider
+  routes produce `null` usage or `null` provider/model attribution rather than
+  zero or guessed providers. Attempts with reported usage retain failed status.
+- **Privacy boundary**: synthetic sessions embed distinctive prompt, reasoning,
+  response, replay-state and tool-content markers. Reader and outbox assertions
+  prove the markers, source path, raw route provider, raw stream keys and
+  content do not enter stored JSON. The real local import was also scanned for
+  the same structural markers without printing any session content.
+- **Durability/idempotency**: real SQLite outbox tests cover first import,
+  back-to-back re-import (`events_captured=0`, duplicates counted, unchanged
+  payload), dry-run with no writes, unregistered-project skip, corrupt and
+  unsupported logs, fork-prefix exclusion, seeded-log missing-cut skip and
+  deterministic event IDs. A changed payload for an existing deterministic ID
+  is refused as `dsh_event_id_conflict` instead of overwriting.
+- **Real interface**: the Node reader was exercised through Python subprocesses
+  with raw and zstd-compressed isolated v4 logs. A local Windows smoke run
+  against installed DeepSeek Harness `0.3.0-rc.4` scanned 15 v4 files. At the
+  recorded snapshot it queued 166 pending events from three sessions whose cwd
+  resolved to the registered agent-ops manifest; 38 records from other
+  workspaces were skipped as unregistered, with no plaintext path in the
+  summary. The second of two back-to-back runs captured zero and reported all
+  166 as duplicates; the outbox held 166 pending rows and no spool files.
+  The local outbox lives under ignored `.local/dsh-client`; it was not synced.
+
+Executed commands and results (Windows, Python 3.12, SQLite 3.42, plain Node
+v26.13.0, post-change working tree):
+
+- `python -m pytest -q -p no:cacheprovider tests/test_dsh_import.py` →
+  **39 passed**.
+- `python -m pytest -q -m "not e2e"` → **586 passed, 14 skipped, 3 deselected,
+  59 subtests passed** (the skips are existing environment/optional checks).
+- `python -m ruff check src tests` → **passed**; `python -m mypy` → **passed**
+  (22 source files).
+- `npm ci` (to sync the updated main lockfile) → exit 0; `npm test` → **35
+  passed, 24 database tests skipped** plus **6/6** dashboard/Node verifier
+  suites passed; `npm run typecheck` → exit 0; `npm run build` → exit 0.
+- `agentops import-dsh --dry-run` and real `agentops import-dsh` against the
+  installed DSH session root → summary above; `agentops status` reported
+  `pending=166`, `spool_count=0`, no storage warning.
+- `uv build --wheel -o .local/dsh-wheel-check` → exit 0; the built wheel
+  contains `agentops/dsh_import.py`, `agentops/dsh_session_reader.mjs`, and the
+  updated canonical schema with `deepseek_harness`.
+
+Formal verification: **NOT APPLICABLE** for this bounded adapter/normalization
+change. No new state machine, concurrency, authorization policy or financial
+formula was introduced; deterministic-ID replay and total arithmetic are
+covered by executable examples and negative controls. Independent oracle:
+DSH's installed token-meter normalization and TokenUsage JSDoc, rather than a
+second implementation in this repository. Shared assumption: DSH's own
+disjoint-bucket accounting is truthful; a real provider billing receipt is not
+verified here. Limits: Windows-only smoke evidence, Node v26.13.0 rather than
+the minimum zstd-capable Node 22.15, no live DSH plugin/hook, no automatic or
+scheduled collection, no cloud sync, and no PostgreSQL/E2E run (the generated
+validator contract test ran; DB integration tests were skipped). DeepSeek
+pricing remains unpriced or prototype-only; this change seeds no prices.

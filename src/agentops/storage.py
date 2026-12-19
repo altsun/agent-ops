@@ -99,6 +99,13 @@ class Outbox:
             atomic_json(self.spool / f"{name}.json", event)
             return "spool"
 
+    def existing_payload(self, event_id: str) -> str | None:
+        """Return one stored payload for an explicit idempotent-import check."""
+        with self.connection() as db:
+            row = db.execute("SELECT payload_json FROM outbox WHERE event_id=?",
+                             (event_id,)).fetchone()
+        return str(row[0]) if row is not None else None
+
     def import_spool(self) -> None:
         from jsonschema import ValidationError
         for path in sorted(self.spool.glob("*.json")):

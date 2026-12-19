@@ -52,3 +52,12 @@ config can now attribute `openai` or `deepseek`; unmatched pairs stay unknown.
 Synthetic outbox, PostgreSQL ingestion and full E2E tests pass. DeepSeek usage is
 collected but remains unpriced until peak/off-peak and holiday pricing can be
 represented exactly. Live DeepSeek callback capture remains unverified.
+
+2026-12-19 DeepSeek Harness import: added explicit offline import of committed
+token usage from local DSH 0.3.0-rc.4 v4 session logs into the local outbox,
+with a bounded allowlisted Node reader, disjoint-bucket token normalization,
+deterministic source IDs for idempotent replay, inherited fork-prefix
+exclusion, and fixed-code diagnostics. A local Windows smoke import queued
+usage from the registered agent-ops workspace sessions. This is normalized
+import, not an installed DSH live hook/plugin, automatic collector, cloud
+delivery, or proof of provider billing. See docs/deepseek-harness.md.

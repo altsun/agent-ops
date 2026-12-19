@@ -335,6 +335,35 @@ def status() -> None:
     typer.echo(json.dumps(Outbox(data_root()).status()))
 
 
+@app.command("import-dsh")
+def import_dsh(
+        root: Annotated[Path | None, typer.Option(
+            "--root", help="Explicit DSH sessions directory.")] = None,
+        dry_run: Annotated[bool, typer.Option(
+            "--dry-run", help="Read and validate without writing the outbox.")] = False,
+        node: Annotated[str | None, typer.Option(
+            "--node", help="Node executable for the local reader.")] = None,
+) -> None:
+    """Import DeepSeek Harness v4 session usage into the local outbox; never uploads."""
+    from agentops.dsh_import import default_sessions_root, import_dsh_sessions
+
+    data = data_root()
+    try:
+        settings = load_settings(data)
+    except (OSError, ValueError):
+        raise typer.BadParameter("setup_required") from None
+    outbox = Outbox(data)
+    if not dry_run and not outbox.path.exists():
+        raise typer.BadParameter("setup_required")
+    selected = root if root is not None else default_sessions_root()
+    try:
+        summary = import_dsh_sessions(outbox, settings.device_id, selected,
+                                      dry_run=dry_run, node=node)
+    except (OSError, ValueError) as error:
+        raise typer.BadParameter(str(error)) from None
+    typer.echo(json.dumps(summary, sort_keys=True))
+
+
 @app.command()
 def doctor() -> None:
     from agentops.scheduler import manage_task

@@ -34,7 +34,10 @@
       "pattern": "^(?!(?:sk[_-]|gh[pousr]_|github_pat_|xox[baprs]-|AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]*\\.eyJ|ya29\\.))(?=[A-Za-z0-9_.-]*[A-Za-z0-9])[A-Za-z0-9_.-]+(?![\\s\\S])"
     },
     "agent_provider": {
-      "const": "codex"
+      "enum": [
+        "codex",
+        "deepseek_harness"
+      ]
     },
     "model_provider": {
       "anyOf": [
