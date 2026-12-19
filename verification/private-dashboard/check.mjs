@@ -53,7 +53,11 @@ const workerURL=new URL("../../services/dashboard/worker.mjs",import.meta.url);
 const viewURL=new URL("./site/view.mjs",workerURL);
 const viewSource=readFileSync(viewURL,"utf8").replace(
   '"./window.mjs"',JSON.stringify(new URL("./window.mjs",viewURL).href));
+const clientURL=new URL("./report-client.mjs",workerURL);
+const clientSource=readFileSync(clientURL,"utf8").replace('"./report-policy.mjs"',
+  JSON.stringify(new URL("./report-policy.mjs",clientURL).href));
 const source=readFileSync(workerURL,"utf8").replace(
+  '"./report-client.mjs"',JSON.stringify(clientURL.href)).replace(
   '"./site/view.mjs"',JSON.stringify(viewURL.href)).replaceAll(
   '"./report-policy.mjs"', JSON.stringify(new URL("./report-policy.mjs",workerURL).href))
   .replaceAll('"../api/src/validation/dashboard-response.cjs"',
@@ -70,8 +74,11 @@ for(const [old,bad,model] of [
   const dataURL = code => "data:text/javascript;base64,"+Buffer.from(code).toString("base64");
   const mutant = old.startsWith("private,") ?
     source.replace(JSON.stringify(viewURL.href),JSON.stringify(dataURL(viewSource.replace(old,bad)))) :
-    source.replace(old,bad);
+    old.startsWith("redirect:") ?
+      source.replace(JSON.stringify(clientURL.href),JSON.stringify(dataURL(clientSource.replace(old,bad)))) :
+      source.replace(old,bad);
   if (old.startsWith("private,")) assert.ok(viewSource.includes(old));
+  if (old.startsWith("redirect:")) assert.ok(clientSource.includes(old));
   assert.notEqual(mutant,source);
   const {createHandler:badHandler}=await import("data:text/javascript;base64,"+Buffer.from(mutant).toString("base64"));
   await assert.rejects(check(badHandler,model),assert.AssertionError);

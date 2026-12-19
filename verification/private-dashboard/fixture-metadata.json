@@ -13,6 +13,7 @@
     "verification/private-dashboard/regression.mjs": {"synthetic": true},
     "verification/private-dashboard/vercel-browser.py": {"synthetic": true},
     "verification/private-dashboard/vercel-check.mjs": {"synthetic": true},
-    "verification/private-dashboard/vercel-regression.mjs": {"synthetic": true}
+    "verification/private-dashboard/vercel-regression.mjs": {"synthetic": true},
+    "verification/private-dashboard/vercel-live-check.mjs": {"synthetic": true}
   }
 }
