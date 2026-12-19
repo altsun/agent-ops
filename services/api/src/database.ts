@@ -31,6 +31,16 @@ export function neonDashboardDatabase(url: string): Database {
   };
 }
 
+export async function beginReadOnlyDashboardTransaction(
+  client: PoolClient, verifyReadOnly?: (client: PoolClient) => Promise<void>,
+): Promise<void> {
+  await client.query('BEGIN READ ONLY');
+  // The server, not client startup options, sets the mode on this pinned
+  // backend. The caller must roll back and release on any failure.
+  if (verifyReadOnly) await verifyReadOnly(client);
+  await client.query(dashboardTimeout);
+}
+
 export function tcpDatabase(pool: Pool, verifyReadOnly?: (client: PoolClient) => Promise<void>): Database {
   return {
     query: async (text, params) => (await pool.query(text,params)).rows,
@@ -38,10 +48,7 @@ export function tcpDatabase(pool: Pool, verifyReadOnly?: (client: PoolClient) =>
       const client = await pool.connect();
       let broken: Error|boolean = false;
       try {
-        await client.query('BEGIN READ ONLY');
-        // Run on the same pinned transaction/backend, including behind a pooler.
-        if (verifyReadOnly) await verifyReadOnly(client);
-        await client.query(dashboardTimeout);
+        await beginReadOnlyDashboardTransaction(client,verifyReadOnly);
         const {rows} = await client.query(admittedDashboardSql(text),params);
         const result = unwrapDashboardRows(rows) as Row[];
         await client.query('COMMIT');

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { productionReadPoolConfig, snapshotApi, verifyReadOnly } from "../../services/dashboard/local-snapshot/listen.ts";
+import { assertNoPgStartupOptions, probeSnapshotReadOnly, productionReadPoolConfig, snapshotApi, verifyReadOnly } from "../../services/dashboard/local-snapshot/listen.ts";
+import { tcpDatabase } from "../../services/api/src/database.ts";
 import { createSnapshotSourceAdmission } from "../../services/dashboard/local-snapshot/source-policy.mjs";
 
 const NOW=new Date("2026-12-31T17:00:00.000Z");
@@ -112,7 +113,7 @@ await assert.rejects(proveNoQueue(await mutate("if (busy)","if (false)")),assert
 const config={ENVIRONMENT:"production",DATABASE_URL:"postgresql://fixture:fake-password@ep-fixture.neon.tech/fixture?sslmode=verify-full"};
 const admitted=productionReadPoolConfig(config);
 assert.equal(admitted.max,1);
-assert.match(admitted.options,/default_transaction_read_only=on/);
+assert.equal(admitted.options,undefined);
 assert.deepEqual(admitted.ssl,{rejectUnauthorized:true,servername:"ep-fixture.neon.tech"});
 for(const bad of [
   {...config,ENVIRONMENT:"test"},
@@ -124,7 +125,58 @@ for(const bad of [
   {...config,DATABASE_URL:config.DATABASE_URL+"&sslmode=disable"},
 ]) assert.throws(()=>productionReadPoolConfig(bad),/production_neon_verify_full_required/);
 const fake=rows=>({query:async()=>({rows})});
-await verifyReadOnly(fake([{readonly_default:"on",readonly_actual:"on"}]));
-for(const rows of [[],[{readonly_default:"off",readonly_actual:"on"}],[{readonly_default:"on",readonly_actual:"off"}]])
+await verifyReadOnly(fake([{readonly_actual:"on"}]));
+for(const rows of [[],[{readonly_actual:"off"}],[{readonly_actual:"on"},{readonly_actual:"off"}]])
   await assert.rejects(verifyReadOnly(fake(rows)),/snapshot_source_not_read_only/);
 console.log("Source listener:",counts,"; 5 rejected route/admission mutants, TLS/read-only controls, no queue.");
+
+// Independent trace oracle: one leased client, explicit server mode proof,
+// local timeout, and cleanup. Failures cannot reach the report statement.
+const setupTrace=["CONNECT","BEGIN READ ONLY","VERIFY","SET LOCAL"];
+const guardTrace=[
+  {kind:"probe",mode:"on",outcome:"pass",operations:[...setupTrace,"ROLLBACK","RELEASE:false"]},
+  {kind:"probe",mode:"off",outcome:"reject",operations:["CONNECT","BEGIN READ ONLY","VERIFY","ROLLBACK","RELEASE:true"]},
+  {kind:"probe",rollbackError:true,outcome:"reject",operations:[...setupTrace,"ROLLBACK","RELEASE:true"]},
+  {kind:"report",mode:"on",outcome:"pass",operations:[...setupTrace,"REPORT","COMMIT","RELEASE:false"]},
+  {kind:"report",mode:"off",outcome:"reject",operations:["CONNECT","BEGIN READ ONLY","VERIFY","ROLLBACK","RELEASE:false"]},
+  {kind:"report",timeoutError:true,outcome:"reject",operations:[...setupTrace,"ROLLBACK","RELEASE:false"]},
+  {kind:"report",mode:"off",rollbackError:true,outcome:"reject",operations:["CONNECT","BEGIN READ ONLY","VERIFY","ROLLBACK","RELEASE:true"]},
+];
+for(const scenario of guardTrace) {
+  const actual=[];
+  let pinned=false;
+  const client={
+    async query(sql){
+      assert.ok(pinned,"query must use the leased client");
+      if(sql.startsWith("SELECT current_setting(")) {
+        assert.equal(sql,"SELECT current_setting('transaction_read_only') AS readonly_actual");
+        actual.push("VERIFY");
+        return {rows:[{readonly_actual:scenario.mode??"on"}]};
+      }
+      if(sql.startsWith("SET LOCAL")) {
+        assert.equal(sql,"SET LOCAL statement_timeout = '4000ms'");
+        actual.push("SET LOCAL");
+        if(scenario.timeoutError) throw Error("synthetic_timeout_error");
+        return {};
+      }
+      if(sql.includes("independent_report_marker")) {
+        actual.push("REPORT");
+        return {rows:[{report_rows:[{verified:1}]}]};
+      }
+      actual.push(sql);
+      if(sql==="ROLLBACK" && scenario.rollbackError) throw Error("synthetic_rollback_failure");
+      return {};
+    },
+    release(broken){assert.ok(pinned);pinned=false;actual.push("RELEASE:"+broken);},
+  };
+  const pool={async connect(){assert.ok(!pinned);pinned=true;actual.push("CONNECT");return client;}};
+  const action = scenario.kind==="probe"?probeSnapshotReadOnly(pool):
+    tcpDatabase(pool,verifyReadOnly).dashboardQuery("SELECT 1 AS independent_report_marker",[]);
+  if(scenario.outcome==="reject") await assert.rejects(action);
+  else await action;
+  assert.deepEqual(actual,scenario.operations);
+  assert.equal(pinned,false);
+}
+assert.doesNotThrow(()=>assertNoPgStartupOptions({}));
+assert.throws(()=>assertNoPgStartupOptions({PGOPTIONS:"-c statement_timeout=1"}),/snapshot_source_ambient_pgoptions/);
+console.log("Pooler source: 7 independent pinned transaction traces, no startup options, reject on guard/timeout/rollback.");

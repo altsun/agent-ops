@@ -51,11 +51,16 @@ concurrent ingestion may require a later fresh publisher run.
 
 There is one PostgreSQL connection maximum, and one **in-flight** report at a
 time. Overlap is rejected immediately with 503; the rejection does not get
-queued or retried even if the caller disconnects. PostgreSQL receives
-`default_transaction_read_only=on` on connection startup; the process checks
-both default and actual read-only state before listening and rechecks both
-on the pinned backend after every `BEGIN READ ONLY`, before executing any
-report SQL. Existing query and advisory-slot limits still apply. This is not
+queued or retried even if the caller disconnects. The driver does not send a PostgreSQL startup `options` parameter
+(which Neon poolers can reject); inherited `PGOPTIONS` also blocks startup
+rather than changing this contract silently. The verified TLS endpoint and
+source DSN remain unchanged. The pool/session default may be read-write.
+Before listening, the process leases one connection and proves a pinned
+`BEGIN READ ONLY` transaction, verifies the server's
+`transaction_read_only=on`, sets a 4-second transaction-local statement
+timeout, and rolls back. Every report repeats those first three steps on
+the same pinned backend before executing report SQL. Failed proof rolls
+back and never falls back to a read-write transaction. Existing query and advisory-slot limits still apply. This is not
 a database-role privilege reduction: the process still uses the authorized
 source connection and must remain owner-only. Stop/revoke the listener
 without restarting port 8787. If the source key changes, restart only this
@@ -75,7 +80,7 @@ authorization and a concurrent admission witness, and rejects five targeted
 controls. TLS/production configuration checks use dummy strings, not DNS or
 network. PostgreSQL verification uses a randomly selected local fixture port
 and an owned synthetic cluster; it exercises the actual TCP adapter,
-read-only write denial and failed default-state admission. It does not
+read-only write denial despite a read-write session default, and startup rollback. It does not
 activate the Windows executable, read any local Vault or production
 configuration, verify the managed Neon endpoint, or establish production
 latency/headroom. No general-purpose database writes are tested.
@@ -83,5 +88,5 @@ latency/headroom. No general-purpose database writes are tested.
 Local candidate receipt: **PASS**, 3,456 modeled authority/route/query/auth
 states, five intended negative controls, and a no-queue overlap witness.
 Native PostgreSQL 17.12 fixture: two successful guarded reports, server-side
-write denial (`25006`), and rejection of a read-write startup default.
+write denial (`25006`), startup-probe rollback into the read-write session default, and guard rejection outside a read-only transaction. Seven independent fault and success traces verify the pinned BEGIN / guard / timeout / report / cleanup order.
 No Windows/Vault/Neon acceptance was performed in these offline checks.

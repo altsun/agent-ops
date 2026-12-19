@@ -5,9 +5,9 @@ import { readFileSync, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseEnv } from "node:util";
-import pg, { type PoolClient, type PoolConfig } from "pg";
+import pg, { type Pool, type PoolClient, type PoolConfig } from "pg";
 import { createHandler } from "../../api/src/index.js";
-import { tcpDatabase, type Database } from "../../api/src/database.js";
+import { beginReadOnlyDashboardTransaction, tcpDatabase, type Database } from "../../api/src/database.js";
 import { createSnapshotSourceAdmission, SOURCE_HOST, SOURCE_PORT } from "./source-policy.mjs";
 
 const repoPython=fileURLToPath(new URL("../../../.venv/Scripts/python.exe",import.meta.url));
@@ -48,7 +48,6 @@ export function productionReadPoolConfig(env: {ENVIRONMENT?: string; DATABASE_UR
     return {host:url.hostname,port:5432,database,user,password,
       ssl:{rejectUnauthorized:true,servername:url.hostname},
       application_name:"agentops-snapshot-source",
-      options:"-c default_transaction_read_only=on -c statement_timeout=4500",
       max:1,connectionTimeoutMillis:2000,query_timeout:5500,idleTimeoutMillis:1000};
   } catch {
     throw Error("production_neon_verify_full_required");
@@ -56,9 +55,25 @@ export function productionReadPoolConfig(env: {ENVIRONMENT?: string; DATABASE_UR
 }
 
 export async function verifyReadOnly(client: Pick<PoolClient,"query">): Promise<void> {
-  const result=await client.query("SELECT current_setting('default_transaction_read_only') AS readonly_default, current_setting('transaction_read_only') AS readonly_actual");
-  if(result.rows.length!==1 || result.rows[0]?.readonly_default!=="on" ||
-      result.rows[0]?.readonly_actual!=="on") throw Error("snapshot_source_not_read_only");
+  const result=await client.query("SELECT current_setting('transaction_read_only') AS readonly_actual");
+  if(result.rows.length!==1 || result.rows[0]?.readonly_actual!=="on") throw Error("snapshot_source_not_read_only");
+}
+
+export async function probeSnapshotReadOnly(pool: Pick<Pool,"connect">): Promise<void> {
+  const client=await pool.connect();
+  let broken=false;
+  try {
+    await beginReadOnlyDashboardTransaction(client,verifyReadOnly);
+  } catch (error) {
+    broken=true;
+    throw error;
+  } finally {
+    try { await client.query("ROLLBACK"); }
+    catch {
+      broken=true;
+      throw Error("snapshot_source_probe_rollback");
+    } finally { client.release(broken); }
+  }
 }
 
 export function snapshotApi(database: Database, hash: string, clock = () => new Date()) {
@@ -74,18 +89,24 @@ export function snapshotApi(database: Database, hash: string, clock = () => new 
     createHandler(isolated,()=>now)(req,env),clock);
 }
 
+export function assertNoPgStartupOptions(env: {PGOPTIONS?: string}): void {
+  // pg reads PGOPTIONS even when PoolConfig omits "options". Do not inherit
+  // settings that may be rejected by a pooler or affect the source session.
+  if(env.PGOPTIONS) throw Error("snapshot_source_ambient_pgoptions");
+}
+
 async function serve(configPath: string) {
   if(process.platform!=="win32" || !isAbsolute(configPath)) throw Error("windows_source_config_required");
   const file=statSync(configPath);
   if(!file.isFile() || file.size>65_536) throw Error("snapshot_source_config_size");
+  assertNoPgStartupOptions(process.env);
   const config=productionReadPoolConfig(parseEnv(readFileSync(configPath,"utf8")));
   const hash=sourceBearerDigest();
   const pool=new pg.Pool(config);
   // Unused idle-client errors never disclose connection details through Node.
   pool.on("error",()=>{});
   try {
-    const client=await pool.connect();
-    try { await verifyReadOnly(client); } finally { client.release(); }
+    await probeSnapshotReadOnly(pool);
     const handle=snapshotApi(tcpDatabase(pool,verifyReadOnly),hash);
     const server=http.createServer({maxHeaderSize:8192,requestTimeout:6500,headersTimeout:2500},
       async (req,res)=>{
