@@ -25,11 +25,15 @@ jobs:
       - run: uv run ruff check src tests
       - run: uv run mypy
       - run: uv run pytest -m "not e2e"
+      - name: Verify PyPI applicability and main policy offline
+        if: runner.os == 'Linux'
+        run: uv run --locked --no-sync python -B verification/osv-report/check-pypi-coverage.py
       - name: Verify offline OSV reporting and exact lock coverage
         if: runner.os == 'Linux'
         run: |
           bash -n scripts/report-osv.sh
           python3 verification/osv-report/check.py
+          python3 verification/osv-report/check-main-policy.py
           python3 verification/osv-report/test-npm-coverage.py
   osv-image-fixture:
     # Fixtures are opt-in by diff. Draft same-repository PRs also run them.

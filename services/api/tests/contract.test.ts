@@ -48,6 +48,12 @@ describe('canonical contract and security boundary',()=>{
     expect(validEvent(event({usage:legacy}))).toBe(true);
     expect(validEvent(event({usage:{...legacy,cache_write_input_tokens:null}}))).toBe(true);
   });
+  it('accepts the DeepSeek Harness import provider and rejects unknown providers',()=>{
+    expect(validEvent(event({agent_provider:'deepseek_harness',source:'normalized_import'})))
+      .toBe(true);
+    expect(validEvent(event({agent_provider:'other_harness'}))).toBe(false);
+    expect(validEvent(event({agent_provider:null}))).toBe(false);
+  });
   it('does not query DB for health, invalid/revoked auth, device mismatch or invalid schema',async()=>{
     const query=vi.fn(); const handler=createHandler({query}); const env=await environment();
     expect((await handler(new Request('http://localhost/healthz'),env)).status).toBe(200);

@@ -1,0 +1,49 @@
+{
+  "as_of": "2026-12-20",
+  "format": "agent-ops/lifecycle-fixture-v1",
+  "receipts": [
+    {
+      "effective": "2026-12-20",
+      "kind": "active",
+      "lineage": "fixture-primary-origin",
+      "observed": "2026-12-20",
+      "precision": "exact",
+      "published": "2026-12-19",
+      "role": "primary",
+      "scope": [
+        "fixture-labs",
+        "image-r1",
+        "images-api",
+        "global"
+      ],
+      "snapshot_b64": "UmVzZXJ2ZWQgc3ludGhldGljIHB1Ymxpc2hlciBub3RpY2U6IGZpeHR1cmUtbGFicyBpbWFnZS1yMSBhY3RpdmUgZXhhY3QgMjAyNi0xMi0yMC4=",
+      "source_sha256": "1c5518201c49725b3ffc31d4fa2ee0fde638e20e17cb0abf9e603641986d9827",
+      "source_url": "https://primary.example/note/active"
+    },
+    {
+      "effective": "2026-12-20",
+      "kind": "active",
+      "lineage": "fixture-independent-origin",
+      "observed": "2026-12-20",
+      "precision": "exact",
+      "published": "2026-12-19",
+      "role": "independent",
+      "scope": [
+        "fixture-labs",
+        "image-r1",
+        "images-api",
+        "global"
+      ],
+      "snapshot_b64": "UmVzZXJ2ZWQgaW5kZXBlbmRlbnQgZml4dHVyZSBvcGVyYXRvciByZXBvcnQ6IGltYWdlLXIxIGFjdGl2ZSBleGFjdCAyMDI2LTEyLTIwLg==",
+      "source_sha256": "b730ee4e88f3f6b173c9e1f9344285783aab3c058553d37cc16e249a322cbcbc",
+      "source_url": "https://independent.example/note/active"
+    }
+  ],
+  "scope": [
+    "fixture-labs",
+    "image-r1",
+    "images-api",
+    "global"
+  ],
+  "synthetic": true
+}

@@ -1,0 +1,49 @@
+{
+  "as_of": "2026-12-20",
+  "format": "agent-ops/lifecycle-fixture-v1",
+  "receipts": [
+    {
+      "effective": "2026-12-21",
+      "kind": "shutdown",
+      "lineage": "fixture-primary-origin",
+      "observed": "2026-12-20",
+      "precision": "earliest",
+      "published": "2026-12-19",
+      "role": "primary",
+      "scope": [
+        "fixture-labs",
+        "image-r1",
+        "images-api",
+        "global"
+      ],
+      "snapshot_b64": "UmVzZXJ2ZWQgc3ludGhldGljIHB1Ymxpc2hlciBub3RpY2U6IGZpeHR1cmUtbGFicyBpbWFnZS1yMSBzaHV0ZG93biBlYXJsaWVzdCAyMDI2LTEyLTIxLg==",
+      "source_sha256": "8c2f5683bccdf7b3341648ae0879947c64bdaa49ea1c92e686eb3075521dcfe8",
+      "source_url": "https://primary.example/note/shutdown"
+    },
+    {
+      "effective": "2026-12-21",
+      "kind": "shutdown",
+      "lineage": "fixture-independent-origin",
+      "observed": "2026-12-20",
+      "precision": "earliest",
+      "published": "2026-12-19",
+      "role": "independent",
+      "scope": [
+        "fixture-labs",
+        "image-r1",
+        "images-api",
+        "global"
+      ],
+      "snapshot_b64": "UmVzZXJ2ZWQgaW5kZXBlbmRlbnQgZml4dHVyZSBvcGVyYXRvciByZXBvcnQ6IGltYWdlLXIxIHNodXRkb3duIGVhcmxpZXN0IDIwMjYtMTItMjEu",
+      "source_sha256": "ba0f748c3d75f4f8ce8988e0bbc117ac885b007fb9288898272f4d886d9bfe76",
+      "source_url": "https://independent.example/note/shutdown"
+    }
+  ],
+  "scope": [
+    "fixture-labs",
+    "image-r1",
+    "images-api",
+    "global"
+  ],
+  "synthetic": true
+}

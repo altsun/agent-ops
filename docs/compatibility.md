@@ -78,3 +78,42 @@ official API price has peak/off-peak windows and Chinese-holiday exclusions, whi
 the current exact, calendar-free price evaluator cannot represent without guessing.
 See the official [model-request hook input](https://github.com/openai/codex/blob/70b3bb6d8814ab3f2045238b4ae14c43da99783b/codex-rs/hooks/src/events/model_request.rs)
 and [DeepSeek pricing](https://api-docs.deepseek.com/quick_start/pricing/).
+
+## DeepSeek Harness session-log import (2026-12-19)
+
+`agentops import-dsh` imports committed usage from local DeepSeek Harness
+`0.3.0-rc.4` v4 session logs. It is a normalized import, not an installed DSH
+plugin or live hook. Automatic mode is an opt-in Windows Task Scheduler task
+that polls `import-dsh` every five minutes. The mapping was checked
+against that installed version's `TokenUsage` contract, v4 event catalog,
+session log reader, and token-meter normalization. The Node reader is bounded
+and allowlists only usage metadata; prompts, responses, reasoning text, tool
+content, attachments, and replay state never enter the canonical event.
+
+The DSH contract reports disjoint token buckets. Canonical `input_tokens` is the
+complete prompt, so the importer mirrors DSH's own validation: cache reads and
+writes are added to uncached input; `totalTokens` can establish the complete
+prompt while an unreported cache bucket remains `null`; without a total both
+cache buckets are required; inconsistent or malformed usage stays unknown.
+`reasoningTokens` is mapped as an output subset only when it is no greater than
+output. `assistant/message` and `assistant/attempt` events are mapped; inherited
+fork prefixes are skipped using the tagged inherited cut marker.
+
+A synthetic v4 fixture exercises cache accounting, a failed attempt, an external
+provider route left unattributed, reasoning tokens, an interrupted message,
+content-marker exclusion, unregistered projects, corrupt/unsupported logs,
+zstd decoding, dry-run, idempotent replay, and fixed project manifests. The real
+local smoke import on Windows read the installed DSH `0.3.0-rc.4` session store
+and queued usage events for the registered repository only. That proves this
+version's log serialization and local import, not future DSH versions, a live
+plugin callback, or provider billing. Live DeepSeek billing remains unpriced
+until a reviewed price contract is configured. See the
+[import guide](deepseek-harness.md) and [validation evidence](validation.md).
+
+On 2026-12-19 the separately owned DSH polling task was installed for the
+signed-in owner with explicit user permission. A manual trigger produced
+`LastTaskResult=0` and increased pending outbox rows from 184 to 220 with no
+spool files; the five-minute trigger reported the next run. This is one Windows
+interactive-token smoke check, not evidence for reboot/logon behavior, locked
+sessions, other machines, or central delivery. The Codex sync task and hooks
+were not installed or changed.

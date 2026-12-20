@@ -33,9 +33,7 @@ def hook_plan(existing: Path, receiver: Path) -> dict[str, Any]:
     return original
 
 
-def scheduler_xml(executable: Path) -> str:
-    if not executable.is_absolute() or not executable.is_file():
-        raise ValueError("installed_absolute_executable_required")
+def _scheduler_xml(arguments: list[str], *, execution_time_limit: str = "PT2M") -> str:
     launcher = Path(sys.executable).with_name("pythonw.exe")
     if not launcher.is_file():
         raise ValueError("installed_pythonw_required")
@@ -54,13 +52,40 @@ def scheduler_xml(executable: Path) -> str:
     settings = SubElement(task, "Settings")
     SubElement(settings, "MultipleInstancesPolicy").text = "IgnoreNew"
     SubElement(settings, "StartWhenAvailable").text = "true"
-    SubElement(settings, "ExecutionTimeLimit").text = "PT2M"
+    SubElement(settings, "ExecutionTimeLimit").text = execution_time_limit
     actions = SubElement(task, "Actions", {"Context": "Owner"})
     action = SubElement(actions, "Exec")
     SubElement(action, "Command").text = str(launcher)
-    SubElement(action, "Arguments").text = subprocess.list2cmdline(
+    SubElement(action, "Arguments").text = subprocess.list2cmdline(arguments)
+    # Task Scheduler rejects an encoding declaration when given an in-memory
+    # PowerShell string through Register-ScheduledTask -Xml.
+    return '<?xml version="1.0"?>\n' + tostring(task, encoding="unicode")
+
+
+def scheduler_xml(executable: Path) -> str:
+    if not executable.is_absolute() or not executable.is_file():
+        raise ValueError("installed_absolute_executable_required")
+    return _scheduler_xml(
         ["-m", "agentops.background", str(executable), "telemetry", "sync", "--once"])
-    return '<?xml version="1.0" encoding="utf-8"?>\n' + tostring(task, encoding="unicode")
+
+
+def dsh_scheduler_xml(executable: Path, sessions_root: Path, data_dir: Path,
+                      node: Path | None = None) -> str:
+    """Owner-account five-minute import-dsh task for one explicit local client."""
+    if not executable.is_absolute() or not executable.is_file():
+        raise ValueError("installed_absolute_executable_required")
+    if not sessions_root.is_absolute() or not sessions_root.is_dir():
+        raise ValueError("absolute_dsh_sessions_root_required")
+    if not data_dir.is_absolute() or not (data_dir / "events.db").is_file():
+        raise ValueError("initialized_absolute_data_dir_required")
+    if node is not None and (not node.is_absolute() or not node.is_file()):
+        raise ValueError("absolute_node_executable_required")
+    arguments = [
+        "-m", "agentops.background", "--env", f"AGENTOPS_DATA_DIR={data_dir}",
+        str(executable), "import-dsh", "--root", str(sessions_root)]
+    if node is not None:
+        arguments.extend(["--node", str(node)])
+    return _scheduler_xml(arguments, execution_time_limit="PT4M")
 
 
 def probe(executable: Path) -> dict[str, str]:
