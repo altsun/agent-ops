@@ -15,8 +15,15 @@ backend, exact matching record username, no plaintext/env/other-backend fallback
 | agentops | snapshot-store:writer | separately approved storage write bearer; no storage read |
 
 Do not put keys, source reports, snapshots or private hostnames in source,
-shell arguments, transcripts or logs. A live run requires an operator-verified
-bare canonical lowercase HTTPS storage hostname; the writer constructs
+shell arguments, transcripts or logs. The only hostname allowed as a local
+argument is the operator-approved public-DNS storage endpoint, passed to
+`--snapshot-host` as a bare canonical lowercase hostname. Use it only if the
+operator permits that hostname to be visible in local process arguments and
+command history. Never pass a source hostname or credential there. If the
+storage hostname must remain private, keep this publisher fixture-only until
+a supported configuration channel is separately approved.
+
+For an approved live run, the writer constructs
 only `https://<hostname>/v1/snapshot`. The operator must verify the store
 ownership/host and exact PUT path out-of-band before requesting a live run.
 The CLI always uses the system-validated TLS peer, no insecure option, proxy
