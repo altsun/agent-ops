@@ -26,6 +26,10 @@ await new Promise(resolve=>reserver.close(resolve));
 const pgBin=(name,args)=>execFileSync(join(bin,name+(process.platform==="win32"?".exe":"")),args,
   {env:{PATH:process.env.PATH,HOME:root,TMPDIR:root,LANG:"C"},stdio:"ignore",timeout:60_000,windowsHide:true});
 const config={host:"127.0.0.1",port,user:pgUser,password,ssl:false,max:1,connectionTimeoutMillis:2000,query_timeout:5500};
+// pg would inherit PGOPTIONS for the fixture clients/pools; isolate it for
+// their lifetime so e.g. an inherited read-only default cannot block setup.
+const savedPgOptions=process.env.PGOPTIONS;
+delete process.env.PGOPTIONS;
 let admin, writer, reader, ownedServerStarted=false;
 try {
   writeFileSync(passfile,password+"\n",{mode:0o600,flag:"wx"});
@@ -101,7 +105,12 @@ try {
   console.log(JSON.stringify({engine:identity.engine,reports:2,server_read_only_write_denial:true,
     default_read_write:true,explicit_probe_rolled_back:true,owned_synthetic_cluster:true,windows_vault_read:false,listener_port_opened:false}));
 } finally {
-  await Promise.allSettled([admin?.end(),writer?.end(),reader?.end()]);
-  if(ownedServerStarted) pgBin("pg_ctl",["-D",data,"-m","fast","-w","-t","25","stop"]);
-  rmSync(root,{recursive:true,force:true});
+  try {
+    await Promise.allSettled([admin?.end(),writer?.end(),reader?.end()]);
+    if(ownedServerStarted) pgBin("pg_ctl",["-D",data,"-m","fast","-w","-t","25","stop"]);
+    rmSync(root,{recursive:true,force:true});
+  } finally {
+    if(savedPgOptions===undefined) delete process.env.PGOPTIONS;
+    else process.env.PGOPTIONS=savedPgOptions;
+  }
 }
