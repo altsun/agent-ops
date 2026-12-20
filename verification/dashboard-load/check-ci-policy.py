@@ -3,6 +3,7 @@ import argparse
 import copy
 import itertools
 from pathlib import Path
+import string
 import subprocess
 import sys
 
@@ -43,8 +44,15 @@ BENCH_INDEX = len(PRE_BENCHMARK)
 PROP_INDEX = BENCH_INDEX + len(BETWEEN) + 1
 
 
+def wrapper_lines(script):
+    # The pinned wrapper needs only printable ASCII, tab, and LF. Apply
+    # this boundary to the parsed YAML value before any shell invocation.
+    assert all(c in "\t\n" or " " <= c <= "~" for c in script), "unsupported wrapper characters"
+    return [line.strip(" \t") for line in script.split("\n")]
+
+
 def check_script(script):
-    lines = [line.strip() for line in script.splitlines()]
+    lines = wrapper_lines(script)
     executed = [line for line in lines if line and not line.startswith("#")]
     # Require the exact executed sequence. This rejects heredocs, wrapped
     # compound blocks, duplicate commands, status resets and extra exits.
@@ -75,11 +83,11 @@ def verify(data):
     assert npm == {"run": "npm ci --ignore-scripts --no-audit --no-fund"}, "locked install"
     assert set(bench) == {"name", "shell", "run"} and bench["shell"] == "bash", "benchmark capabilities"
     script = bench["run"]
+    check_script(script)
     # Bytes keep LF on Windows (text-mode stdin would translate to CRLF).
     syntax = subprocess.run(["bash", "-n"], input=script.encode("utf-8"), check=False)
     assert syntax.returncode == 0, "Bash syntax"
     assert "pg_bin=/usr/lib/postgresql/16/bin\n" in script, "bundled native PG"
-    check_script(script)
 
     # Model the documented event and paths policy; independent table below
     # lists the complete finite set of authorized combinations.
@@ -104,9 +112,27 @@ def verify(data):
 
 
 
+def verify_wrapper_characters():
+    # Independent Python character classes supply the oracle. This is
+    # inert text only, never a shell command or workflow.
+    permitted = set(string.ascii_letters + string.digits + string.punctuation + " \t\n")
+    for code in range(256):
+        char = chr(code)
+        for trial in (f"{char}token", f"to{char}ken", f"token{char}"):
+            try:
+                observed = wrapper_lines(trial)
+            except AssertionError as error:
+                assert str(error) == "unsupported wrapper characters"
+                assert char not in permitted, code
+            else:
+                assert char in permitted, code
+                assert len(observed) == (2 if char == "\n" else 1), code
+    return 768
+
+
 def verify_status_fragment(script):
     """Check isolated status handling with no workflow or database execution."""
-    lines = [line.strip() for line in script.splitlines()]
+    lines = wrapper_lines(script)
     fragment = lines[lines.index(PROPAGATE)]
     command = 'status="$1"\n' + fragment + "\nprintf 'continued'\n"
     for status in range(256):
@@ -149,6 +175,7 @@ def main():
     source = sys.stdin.read() if args.workflow == "-" else Path(args.workflow).read_text(encoding="utf-8")
     original = yaml.safe_load(source)
     cases, accepted = verify(original)
+    character_cases = verify_wrapper_characters()
     status_cases, order_cases = verify_status_fragment(original["jobs"]["disposable-postgres"]["steps"][3]["run"])
 
     def edit_script(transform):
@@ -184,6 +211,7 @@ def main():
             assert str(error) == reason, (reason, error)
         else:
             raise AssertionError(f"Unexpectedly accepted policy mutant: {reason}")
+    print(f"PASS: {character_cases} inert wrapper-character cases")
     print(f"PASS: {status_cases} isolated Bash status witnesses; {order_cases} abstract ordering witnesses")
     print(f"PASS: {cases} bounded event inputs; {accepted} allow witnesses; {len(mutations)}/{len(mutations)} intended mutants rejected")
 

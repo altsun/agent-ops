@@ -177,6 +177,11 @@ PostgreSQL performance. The existing independent fixture oracle and bounded
 ownership/measurement controls still run separately with
 `node verification/dashboard-load/check.mjs`.
 
+Before checking Bash syntax, the verifier rejects characters outside printable
+ASCII, tab and LF in the parsed wrapper. The 768 inert text cases exhaust the
+byte range at the start, interior and end of a token and distinguish LF as the
+only accepted line separator. The workflow itself is unchanged.
+
 The offline check also passed all 256 exit statuses for the isolated checked
 Bash fragment, using a separate expected status and continuation-marker rule.
 Four fixed-answer ordering cases record a limit: if the receipt summary fails
