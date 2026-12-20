@@ -329,9 +329,15 @@ def plan(catalog, source, project, target, temp_root, include_diff):
                 require(not lock or pin_commit == lock["catalog_commit"], "pin_lock_mismatch")
                 proposed["catalog"]["ref"] = target
                 report["proposed_pin"] = {"from": ref, "to": target, "hypothetical": True}
+        def inputs_unchanged():
+            return (digest(manifestpath, 65536) == report["manifest_sha256"] and
+                    digest(lockpath, 16 * 1024 * 1024) == report["lock_sha256"] and
+                    digest(policy) == report["manual_coderabbit_config"]["sha256"] and
+                    catalog.config_status(project) == state)
         if RULE in rules.get("exclude", []):
             report.pop("proposed_pin", None)
             require(report["snapshot"] != "missing", "prior_snapshot_missing")
+            require(inputs_unchanged(), "project_changed_during_preview")
             report["status"] = "opted_out"
             return report
         resolved = shadow_resolve(catalog, source, project, proposed, temp_root)
@@ -398,10 +404,7 @@ def plan(catalog, source, project, target, temp_root, include_diff):
         report["blockers"].extend(scope_blockers(
             bool(lock), bool(adoption), bool(unrelated), report["snapshot"] == "missing",
             report["manual_contains_exact_rule"], bool(lock and set(owned) != set(files))))
-        require(digest(manifestpath) == report["manifest_sha256"] and
-                digest(lockpath) == report["lock_sha256"] and
-                digest(policy) == report["manual_coderabbit_config"]["sha256"] and
-                catalog.config_status(project) == state and
+        require(inputs_unchanged() and
                 all(digest(safe(catalog, project, relative)) == checksum
                     for relative, checksum in observed.items()), "project_changed_during_preview")
         if report["blockers"]:

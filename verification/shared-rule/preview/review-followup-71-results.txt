@@ -207,3 +207,26 @@ FAIL history missing_nested_tree: None
 FAIL history missing_rule_blob: None
 RESULT line mismatches=4763; history mismatches=4; manifest/digest=NOT RUN (line/history only)
 PASS opt-out missing snapshot control rejects preceding facfb75 helper
+
+===== Native Windows rerun after opt-out input recheck (Python 3.12.16) =====
+line model: 87380 cases, 76898 no-duplicate witnesses, 10482 duplicate witnesses, 0 mismatches
+PASS history readable_without_rule: None
+PASS history exact_prior: exact prior text
+PASS history exact_target: None
+PASS history missing_commit: 'locked_catalog_history_unavailable'
+PASS history missing_root_tree: 'locked_catalog_history_unavailable'
+PASS history missing_nested_tree: 'locked_catalog_history_unavailable'
+PASS history missing_rule_blob: 'locked_catalog_history_unavailable'
+PASS manifest merge key with explicit override
+PASS manifest merge sequence precedence
+PASS manifest duplicate explicit key rejected
+PASS manifest duplicate explicit key inside merge anchor rejected
+PASS manifest non-string key rejected
+PASS manifest oversized manifest rejected before parsing
+PASS digest bounded digest rejects one byte over limit
+PASS digest bounded digest accepts exactly at limit
+PASS digest unbounded digest unchanged
+PASS digest missing digest remains None
+PASS digest lock size bound rejected before hashing
+RESULT line mismatches=0; history mismatches=0; manifest failures=0; digest failures=0
+
