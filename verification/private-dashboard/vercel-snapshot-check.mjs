@@ -8,6 +8,8 @@ import { stage } from "../../services/dashboard/snapshot-site/stage.mjs";
 
 const scratch=mkdtempSync(join(tmpdir(),"agentops-snapshot-")), root=join(scratch,"package");
 const NOW=new Date("2026-12-15T08:00:00.000Z");
+const DEPLOYMENT_ENV=["AGENT_OPS_VERCEL_SNAPSHOT_MODE","AGENT_OPS_VERCEL_SNAPSHOT_HOST",
+  "AGENT_OPS_VERCEL_SNAPSHOT_URL","AGENT_OPS_VERCEL_SNAPSHOT_READ_TOKEN"];
 const encode=x=>new TextEncoder().encode(x);
 const bytes=x=>encode(JSON.stringify(x));
 const baseline={
@@ -89,8 +91,17 @@ try {
   assert.throws(()=>stage(root),/EEXIST/);
   const file=join(root,"snapshot-site/entry.mjs"), policyFile=join(root,"snapshot-site/snapshot.mjs");
   const {createHandler}=await import(pathToFileURL(file));
-  const {default:web}=await import(pathToFileURL(join(root,"api/dashboard.mjs")));
-  const actualDefault=await web.fetch(new Request("https://app.fixture.example/"));
+  const savedDeploymentEnv=DEPLOYMENT_ENV.map(name=>[name,process.env[name]]);
+  for(const name of DEPLOYMENT_ENV) delete process.env[name];
+  let actualDefault;
+  try {
+    const {default:web}=await import(pathToFileURL(join(root,"api/dashboard.mjs")));
+    actualDefault=await web.fetch(new Request("https://app.fixture.example/"));
+  } finally {
+    for(const [name,value] of savedDeploymentEnv) {
+      if(value===undefined) delete process.env[name]; else process.env[name]=value;
+    }
+  }
   assert.equal(actualDefault.status,200);
   assert.match(await actualDefault.text(),/Dữ liệu giả lập/);
   const {admitSnapshot}=await import(pathToFileURL(policyFile));

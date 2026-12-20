@@ -10,6 +10,14 @@ parameters cannot select or configure it.
 
 ## Wire contract
 
+The structural contract lives in `schemas/dashboard-snapshot.v1.schema.json`
+(compiled to `services/api/src/validation/dashboard-snapshot.cjs`). Runtime
+admission (`snapshot-site/snapshot.mjs`) remains the byte-level authority: it
+also enforces canonical serialization, the 65,536-byte cap, freshness and ICT
+month equality, unique rows and exact aggregate sums. `snapshot-schema-check.mjs`
+checks agreement on structural cases and keeps those runtime-only denials
+separate.
+
 One canonical minified UTF-8 JSON document (up to 65,536 bytes), no extra
 fields, containing current Vietnam calendar month only and model-family
 aggregation only. Example is entirely synthetic:

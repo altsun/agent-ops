@@ -10,6 +10,8 @@ const root=join(tmp,"deploy");
 const host="store.fixture.example", endpoint="https://store.fixture.example/v1/snapshot";
 const read=Buffer.alloc(32,3).toString("base64url"), source=Buffer.alloc(32,4).toString("base64url");
 const now=new Date("2026-12-19T12:00:00.000Z");
+const deploymentEnv=["AGENT_OPS_VERCEL_SNAPSHOT_MODE","AGENT_OPS_VERCEL_SNAPSHOT_HOST",
+  "AGENT_OPS_VERCEL_SNAPSHOT_URL","AGENT_OPS_VERCEL_SNAPSHOT_READ_TOKEN"];
 const allowed={AGENT_OPS_VERCEL_SNAPSHOT_MODE:"snapshot",AGENT_OPS_VERCEL_SNAPSHOT_HOST:host,
   AGENT_OPS_VERCEL_SNAPSHOT_URL:endpoint,AGENT_OPS_VERCEL_SNAPSHOT_READ_TOKEN:read,
   AGENT_OPS_VERCEL_REPORT_TOKEN:source};
@@ -95,17 +97,26 @@ globalThis.fetch=()=>{ambientCalls++;throw Error("ambient network forbidden");};
 try {
   stage(root);
   const folder=join(root,"snapshot-site"), webFile=join(folder,"vercel.mjs"), readFile=join(folder,"read.mjs");
-  const {createWebHandler}=await import(pathToFileURL(webFile));
-  const counts={total:0};
-  for(const method of ["GET","POST","HEAD"]) for(const [path,routeOkay] of paths)
-  for(const [query,queryOkay] of queries) for(const [env,type] of modes) for(const condition of conditions) {
-    await check(createWebHandler,method,path,routeOkay,query,queryOkay,env,type,condition);
-    counts.total++;
+  const savedDeploymentEnv=deploymentEnv.map(name=>[name,process.env[name]]);
+  for(const name of deploymentEnv) delete process.env[name];
+  let createWebHandler, counts;
+  try {
+    ({createWebHandler}=await import(pathToFileURL(webFile)));
+    counts={total:0};
+    for(const method of ["GET","POST","HEAD"]) for(const [path,routeOkay] of paths)
+    for(const [query,queryOkay] of queries) for(const [env,type] of modes) for(const condition of conditions) {
+      await check(createWebHandler,method,path,routeOkay,query,queryOkay,env,type,condition);
+      counts.total++;
+    }
+    const defaultWeb=(await import(pathToFileURL(join(root,"api/dashboard.mjs")))).default;
+    const fallback=await defaultWeb.fetch(new Request("https://dashboard.fixture.example/"));
+    assert.equal(fallback.status,200);
+    assert.match(await fallback.text(), /Dữ liệu giả lập/);
+  } finally {
+    for(const [name,value] of savedDeploymentEnv) {
+      if(value===undefined) delete process.env[name]; else process.env[name]=value;
+    }
   }
-  const defaultWeb=(await import(pathToFileURL(join(root,"api/dashboard.mjs")))).default;
-  const fallback=await defaultWeb.fetch(new Request("https://dashboard.fixture.example/"));
-  assert.equal(fallback.status,200);
-  assert.match(await fallback.text(), /Dữ liệu giả lập/);
   assert.equal(ambientCalls,0);
   const webCode=readFileSync(webFile,"utf8"), readerCode=readFileSync(readFile,"utf8");
   for(const [i,[target,old,changed,config,type,condition]] of [
