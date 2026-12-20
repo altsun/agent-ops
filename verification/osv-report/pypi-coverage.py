@@ -222,6 +222,7 @@ def compare_archive(db, expected, parse, *, gap_counts=None):
             active |= usable
             if "withdrawn" in row:
                 continue
+            advisory_gaps = set() if gap_counts is not None else None
             for affected in row.get("affected", []):
                 pkg = affected.get("package", {})
                 purl_name, supported_purl, explicit_pypi = pypi_purl_identity(pkg.get("purl"))
@@ -230,16 +231,16 @@ def compare_archive(db, expected, parse, *, gap_counts=None):
                         # The typed PyPI locator conflicts with the declared ecosystem.
                         relevant.add(advisory_id)
                         unresolved += 1
-                        if gap_counts is not None:
-                            gap_counts[Gap.IDENTITY_OPAQUE if purl_name is None else Gap.IDENTITY_CONFLICT] += 1
+                        if advisory_gaps is not None:
+                            advisory_gaps.add(Gap.IDENTITY_OPAQUE if purl_name is None else Gap.IDENTITY_CONFLICT)
                     continue
                 name = pkg["name"]
                 if name == "*":
                     unresolved += 1  # A wildcard cannot prove scope is clean.
-                    if gap_counts is not None:
-                        gap_counts[Gap.IDENTITY_WILDCARD] += 1
+                    if advisory_gaps is not None:
+                        advisory_gaps.add(Gap.IDENTITY_WILDCARD)
                         if explicit_pypi and purl_name is None:
-                            gap_counts[Gap.IDENTITY_OPAQUE] += 1
+                            advisory_gaps.add(Gap.IDENTITY_OPAQUE)
                     continue
                 if not report.PYPI_NAME.fullmatch(name):
                     raise ValueError("invalid PyPI advisory package spelling")
@@ -252,29 +253,30 @@ def compare_archive(db, expected, parse, *, gap_counts=None):
                 relevant.add(advisory_id)
                 if "purl" in pkg and (not supported_purl or name != purl_name):
                     unresolved += 1
-                    if gap_counts is not None:
-                        gap_counts[Gap.IDENTITY_OPAQUE if explicit_pypi and purl_name is None
-                                   else Gap.IDENTITY_CONFLICT] += 1
+                    if advisory_gaps is not None:
+                        # An unsupported selector with the same name is opaque;
+                        # it does not contradict the package's declared identity.
+                        opaque = explicit_pypi and (purl_name is None or purl_name == name)
+                        advisory_gaps.add(Gap.IDENTITY_OPAQUE if opaque else Gap.IDENTITY_CONFLICT)
                     continue
                 operations = len(affected.get("versions", []))
                 operations += sum(len(span["events"]) for span in affected.get("ranges", []))
                 checks += max(1, operations) * len(by_name[name])
                 if checks > MAX_COMPARISONS:
                     raise ValueError("relevant applicability budget exceeded")
-                row_gaps = set() if gap_counts is not None else None
-                matches, unknown = applicability(affected, by_name[name], parse, gaps=row_gaps)
+                matches, unknown = applicability(affected, by_name[name], parse, gaps=advisory_gaps)
                 unresolved += int(unknown)
-                if gap_counts is not None:
-                    gap_counts.update(row_gaps)
                 tuples.update(("PyPI", name, v, advisory_id) for v in matches)
+            if gap_counts is not None:
+                gap_counts.update(advisory_gaps)
     if not active:
         raise ValueError("no active PyPI advisory with usable packages")
     return tuples, (len(advisory_ids), len(relevant), checks, unresolved)
 
 
 def diagnostic_line(counts):
-    """Report only the fixed categories and distinct affected-row counts."""
-    return "PyPI incomplete categories (rows; may overlap): " + "; ".join(
+    """Report only the fixed categories and distinct advisory-record counts."""
+    return "PyPI incomplete categories (advisories; may overlap): " + "; ".join(
         f"{gap.value}={counts[gap]}" for gap in Gap
     )
 

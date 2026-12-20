@@ -378,7 +378,7 @@ class Policy(unittest.TestCase):
         digest = lambda value: hashlib.sha256(value).hexdigest()
 
         def render(values):
-            return "PyPI incomplete categories (rows; may overlap): " + "; ".join(
+            return "PyPI incomplete categories (advisories; may overlap): " + "; ".join(
                 f"{label}={value}" for label, value in zip(labels, values)
             )
 
@@ -404,10 +404,44 @@ class Policy(unittest.TestCase):
             self.assertEqual((label, stats["unresolved"], stats["expected_tuples"], stats["scanner_tuples"],
                               stats["missing"], stats["extra"]), ("MISMATCH OR UNSUPPORTED", 11, 2, 2, 0, 0))
             self.assertEqual(diagnostic, render([1, 1, 1, 1, 1, 2, 1, 1, 2, 1]))
+
+            # A single JSON advisory can repeat the same affected entry or
+            # use more than one form for the same diagnostic category.
+            repeat = dict(overlap, id="INPUT-ID-REPEAT", affected=(
+                overlap["affected"] * 2 + cases[0]["affected"] * 2 + cases[2]["affected"] * 2
+                + cases[1]["affected"] * 2
+            ))
+            repeat_hits = {("example-pkg", "1.2.0"): ["INPUT-ID-REPEAT"]}
+            (label, stats), diagnostic = evaluate([other, repeat], repeat_hits)
+            self.assertEqual((label, stats["unresolved"], stats["expected_tuples"],
+                              stats["scanner_tuples"], stats["missing"], stats["extra"]),
+                             ("MISMATCH OR UNSUPPORTED", 8, 1, 1, 0, 0))
+            self.assertEqual(diagnostic, render([1, 1, 1, 0, 0, 1, 0, 0, 1, 0]))
+            (label, stats), diagnostic = evaluate([other, repeat, cases[0]], repeat_hits)
+            self.assertEqual((label, stats["unresolved"]), ("MISMATCH OR UNSUPPORTED", 9))
+            self.assertEqual(diagnostic, render([2, 1, 1, 0, 0, 1, 0, 0, 1, 0]))
+
+            for selector in ("?file_name=marker.whl", "#marker", "@1.2"):
+                with self.subTest(same_name_selector=selector):
+                    identity = advice("INPUT-ID-SAME", "Example.Pkg", exact=("1.2",),
+                                      purl="pkg:pypi/Example_Pkg" + selector)
+                    (label, stats), diagnostic = evaluate([other, identity], {})
+                    self.assertEqual((label, stats["unresolved"], stats["expected_tuples"]),
+                                     ("MISMATCH OR UNSUPPORTED", 1, 0))
+                    self.assertEqual(diagnostic, render([0, 1] + [0] * 8))
+            # Different bounded names or irreconcilable ecosystem still
+            # conflict, even if the candidate selector is unsupported.
+            for ecosystem, name in (("PyPI", "outside"), ("npm", "Example.Pkg")):
+                identity = advice("INPUT-ID-DIFFERENT", name, exact=("1.2",),
+                                  purl="pkg:pypi/Example_Pkg?file_name=marker.whl", environment=ecosystem)
+                (label, stats), diagnostic = evaluate([other, identity], {})
+                self.assertEqual((label, stats["unresolved"], stats["expected_tuples"]),
+                                 ("MISMATCH OR UNSUPPORTED", 1, 0))
+                self.assertEqual(diagnostic, render([0, 0, 1] + [0] * 7))
             (label, stats), diagnostic = evaluate([other], {})
             self.assertEqual((label, stats["unresolved"]), ("TUPLE AGREEMENT FOR SUPPLIED SNAPSHOT", 0))
             self.assertEqual(diagnostic, render([0] * 10))
-        print("all ten diagnostic categories independently labelled; overlap, dedup and verdict invariance verified")
+        print("all ten diagnostic categories independently labelled; record-level dedup, opaque selectors and verdict invariance verified")
 
 
 # Real shell/isolated Python entrypoint test, with injectable network/container
@@ -535,7 +569,7 @@ class Runner(unittest.TestCase):
                 self.assertNotIn("INPUT-ID-RUNNER-NO-LEAK", proc.stdout + proc.stderr)
                 self.assertNotIn("invalid version marker", proc.stdout + proc.stderr)
                 if scenario in ("clean", "opaque"):
-                    self.assertIn("PyPI incomplete categories (rows; may overlap): ", proc.stdout)
+                    self.assertIn("PyPI incomplete categories (advisories; may overlap): ", proc.stdout)
                     self.assertIn(f"explicit_version_format={int(scenario == 'opaque')}", proc.stdout)
                 self.assertEqual(proc.stderr, "")
                 self.assertIn("package-lock.json: NOT SCANNED", proc.stdout)

@@ -53,10 +53,13 @@ The PyPI verifier logs a fixed line of aggregate diagnostics whenever it
 verifies an intact archive and receipt, including when all counts are zero.
 The ten categories cover wildcard/opaque/conflicting identity, GIT/SEMVER/
 limit/timeline/range-version handling, explicit-version format and absent
-selectors. These are distinct affected rows per category, not advisory IDs
-or package counts. A row can contribute to multiple categories without
-changing its single unresolved count; repeated instances of the same
-category on one row count once. The diagnostic includes no advisory IDs,
+selectors. These count distinct advisory records per category, not affected
+entries, packages or raw advisory IDs. A record can contribute to multiple
+categories, but the same category across its affected entries counts only
+once. The existing `unresolved` total still counts unresolved affected entries.
+A same-name locator with an unsupported selector is opaque, while a bounded
+locator that points to another declared name or contradicts the ecosystem
+remains a conflict. The diagnostic includes no advisory IDs,
 package names, versions, exception text or other input-derived strings.
 Archive/receipt integrity checks, tuple matching, exit status and coverage
 claims are unchanged; seeing zero matches or a nonzero reason count does not
@@ -85,9 +88,10 @@ packages. A separate positive scanner match plus three deliberate mutations
 (early name-only filtering, early ecosystem-only filtering, and slicing
 before recognizing a padded type) verify the guard against false agreement.
 Every diagnostic category has a literal known answer independent of the
-verifier, and an overlapping fixture confirms deduplication, unchanged
-receipt/verdict with reporting enabled or disabled, and retention of known
-positive tuples in an incomplete scan. The synthetic shell runner also
+verifier. Multi-entry and multi-record fixtures verify category deduplication
+per advisory, same-name unsupported selectors remain opaque, and receipt and
+verdict stay unchanged with diagnostics enabled or disabled. Known positive
+tuples are retained in an incomplete scan. The synthetic shell runner also
 verifies exit 2 and its exact aggregate reason without exposing input
 markers.
 
