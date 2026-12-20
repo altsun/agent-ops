@@ -102,6 +102,8 @@ leaked connection, leaked slot); the model exhibits connection exhaustion
 with at most two slots. Five arithmetic negative controls, two additional
 rank contrasts, two invalid input tests, and nine corrupt ACK/ledger/report
 fixtures are rejected. `model-results.json` records the executed checks.
+The summary reductions also pass a 200,000-sample regression, avoiding the
+JavaScript argument-count limit of spreading sample arrays into `Math.max`/`Math.min`.
 The model is not a proof of the driver, PostgreSQL scheduler, or provider.
 
 The live local harness independently compares every persisted event ID,
@@ -162,8 +164,12 @@ python -B verification/dashboard-load/check-ci-policy.py
 ```
 
 PASS on the staged workflow: 480 bounded policy cases, six reachable allow
-witnesses, and eight targeted invalid workflow mutations rejected for their
-intended reasons. This models the documented event/path contract and checks
+witnesses, and eleven targeted invalid workflow mutations rejected for their
+intended reasons. The script check requires an executed standalone benchmark
+command that captures `status`, the status propagation line before any other
+exit, and the receipt fence as the last executed command; the negative controls
+include a commented-out benchmark, an early `exit 0`, and a trailing `|| true`
+on the receipt fence. This models the documented event/path contract and checks
 parsed YAML plus Bash syntax; it is not a proof of GitHub scheduling, runner
 software, shell isolation or PostgreSQL performance. The existing independent
 fixture oracle and bounded ownership/measurement controls still run separately

@@ -52,6 +52,13 @@ const metricControls=[
 for(const [expected,mutant,name] of metricControls) assert.notEqual(expected,mutant,name);
 assert.throws(()=>summarize({...reference,poolSamples:[{total:5,idle:0,waiting:0}]}));
 assert.throws(()=>summarize({...reference,reports:[{ms:1,outcome:'unknown'}]}));
+// Regression: large samples must not be passed as function arguments to Math.max/min.
+const largeSamples=Array.from({length:200000},()=>({total:3,idle:0,waiting:1}));
+const largeSummary=summarize({...reference,poolSamples:largeSamples,
+  serverSamples:Array.from({length:200000},()=>({connections:6,headroom:8,slots:2,ingestInFlight:true}))});
+assert.equal(largeSummary.pool.peak_total,3);assert.equal(largeSummary.pool.peak_busy,3);
+assert.equal(largeSummary.pool.peak_waiting,1);assert.equal(largeSummary.server.peak_connections,6);
+assert.equal(largeSummary.server.peak_slots,2);assert.equal(largeSummary.server.min_nonreserved_headroom,8);
 
 // Finite transition system: three reporting callers and one ingestion caller,
 // shared pool size three, two transaction slots. Requests may disconnect after

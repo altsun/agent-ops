@@ -27,7 +27,7 @@ export function summarize({ingest,reports,elapsedMs,reportElapsedMs=elapsedMs,po
   for(const s of serverSamples) assert.ok(Number.isInteger(s.connections) && s.connections>=0 &&
     Number.isInteger(s.headroom) && Number.isInteger(s.slots) && s.slots>=0 &&
     typeof s.ingestInFlight==='boolean');
-  const peakBusy=Math.max(...poolSamples.map(s=>s.total-s.idle));
+  const peakBusy=poolSamples.reduce((max,s)=>Math.max(max,s.total-s.idle),-Infinity);
   const reportLatency=Object.fromEntries(Object.keys(outcomes).map(k=>[k,latency(reports.filter(r=>r.outcome===k).map(r=>r.ms))]));
   return {ingestion:{attempted_events:attempted,accepted_events:accepted,failed_events:attempted-accepted,
       requests:ingest.length,failed_requests:ingest.filter(r=>r.accepted!==r.attempted).length,
@@ -37,11 +37,11 @@ export function summarize({ingest,reports,elapsedMs,reportElapsedMs=elapsedMs,po
       elapsed_ms:reportElapsedMs,attempts_per_second:reports.length*1000/reportElapsedMs,
       successful_per_second:outcomes.ok*1000/reportElapsedMs,
       by_kind:Object.fromEntries(['usage','costs'].map(k=>[k,latency(reports.filter(r=>r.kind===k).map(r=>r.ms))]))},
-    pool:{max:poolMax,peak_total:Math.max(...poolSamples.map(s=>s.total)),peak_busy:peakBusy,
-      min_headroom:poolMax-peakBusy,peak_waiting:Math.max(...poolSamples.map(s=>s.waiting)),samples:poolSamples.length},
-    server:{peak_connections:Math.max(...serverSamples.map(s=>s.connections)),
-      min_nonreserved_headroom:Math.min(...serverSamples.map(s=>s.headroom)),
-      peak_slots:Math.max(...serverSamples.map(s=>s.slots)),
+    pool:{max:poolMax,peak_total:poolSamples.reduce((max,s)=>Math.max(max,s.total),-Infinity),peak_busy:peakBusy,
+      min_headroom:poolMax-peakBusy,peak_waiting:poolSamples.reduce((max,s)=>Math.max(max,s.waiting),-Infinity),samples:poolSamples.length},
+    server:{peak_connections:serverSamples.reduce((max,s)=>Math.max(max,s.connections),-Infinity),
+      min_nonreserved_headroom:serverSamples.reduce((min,s)=>Math.min(min,s.headroom),Infinity),
+      peak_slots:serverSamples.reduce((max,s)=>Math.max(max,s.slots),-Infinity),
       two_slots_with_ingest_samples:serverSamples.filter(s=>s.slots===2 && s.ingestInFlight).length,
       samples:serverSamples.length}};
 }
