@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import re
 import sys
+from urllib.parse import unquote_to_bytes
 import zipfile
 import zlib
 
@@ -17,6 +18,9 @@ import report
 
 MAX_ZIP = 512 * 1024**2
 MAX_COMPARISONS = 500_000
+MAX_PURL = 512
+PYPI_PURL_PREFIX = re.compile(r"pkg:/*pypi/", re.IGNORECASE | re.ASCII)
+PURL_NAME_BYTES = re.compile(r"(?:[A-Za-z0-9._-]|%[0-9A-Fa-f]{2})+")
 HEX = re.compile("[0-9a-f]{64}")
 WHEEL_NAME = "packaging-26.3-py3-none-any.whl"
 WHEEL_SHA = "d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c"
@@ -129,6 +133,36 @@ def load_json(raw):
                       parse_constant=report._reject_constant)
 
 
+def pypi_purl_identity(value):
+    """Return a bounded PyPI name hint, supported form, and explicit type.
+
+    Unsupported qualifiers, version or path cannot certify agreement. Keep
+    the core name hint if it can still be decoded unambiguously, so an invalid
+    locator cannot make a locked package irrelevant.
+    """
+    if not isinstance(value, str):
+        return None, False, False
+    bounded = value[:MAX_PURL + 1]
+    raw = bounded.strip(" \t\r\n")
+    prefix = PYPI_PURL_PREFIX.match(raw)
+    if prefix is None:
+        return None, False, False
+    if len(value) > MAX_PURL:
+        return None, False, True
+    rest = raw[prefix.end():]
+    parts = re.split(r"[@?#]", rest, maxsplit=1)
+    if not PURL_NAME_BYTES.fullmatch(parts[0]):
+        return None, False, True
+    try:
+        name = unquote_to_bytes(parts[0]).decode("ascii")
+    except UnicodeDecodeError:
+        return None, False, True
+    if not report.PYPI_NAME.fullmatch(name):
+        return None, False, True
+    supported = value == raw and prefix.group() == "pkg:pypi/" and len(parts) == 1
+    return report._pypi_name(name), supported, True
+
+
 def compare_archive(db, expected, parse):
     by_name = defaultdict(dict)
     for name, raw in expected:
@@ -165,7 +199,12 @@ def compare_archive(db, expected, parse):
                 continue
             for affected in row.get("affected", []):
                 pkg = affected.get("package", {})
+                purl_name, supported_purl, explicit_pypi = pypi_purl_identity(pkg.get("purl"))
                 if pkg.get("ecosystem") != "PyPI":
+                    if purl_name in by_name or (explicit_pypi and purl_name is None):
+                        # The typed PyPI locator conflicts with the declared ecosystem.
+                        relevant.add(advisory_id)
+                        unresolved += 1
                     continue
                 name = pkg["name"]
                 if name == "*":
@@ -174,17 +213,15 @@ def compare_archive(db, expected, parse):
                 if not report.PYPI_NAME.fullmatch(name):
                     raise ValueError("invalid PyPI advisory package spelling")
                 name = report._pypi_name(name)
-                if name not in by_name:
-                    continue
-                relevant.add(advisory_id)
-                # If an explicit purl conflicts with the package name, avoid a
-                # confident match or no-match for that affected row.
-                purl = pkg.get("purl")
-                if purl is not None:
-                    key = purl[9:] if isinstance(purl, str) and purl.startswith("pkg:pypi/") else ""
-                    if not report.PYPI_NAME.fullmatch(key) or report._pypi_name(key) != name:
-                        unresolved += 1
+                if name not in by_name and purl_name not in by_name:
+                    # A malformed locator that explicitly claims the PyPI
+                    # ecosystem but has no bounded name cannot exclude scope.
+                    if not explicit_pypi or purl_name is not None:
                         continue
+                relevant.add(advisory_id)
+                if "purl" in pkg and (not supported_purl or name != purl_name):
+                    unresolved += 1
+                    continue
                 operations = len(affected.get("versions", []))
                 operations += sum(len(span["events"]) for span in affected.get("ranges", []))
                 checks += max(1, operations) * len(by_name[name])

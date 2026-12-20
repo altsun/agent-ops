@@ -28,6 +28,15 @@ The independent predicate handles explicit PEP 440 versions and ordered
 `last_affected`) in the [OSV schema](https://ossf.github.io/osv-schema/).
 Unsupported relevant GIT/SEMVER/limit ranges, opaque legacy versions,
 wildcards, or conflicting package identity cause an incomplete verdict.
+Both the declared name and a bounded explicit PyPI package URL are checked
+for lock relevance before an advisory can be ignored. A supported locator
+uses the unversioned PyPI form and normalized ASCII package name from the
+[PyPI Package URL definition](https://github.com/package-url/purl-spec/blob/main/types/pypi-definition.json).
+An invalid version, qualifier or subpath does not erase its name hint.
+An explicitly typed PyPI locator that cannot yield a bounded name stays
+unresolved; a pair of known out-of-lock names does not affect coverage. An
+explicitly relevant PyPI locator on a foreign ecosystem record is treated
+as conflicting evidence, not as a PyPI finding or eligible omission.
 An unresolved entry can coexist with known positive matches; it is
 never ignored for a zero-finding verdict. Package-less Git ranges are
 not mapped speculatively to registry artifacts. This verifies coverage only
@@ -50,6 +59,11 @@ bounded PEP 440 membership states including exclusive/inclusive edges, plus
 equivalent prerelease/post-release spellings. Known positive/empty receipts
 and controls for missing or wrong advisory tuples, stale metadata, closed
 archive inputs, unsupported relevant data and changed projections are included.
+Twenty-two independently labelled identity controls include name/PURL conflicts
+in both directions, normalized names, encoded characters, malformed locators,
+foreign ecosystem conflicts, and unrelated packages. A separate positive
+scanner match and deliberate restoration of early name-only or ecosystem-only
+filtering verify the guard against false agreement.
 
 To exercise the actual Bash runner plus isolated verifier against inert
 synthetic Git, download, and Docker adapters, provide a local copy of the

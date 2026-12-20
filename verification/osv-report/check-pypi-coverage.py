@@ -236,6 +236,98 @@ class Policy(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     verify([outside], {}, **args)
 
+    def test_purl_relevance_in_both_directions_and_early_filter_mutation(self):
+        stage = report.scanner_manifest("uv.lock", LOCK)
+        outside = advice("TEST-OTHER", "off-inventory", exact=("3",))
+        cases = (
+            # Expected values come from fixture identities, not the parser.
+            ("outside name, locked purl", "outside", "pkg:pypi/example-pkg", 1),
+            ("locked name, outside purl", "Example.Pkg", "pkg:pypi/outside", 1),
+            ("outside name, escaped locked purl", "outside", "pkg:pypi/%45xample%2E_Pkg", 1),
+            ("outside name, locked versioned purl", "outside", "pkg:pypi/Example_Pkg@1.2.0", 1),
+            ("outside name, locked qualified purl", "outside", "pkg:pypi/example-pkg?file_name=x.whl", 1),
+            ("outside name, locked purl subpath", "outside", "pkg:pypi/example-pkg#src", 1),
+            ("outside name, noncanonical typed locator", "outside", "PKG:/PyPI/example-pkg", 1),
+            ("invalid escape is opaque PyPI", "outside", "pkg:pypi/%4", 1),
+            ("escaped slash is opaque PyPI", "outside", "pkg:pypi/example-pkg%2Fjunk", 1),
+            ("non-ASCII name is opaque PyPI", "outside", "pkg:pypi/example%C3%A9", 1),
+            ("oversized explicit PyPI locator", "outside", "pkg:pypi/example-pkg?" + "x" * 512, 1),
+            ("locked name, wrong type", "example-pkg", "pkg:npm/outside", 1),
+            ("locked name, nonstring purl", "example-pkg", 17, 1),
+            ("locked name, null purl", "example-pkg", None, 1),
+            ("both outside the lock", "outside", "pkg:pypi/also-outside", 0),
+            ("both outside with a bounded hint", "outside", "pkg:pypi/also-outside@1", 0),
+            ("non-PyPI locator cannot match PyPI lock", "outside", "pkg:npm/example-pkg", 0),
+            ("equivalent name and purl", "Example.Pkg", "pkg:pypi/%45xample%2D_Pkg", 0),
+        )
+        digest = lambda b: hashlib.sha256(b).hexdigest()
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "all.zip"
+
+            def evaluate(implementation, row, hits=None):
+                data = zip_bytes([outside, row])
+                db.write_bytes(data)
+                return implementation.verify(
+                    LOCK, stage, db, scanner(hits or {}), 0, STAMP,
+                    int(bool(hits)), (digest(LOCK), digest(stage), digest(data)), NOW, Version,
+                )
+
+            for label, name, purl, unresolved in cases:
+                with self.subTest(case=label):
+                    candidate = advice("TEST-IDENTITY", name, exact=("2.0",))
+                    candidate["affected"][0]["package"]["purl"] = purl
+                    verdict, counts = evaluate(coverage, candidate)
+                    self.assertEqual(counts["unresolved"], unresolved)
+                    self.assertEqual(counts["expected_tuples"], 0)
+                    self.assertEqual(verdict, "MISMATCH OR UNSUPPORTED" if unresolved
+                                     else "TUPLE AGREEMENT FOR SUPPLIED SNAPSHOT")
+
+            foreign = (
+                ("other ecosystem, locked PyPI purl", "outside", "pkg:pypi/Example.Pkg", 1),
+                ("other ecosystem, opaque PyPI purl", "outside", "pkg:pypi/%4", 1),
+                ("both foreign identities", "example-pkg", "pkg:npm/example-pkg", 0),
+                ("other ecosystem, clear out-of-lock PyPI hint", "outside", "pkg:pypi/also-outside", 0),
+            )
+            for label, name, purl, unresolved in foreign:
+                with self.subTest(case=label):
+                    row = advice("TEST-FOREIGN", name, exact=("1.2",), purl=purl, environment="npm")
+                    verdict, counts = evaluate(coverage, row)
+                    self.assertEqual(counts["unresolved"], unresolved)
+                    self.assertEqual(verdict, "MISMATCH OR UNSUPPORTED" if unresolved
+                                     else "TUPLE AGREEMENT FOR SUPPLIED SNAPSHOT")
+
+            matching = advice("TEST-MATCH", "Example.Pkg", exact=("1.2",), purl="pkg:pypi/example%2Dpkg")
+            known = {("example-pkg", "1.2.0"): ["TEST-MATCH"]}
+            verdict, counts = evaluate(coverage, matching, known)
+            self.assertEqual((verdict, counts["expected_tuples"], counts["scanner_tuples"]),
+                             ("TUPLE AGREEMENT FOR SUPPLIED SNAPSHOT", 1, 1))
+
+            # Reinsert the former premature name-only filter; the independently
+            # labelled example must expose the wrong agreement even with a
+            # complete empty scanner receipt.
+            source = FILE.read_text()
+            anchor = "                if name not in by_name and purl_name not in by_name:\n"
+            self.assertEqual(source.count(anchor), 1)
+            mutant_source = source.replace(
+                anchor, "                if name not in by_name:\n                    continue\n" + anchor,
+            )
+            module = importlib.util.module_from_spec(spec)
+            exec(compile(mutant_source, str(FILE), "exec"), vars(module))
+            regression = advice("TEST-REVERSE", "outside", exact=("1.2",), purl="pkg:pypi/example-pkg")
+            self.assertEqual(evaluate(coverage, regression)[0], "MISMATCH OR UNSUPPORTED")
+            self.assertEqual(evaluate(module, regression)[0], "TUPLE AGREEMENT FOR SUPPLIED SNAPSHOT")
+
+            gate = '                if pkg.get("ecosystem") != "PyPI":\n'
+            self.assertEqual(source.count(gate), 1)
+            early_ecosystem = source.replace(gate, gate + "                    continue\n")
+            module = importlib.util.module_from_spec(spec)
+            exec(compile(early_ecosystem, str(FILE), "exec"), vars(module))
+            other = advice("TEST-FOREIGN", "outside", exact=("1.2",), purl="pkg:pypi/example-pkg", environment="npm")
+            self.assertEqual(evaluate(coverage, other)[0], "MISMATCH OR UNSUPPORTED")
+            self.assertEqual(evaluate(module, other)[0], "TUPLE AGREEMENT FOR SUPPLIED SNAPSHOT")
+        print(f"{len(cases) + len(foreign)} independently labelled PyPI identity controls; two early filters rejected")
+
+
 # Real shell/isolated Python entrypoint test, with injectable network/container
 # operations confined to a synthetic local fixture. Optional in ordinary CI:
 # with a locally available exact wheel it needs no live network.
