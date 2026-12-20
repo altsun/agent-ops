@@ -1,0 +1,32 @@
+{
+  "description": "Manual installation and /hooks trust required. Never enable together with an equivalent hook without reviewing duplicates.",
+  "hooks": {
+    "PostModelRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "agentops-capture codex",
+            "commandWindows": "agentops-capture.exe codex",
+            "timeout": 3,
+            "statusMessage": "Saving local synthetic-safe usage telemetry"
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "matcher": "Bash|apply_patch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"${PLUGIN_ROOT}/hooks/approval_gate.py\"",
+            "commandWindows": "cmd.exe /d /c py -3 \"%PLUGIN_ROOT%\\hooks\\approval_gate.py\"",
+            "timeout": 3,
+            "statusMessage": "Checking manual approval policy"
+          }
+        ]
+      }
+    ]
+  }
+}

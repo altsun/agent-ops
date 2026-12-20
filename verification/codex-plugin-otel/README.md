@@ -1,0 +1,153 @@
+# Offline Codex plugin / OTLP candidate (2026-12-14)
+
+Pinned baseline `altsun/agent-ops@d0ed26ea46b6c7dfe601c135a87ea9c097284b70`.
+Do not install this plugin or activate new hooks before explicit approval.
+Existing `agentops.capture` is unchanged and remains the source of persisted
+telemetry. The portable plugin manifest uses `extensions.com.openai.hooks`.
+When installed and enabled, plugin hooks require native `/hooks` trust review.
+They must NOT be simultaneously enabled with equivalent user/project hooks:
+Codex can run two hook definitions, not magically deduplicate them.
+
+`PermissionRequest` prototype is deny-only for a small synthetic command set.
+It never auto-allows a request and does not provide policy enforcement for tools
+not requiring permission. Hook errors/missing hook trust might permit actions.
+Require external GitHub protections/least privilege for real boundaries.
+
+`otlp_preview.py` only parses supplied offline OTLP JSON. It rejects ambiguous
+metadata and accepts preview observations with complete session, turn,
+attempt ID, provider, model and attempt-delta token usage, even if only one
+source supplies the observation. Stable provider identity is an assumption of
+the synthetic fixture; this preview does not attest it or authorize billing. The existing capture currently sets `native_attempt_id=None`, so native
+production traffic remains excluded from cross-source reconciliation until a
+stable provider attempt ID is proven. Missing IDs MUST NOT be inferred from
+identical token counts, nearby timestamps, request text or trace IDs alone.
+The bridge discards prompt/response text and refuses session-level totals to
+avoid overlapping generation-level token totals. It does not import into the
+production event schema, export to a collector or make external requests.
+
+## Verification
+
+```bash
+PYTHONPATH=src python -m pytest -q tests/test_otlp_preview.py tests/test_codex_plugin_preview.py
+```
+
+On Windows PowerShell (synthetic only):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File verification/codex-plugin-otel/Test-Offline.ps1
+```
+
+This verifies JSON contract and synthetic reconciliation, not actual native
+Codex plugin loading, trusted `/hooks`, OTLP export, permissions, Windows
+Task Scheduler, encrypted transport or a production collector. Native approval
+remains BLOCKED until independently observed from pinned Codex CLI and VS Code.
+
+Sources:
+- https://developers.openai.com/plugins/build/plugins
+- https://learn.chatgpt.com/docs/hooks
+- https://developers.openai.com/api/docs/guides/agents-api/tracing
+
+## Bounded formal and negative controls
+
+Safety invariant for every provider-attested request identity `(session,turn,attempt)`:
+there is at most one attributed usage record, never two. Missing identity is
+excluded, even if token totals match another request. If hook/OTLP disagree,
+that identity is quarantined with zero *attributable* tokens, NOT asserted to
+have cost $0. An unchanged set of complete observations must be order- and
+source-duplicate invariant. The independent trace oracle enumerates all 6^3 =
+216 traces with missing, hook-only, OTLP-only, agreeing, conflicting or
+unidentified states. This is **bounded model checking**, not a proof against
+unbounded concurrency or a production durable dedup ledger.
+
+```sh
+PYTHONPATH=src python verification/codex-plugin-otel/check_formal.py
+PYTHONPATH=src python verification/codex-plugin-otel/mutation_controls.py
+```
+
+Negative controls include double sum of two sources, deduplication of
+independent attempts by token totals, first-event-wins on conflicting metadata, guessing missing request identity
+and double billing reasoning output. Billing-mode rejection is covered by the
+unit tests.
+Native hook attestation, Windows client loading and true OTLP attribute names
+remain unverified; no tool or hook has been installed.
+
+### Ruff and strict typing follow-up
+
+Baseline PR head: `3c0fb54e4bc024e3b2025e479253011b1cf4b3d5`.
+The two fixed-arity tuple casts follow the existing validation of the three
+nonempty string identity fields. They do not add identity inference or allow
+events that previously failed validation. No hook was installed.
+
+On Python 3.12.16, after the locked dependencies were cached, offline commands
+`uv run --locked --offline ruff check src tests` and
+`uv run --locked --offline mypy` passed (21 source files type-checked).
+With inherited proxy variables removed, `uv run --locked --offline pytest -m
+'not e2e' -q` passed 528 tests and 59 subtests; 4 tests skipped, 3 deselected.
+An inherited SOCKS proxy caused an unrelated CLI test to fail before cleanup.
+The two bounded verification commands above passed all 216 traces and detected
+all five deliberately weakened variants. Native Codex/Windows remain unverified.
+
+### Bounded merge-candidate acceptance
+
+Risk: L3 (telemetry attribution and privacy). The offline verifier tests the
+reconciler against a separate fixture truth table: known identity keys must
+be preserved exactly, disagreement quarantines that exact key, incomplete
+identity is never used to infer a charge, agreeing known duplicates do not
+add a charge, input/output totals follow the eligible key set, and synthetic
+prompt/response sentinels are not echoed by the result.
+
+```sh
+PYTHONPATH=src python -B verification/codex-plugin-otel/check_acceptance.py
+```
+
+The eight fixture states model absent, hook-only, OTLP-only, agreeing sources,
+conflicting sources, missing hook identity, missing OTLP identity, and a known
+hook with an unidentified OTLP span. The checker exhausts 8^3 = 512 traces
+over three attempts, rerunning each with both source lists reversed and with
+complete observations duplicated: 1,536 comparisons. The independent truth
+table comes from the fixture contract, not observed output. One reachable
+trace contains one attributable hook, one quarantined conflict, and one
+excluded OTLP span; all six deliberately falsified outputs are rejected by the
+actual acceptance checker for the intended reasons. These controls do not
+mutate production code. Complete duplicates share a fixture identity. A
+repeated incomplete observation legitimately increases the exclusion count.
+The checker does not assert unbounded behavior, native hook gating or native
+identity provenance; the project must remain fixture-only.
+
+### Explicit token breakdown admission
+
+For this pricing preview, a missing cache-read, cache-write or reasoning
+counter is unknown, not zero. Exclude incomplete observations from comparison
+and totals and count them separately as `excluded_with_incomplete_breakdown`.
+A complete peer for the same identified attempt remains eligible; explicitly
+reported zero still participates and can conflict with an explicit non-zero.
+
+Run `PYTHONPATH=src python3.12 -B verification/codex-plugin-otel/check_breakdown.py`.
+The independent truth table derives admission from all eight presence masks
+per source, three cache-read values and two OTLP attribute orders (384 traces).
+The malformed-result controls inject a wrong incomplete count, ignore known zero
+or fabricate conflict, each rejected. Existing bounded and acceptance checks
+also remain green (216 plus 512 × 3 comparisons). This is fixture-only; no
+native hook, exporter, billing or production behavior is attested.
+
+Native usage may carry an optional counter as a present `None` rather than
+omitting the key. That state also follows incomplete admission: the
+observation is excluded and counted, not rejected as an invalid count.
+Regression tests cover all three optional counters for missing OTLP
+attributes, explicit `None` native counters, an incomplete hook with a
+complete OTLP peer, and a present-but-unknown OTLP attribute value.
+
+### Native acceptance probe (2026-12-20)
+
+See [native-acceptance-2026-12-20.md](native-acceptance-2026-12-20.md).
+On Windows, the portable plugin manifest was loaded by the Codex 0.177.4
+binary bundled with the VS Code extension, but the standalone Codex 0.167.0
+CLI returned no plugin hooks. After hook trust was recorded in an isolated
+Codex home, the plugin `PostModelRequest` hook stored one event per attempt
+matching synthetic loopback usage, and the deny-only `PermissionRequest`
+gate rejected a synthetic `git push --help` escalation. Windows needs the
+`cmd.exe /d /c` wrapper now in `hooks.json` because Codex starts hook
+commands directly, so `%PLUGIN_ROOT%` is not expanded otherwise. Actual
+Codex OTLP attribute names and attempt identity still differ from this
+preview's offline assumptions; those gaps are tracked in
+[issue #93](https://github.com/altsun/agent-ops/issues/93).
