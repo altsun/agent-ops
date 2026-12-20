@@ -239,6 +239,9 @@ class Policy(unittest.TestCase):
     def test_purl_relevance_in_both_directions_and_early_filter_mutation(self):
         stage = report.scanner_manifest("uv.lock", LOCK)
         outside = advice("TEST-OTHER", "off-inventory", exact=("3",))
+        # Fixed contract cases, not lengths read from the implementation.
+        hidden_pypi = " \t\r\n" * 150 + "pkg:pypi/example-pkg"
+        hidden_npm = " \t\r\n" * 150 + "pkg:npm/example-pkg"
         cases = (
             # Expected values come from fixture identities, not the parser.
             ("outside name, locked purl", "outside", "pkg:pypi/example-pkg", 1),
@@ -252,6 +255,9 @@ class Policy(unittest.TestCase):
             ("escaped slash is opaque PyPI", "outside", "pkg:pypi/example-pkg%2Fjunk", 1),
             ("non-ASCII name is opaque PyPI", "outside", "pkg:pypi/example%C3%A9", 1),
             ("oversized explicit PyPI locator", "outside", "pkg:pypi/example-pkg?" + "x" * 512, 1),
+            ("oversized PyPI type behind ASCII whitespace", "outside", hidden_pypi, 1),
+            ("oversized PyPI type behind Unicode whitespace", "outside", "\u2003" * 600 + "pkg:pypi/example-pkg", 1),
+            ("oversized non-PyPI type behind whitespace", "outside", hidden_npm, 0),
             ("locked name, wrong type", "example-pkg", "pkg:npm/outside", 1),
             ("locked name, nonstring purl", "example-pkg", 17, 1),
             ("locked name, null purl", "example-pkg", None, 1),
@@ -285,6 +291,8 @@ class Policy(unittest.TestCase):
             foreign = (
                 ("other ecosystem, locked PyPI purl", "outside", "pkg:pypi/Example.Pkg", 1),
                 ("other ecosystem, opaque PyPI purl", "outside", "pkg:pypi/%4", 1),
+                ("other ecosystem, oversized hidden PyPI type", "outside", hidden_pypi, 1),
+                ("other ecosystem, oversized hidden npm type", "outside", hidden_npm, 0),
                 ("both foreign identities", "example-pkg", "pkg:npm/example-pkg", 0),
                 ("other ecosystem, clear out-of-lock PyPI hint", "outside", "pkg:pypi/also-outside", 0),
             )
@@ -325,7 +333,20 @@ class Policy(unittest.TestCase):
             other = advice("TEST-FOREIGN", "outside", exact=("1.2",), purl="pkg:pypi/example-pkg", environment="npm")
             self.assertEqual(evaluate(coverage, other)[0], "MISMATCH OR UNSUPPORTED")
             self.assertEqual(evaluate(module, other)[0], "TUPLE AGREEMENT FOR SUPPLIED SNAPSHOT")
-        print(f"{len(cases) + len(foreign)} independently labelled PyPI identity controls; two early filters rejected")
+            raw_line = "    raw = value.strip()"
+            self.assertEqual(source.count(raw_line), 1)
+            early_slice = source.replace(
+                raw_line, '    raw = value[:MAX_PURL + 1].strip(" \\t\\r\\n")',
+            )
+            module = importlib.util.module_from_spec(spec)
+            exec(compile(early_slice, str(FILE), "exec"), vars(module))
+            for ecosystem in ("PyPI", "npm"):
+                with self.subTest(mutant="early size slice", ecosystem=ecosystem):
+                    row = advice("TEST-HIDDEN", "outside", exact=("1.2",),
+                                 purl=hidden_pypi, environment=ecosystem)
+                    self.assertEqual(evaluate(coverage, row)[0], "MISMATCH OR UNSUPPORTED")
+                    self.assertEqual(evaluate(module, row)[0], "TUPLE AGREEMENT FOR SUPPLIED SNAPSHOT")
+        print(f"{len(cases) + len(foreign)} independently labelled PyPI identity controls; three mutants rejected")
 
 
 # Real shell/isolated Python entrypoint test, with injectable network/container

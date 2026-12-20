@@ -142,8 +142,9 @@ def pypi_purl_identity(value):
     """
     if not isinstance(value, str):
         return None, False, False
-    bounded = value[:MAX_PURL + 1]
-    raw = bounded.strip(" \t\r\n")
+    # compare_archive caps the decoded advisory input. Classify type before
+    # the locator cap so leading padding cannot hide an explicit PyPI type.
+    raw = value.strip()
     prefix = PYPI_PURL_PREFIX.match(raw)
     if prefix is None:
         return None, False, False

@@ -34,7 +34,13 @@ uses the unversioned PyPI form and normalized ASCII package name from the
 [PyPI Package URL definition](https://github.com/package-url/purl-spec/blob/main/types/pypi-definition.json).
 An invalid version, qualifier or subpath does not erase its name hint.
 An explicitly typed PyPI locator that cannot yield a bounded name stays
-unresolved; a pair of known out-of-lock names does not affect coverage. An
+unresolved; a pair of known out-of-lock names does not affect coverage.
+Type classification strips leading/trailing whitespace before checking the
+512-character locator cap, so overlong padding cannot hide an explicit
+PyPI type. The decoded input is already capped by the 16 MiB advisory
+entry limit. Classification is linear in the field length; name parsing
+and decoding remain subject to the original locator cap. An oversized
+locator of another known type does not itself implicate a PyPI pin. An
 explicitly relevant PyPI locator on a foreign ecosystem record is treated
 as conflicting evidence, not as a PyPI finding or eligible omission.
 An unresolved entry can coexist with known positive matches; it is
@@ -59,11 +65,12 @@ bounded PEP 440 membership states including exclusive/inclusive edges, plus
 equivalent prerelease/post-release spellings. Known positive/empty receipts
 and controls for missing or wrong advisory tuples, stale metadata, closed
 archive inputs, unsupported relevant data and changed projections are included.
-Twenty-two independently labelled identity controls include name/PURL conflicts
-in both directions, normalized names, encoded characters, malformed locators,
-foreign ecosystem conflicts, and unrelated packages. A separate positive
-scanner match and deliberate restoration of early name-only or ecosystem-only
-filtering verify the guard against false agreement.
+Twenty-seven independently labelled identity controls include name/PURL
+conflicts in both directions, normalized names, encoded characters,
+malformed/oversized locators, foreign ecosystem conflicts and unrelated
+packages. A separate positive scanner match plus three deliberate mutations
+(early name-only filtering, early ecosystem-only filtering, and slicing
+before recognizing a padded type) verify the guard against false agreement.
 
 To exercise the actual Bash runner plus isolated verifier against inert
 synthetic Git, download, and Docker adapters, provide a local copy of the
