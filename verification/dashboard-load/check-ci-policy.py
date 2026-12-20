@@ -3,6 +3,7 @@ import argparse
 import copy
 import itertools
 from pathlib import Path
+import shutil
 import string
 import subprocess
 import sys
@@ -135,9 +136,12 @@ def verify_status_fragment(script):
     lines = wrapper_lines(script)
     fragment = lines[lines.index(PROPAGATE)]
     command = 'status="$1"\n' + fragment + "\nprintf 'continued'\n"
+    bash = shutil.which("bash")
+    if not bash:
+        raise AssertionError("bash is required for the status fragment check")
     for status in range(256):
         checked = subprocess.run(
-            ["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c",
+            [bash, "--noprofile", "--norc", "-e", "-o", "pipefail", "-c",
              command, "fixture", str(status)],
             env={}, capture_output=True, check=False, timeout=10,
         )
