@@ -93,14 +93,17 @@ nor compensate for missing native Windows evidence.
 | F1 | Current 87,380-case finite check: 0 differences; historical version and independent omission mutant: 4,763 intended differences. |
 | F2 | Seven real Git fixture states: 0 differences; historical version and independent collapse mutant: four intended differences. |
 | Other scope/upgrade gates | Existing 64 scope vector and 24 upgrade cases; targeted controls PASS; 24 original manual cases and four original history outcomes PASS. |
-| Windows native / PowerShell / real project | NOT RUN; Linux host, no pwsh or native Windows executor. Earlier native receipt is for the prior HEAD, not this one. |
+| Windows native / PowerShell / real project | Native Windows preview and follow-up harnesses PASS with PowerShell 7.7.1 and Python 3.12.16 (87,380 line cases; seven real Git history fixtures; PowerShell entrypoint). Real-project inventory: NOT RUN. |
 | Hosted CI/CodeRabbit/production | NOT RUN by authorization; no remote changes or network-dependent test steps. |
 
 Environment: Linux, Python 3.13.5, Git 2.56.1, preinstalled PyYAML 6.0.2,
 jsonschema 4.19.2, platformdirs 4.3.7. The default Python 3.12.16 lacked
 platformdirs, so the system interpreter was used; no dependencies were installed.
-The full supported Windows-native run, real-project inventory, broader
-end-to-end and release readiness remain unverified. Security: test setup uses
+On native Windows the first follow-up harness run hit `PermissionError` when its
+test-only `remove_object` fault injector unlinked a read-only Git loose object.
+It now chmods only its own temporary fixture file before unlinking; both
+harnesses then exited 0. Real-project inventory, broader end-to-end and release
+readiness remain unverified. Security: test setup uses
 temporary isolated repositories and Git network disabling; no real projects,
 secrets or paid APIs. No dedicated performance benchmark: bounded test usage
 and existing integration suffice for this narrow test-only patch, not a

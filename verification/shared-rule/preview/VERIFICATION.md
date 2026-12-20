@@ -26,7 +26,7 @@ The test reference files were reconstructed from the connected GitHub file reads
 | E4 | Fail closed on drift, recovery, corrupt/missing lock or snapshot, adoption, local verifier conflict, extra changes and duplicates. | Known-answer fixture cases PASS, including native status and native preview conflict paths. |
 | E5 | No eligible candidate may bypass any scope gate. | Exhaustive bounded Boolean model of actual `scope_blockers`, independent singleton-vector oracle, six targeted mutations rejected. PASS. |
 | E7 | Clean installed prior section can upgrade, but unrelated managed drift and a prior manual duplicate cannot. | Exact prior/target native rule fixture, three negative cases, independent render-parts oracle and unchanged fixture trees: PASS. |
-| E6 | PowerShell invocation and Windows-native filesystem behavior. | Historical PASS on Windows with PowerShell 7.7.0 for baseline `e52e7082140b1e485a4c70c5f4d43d2cdb242dea`: preview fixtures, unchanged SDDL, and a synthetic junction rejected. Native Windows for this follow-up: NOT RUN. |
+| E6 | PowerShell invocation and Windows-native filesystem behavior. | PASS on native Windows with PowerShell 7.7.1 and Python 3.12.16 for the current preview helper and both harnesses: preview fixtures with the PowerShell entrypoint, unchanged SDDL, synthetic junction rejection, the 87,380-case line oracle, and seven real Git history fixtures. The follow-up harness first hit a read-only `.git` object on Windows in its test-only fault injector; `remove_object` now makes only its temporary object writable before unlinking, then both harnesses exited 0. Real-project inventory: NOT RUN. |
 
 ## Executed commands
 
@@ -38,6 +38,15 @@ exit 0
 ```
 
 The harness deliberately runs a mixed-result preview process and requires exit 2; wrong HEAD and dirty catalog controls must return exit 1. All 20 original project classifications and seven target-upgrade classifications matched. `verification-results.txt` preserves the earlier Windows output and appends the current Linux output. SHA256SUMS.txt identifies the delivered artifacts.
+
+Native Windows (PowerShell 7.7.1, Python 3.12.16) also ran the PowerShell entrypoint and both harnesses against local read-only copies of the pinned catalogs:
+
+```powershell
+python -I -B .\test_preview.py --reference-catalog <prior> --upgrade-reference-catalog <target> --powershell <pwsh>
+python -I -B .\test_review_followup.py --reference-catalog <prior> --upgrade-reference-catalog <target>
+```
+
+Both exited 0 on the current preview helper; their output is appended to `verification-results.txt` and `review-followup-71-results.txt`. The first follow-up run on Windows raised `PermissionError` in `remove_object` because Git marks loose objects read-only; the harness now changes only its own temporary fixture file's mode before unlinking. The production helper was unchanged.
 
 ## Formal specification and bound
 
@@ -54,7 +63,7 @@ For the upgrade comparator, assume a validated renderer, verified prior snapshot
 - Detection of manual duplication is exact-text only, not a semantic assessment of policy conflicts. Native hosted CodeRabbit settings and manual-only behavior are not independently verified; the wrapper never modifies or invokes them.
 - Temporary shadow manifests omit project identity, telemetry and agent labels; rules, skills and project reference paths necessary for rendering remain local and are removed with the temporary directory on normal exit. A hard process termination may leave temporary files. Keep optional diff output private.
 
-**Gate:** Linux synthetic verification passed on this patch. Native PowerShell/Windows passed on the previous patch only; current native acceptance is NOT RUN (runtime not available in the Linux test environment). Real-project inventory remains NOT RUN. No real synchronization, adoption, rollout, or deployment is authorized.
+**Gate:** Synthetic verification passed on Linux and native Windows (PowerShell 7.7.1, Python 3.12.16) on this patch, including the PowerShell entrypoint and both follow-up harnesses. Real-project inventory remains NOT RUN. No real synchronization, adoption, rollout, or deployment is authorized.
 
 ## Review follow-up
 

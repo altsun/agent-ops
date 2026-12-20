@@ -92,6 +92,7 @@ def remove_object(repo, object_id):
     # Fault injection is restricted to loose objects in our own temp repo.
     path = repo / ".git" / "objects" / object_id[:2] / object_id[2:]
     assert path.is_file() and path.is_relative_to(repo)
+    path.chmod(0o600)  # Git loose objects are read-only on Windows.
     path.unlink()
 
 

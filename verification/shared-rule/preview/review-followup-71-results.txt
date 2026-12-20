@@ -85,3 +85,15 @@ FAIL history missing_root_tree: None
 FAIL history missing_nested_tree: None
 FAIL history missing_rule_blob: None
 RESULT line mismatches=0; history mismatches=4
+
+===== Native Windows run after read-only fixture-object fix (PowerShell 7.7.1, Python 3.12.16) =====
+line model: 87380 cases, 76898 no-duplicate witnesses, 10482 duplicate witnesses, 0 mismatches
+PASS history readable_without_rule: None
+PASS history exact_prior: exact prior text
+PASS history exact_target: None
+PASS history missing_commit: 'locked_catalog_history_unavailable'
+PASS history missing_root_tree: 'locked_catalog_history_unavailable'
+PASS history missing_nested_tree: 'locked_catalog_history_unavailable'
+PASS history missing_rule_blob: 'locked_catalog_history_unavailable'
+RESULT line mismatches=0; history mismatches=0
+
