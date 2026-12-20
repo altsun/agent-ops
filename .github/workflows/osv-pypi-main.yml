@@ -1,0 +1,34 @@
+name: OSV PyPI main report (advisory)
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'uv.lock'
+      - '.github/workflows/osv-pypi-main.yml'
+      - 'scripts/report-osv.sh'
+      - 'verification/osv-report/report.py'
+      - 'verification/osv-report/pypi-coverage.py'
+      - 'verification/osv-report/check-pypi-coverage.py'
+permissions:
+  contents: read
+concurrency:
+  group: osv-pypi-main-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  pypi:
+    if: github.repository == 'altsun/agent-ops' && github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Require exact main push before checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          [ "${GITHUB_REPOSITORY-}:${GITHUB_REF-}:${GITHUB_EVENT_NAME-}" = 'altsun/agent-ops:refs/heads/main:push' ]
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Report advisories for the pinned PyPI inventory
+        shell: bash
+        run: bash scripts/report-osv.sh --pypi-only
