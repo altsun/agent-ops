@@ -21,7 +21,7 @@
           {
             "type": "command",
             "command": "python \"${PLUGIN_ROOT}/hooks/approval_gate.py\"",
-            "commandWindows": "py -3 \"%PLUGIN_ROOT%\\hooks\\approval_gate.py\"",
+            "commandWindows": "cmd.exe /d /c py -3 \"%PLUGIN_ROOT%\\hooks\\approval_gate.py\"",
             "timeout": 3,
             "statusMessage": "Checking manual approval policy"
           }

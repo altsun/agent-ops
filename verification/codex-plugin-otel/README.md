@@ -136,3 +136,18 @@ observation is excluded and counted, not rejected as an invalid count.
 Regression tests cover all three optional counters for missing OTLP
 attributes, explicit `None` native counters, an incomplete hook with a
 complete OTLP peer, and a present-but-unknown OTLP attribute value.
+
+### Native acceptance probe (2026-12-20)
+
+See [native-acceptance-2026-12-20.md](native-acceptance-2026-12-20.md).
+On Windows, the portable plugin manifest was loaded by the Codex 0.177.4
+binary bundled with the VS Code extension, but the standalone Codex 0.167.0
+CLI returned no plugin hooks. After hook trust was recorded in an isolated
+Codex home, the plugin `PostModelRequest` hook stored one event per attempt
+matching synthetic loopback usage, and the deny-only `PermissionRequest`
+gate rejected a synthetic `git push --help` escalation. Windows needs the
+`cmd.exe /d /c` wrapper now in `hooks.json` because Codex starts hook
+commands directly, so `%PLUGIN_ROOT%` is not expanded otherwise. Actual
+Codex OTLP attribute names and attempt identity still differ from this
+preview's offline assumptions; those gaps are tracked in
+[issue #93](https://github.com/altsun/agent-ops/issues/93).
