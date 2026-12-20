@@ -4,8 +4,10 @@ Baseline: `98d8ae5ecb0cf65031fb1728d47c8881e32991f8` (main, checked
 2026-12-14). PR #63 merged at `d0ed26ea46b6c7dfe601c135a87ea9c097284b70`.
 This harness extends the transaction-slot scenario in
 `services/api/tests/database.test.ts`, the canonical event and `seed` helpers,
-and the bulk-load setup in `scripts/benchmark.ts`. It adds no API, database
-schema, Worker, production configuration, dependency, or CI workflow changes.
+and the bulk-load setup in `scripts/benchmark.ts`. The harness adds no API,
+database schema, Worker, production configuration, or dependency. A separate
+PR-only `.github/workflows/dashboard-load-pr.yml` lane runs it on the runner's
+native PostgreSQL 16.
 
 ## Reproduce locally
 
@@ -42,8 +44,9 @@ called in-process, not served over HTTP. The observer uses one separate local
 connection. The generated JSON contains only synthetic timings and counts, no
 URL/password or tokens. The cluster is stopped and deleted in `finally`; if
 shutdown fails the tool reports the owned path for manual `pg_ctl stop`.
-Do not point the harness at an existing database. Native startup and cleanup
-remain unverified in this authoring environment.
+Do not point the harness at an existing database. Native PostgreSQL 16 startup
+and cleanup passed in the hosted run recorded below; local Windows native
+startup was not run.
 
 ## Experiment
 
@@ -133,13 +136,13 @@ pressure. Existing `services/api/tests/neon-adapter.test.ts` mocks the Neon
 HTTP transaction ordering and timeout SQL; it does not measure those effects.
 A PGlite/SQL emulator is not a substitute for native concurrent PostgreSQL.
 
-Authoring environment: Node v22.16.0, no native PostgreSQL/initdb/pg_ctl or
-Docker, GitHub DNS unavailable and locked Node dependencies unavailable in
-local runtime. GitHub source read through the connector at pinned main.
-Dependency-free checks and JS syntax checks executed; real PostgreSQL
-benchmark, migrated integration suite, Windows native startup, and Neon HTTP
-acceptance **not run**. No baseline/mixed latency, throughput, pool or timeout
-numbers are claimed. Do not activate the dashboard based on this patch.
+Authoring environment (historical): Node v22.16.0, no native
+PostgreSQL/initdb/pg_ctl or Docker, GitHub DNS unavailable and locked Node
+dependencies unavailable in local runtime. Dependency-free checks and JS syntax
+checks executed there; the real PostgreSQL benchmark was not run there. The
+hosted run below supplies native PostgreSQL evidence; the migrated integration
+suite, Windows native startup, and Neon HTTP acceptance remain **not run**. Do
+not activate the dashboard based on this patch.
 
 ## Hosted native acceptance (opt-in by PR paths)
 
@@ -166,8 +169,31 @@ software, shell isolation or PostgreSQL performance. The existing independent
 fixture oracle and bounded ownership/measurement controls still run separately
 with `node verification/dashboard-load/check.mjs`.
 
-Hosted PostgreSQL: **NOT RUN** until this exact workflow is tested on the
-current merged tree. Hosted PostgreSQL 16 timings are not directly comparable
-to PostgreSQL 17.12, and do not establish Windows, Neon HTTP, production or a
-performance SLO. Zero shared-pool headroom remains a failed isolation claim
-regardless of passing evidence-integrity checks.
+Hosted run on 2026-12-20: workflow run `50595500909`, job `156118507174`,
+head `32bab187d123ed24f90b75b1bc4e0e0d6aa05cb2`, evaluated merged tree
+`683c85c09bb3451a42139b67b9dc31828da9df78`, Ubuntu 24.04, Node 22, PostgreSQL
+`16.16 (Ubuntu 16.16-1.pgdg24.04+1)`. `check.mjs` and `benchmark.mjs` exited
+0; the job verified `measurement_valid == true` and `activation_approved ==
+false`, all three pairs were valid, and every deterministic probe passed
+(private 503 denial, denied plan skipped, SQLSTATE 57014 after the 4-second
+timeout, ingestion accepted while both slots held, both slots recovered, no
+timeout or other report outcome).
+
+Observed mixed-vs-baseline results (synthetic, 5,000 new events per arm):
+
+| Pair | Ingestion p50 ratio | p95 ratio | throughput ratio | mixed min shared-pool headroom | mixed report outcomes (ok / capacity / pre-adapter 503) |
+|---|---:|---:|---:|---:|---|
+| 1 | 1.274 | 1.269 | 0.823 | 0 | 185 / 114 / 54 of 353 |
+| 2 | 1.354 | 1.532 | 0.662 | 0 | 199 / 128 / 63 of 390 |
+| 3 | 1.349 | 1.532 | 0.710 | 0 | 204 / 125 / 66 of 395 |
+
+All mixed arms sampled both advisory slots with active ingestion, server
+connection headroom was 12, and ingestion did not fail or reject events.
+However every mixed arm hit **zero shared-pool headroom**, with capacity
+refusals and higher ingestion latency/lower throughput. Under the acceptance
+rule above this is **not a passed workload-isolation claim** and does not
+approve dashboard activation or any SLO. Hosted PostgreSQL 16 timings are not
+directly comparable to PostgreSQL 17.12 and do not establish Windows, Neon
+HTTP or production behavior. No artifact was uploaded; the receipt appears
+only in the job log. A later head of this PR reruns the workflow; its numbers
+may differ and must be read on their own.
