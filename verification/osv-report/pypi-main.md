@@ -49,6 +49,26 @@ not mapped speculatively to registry artifacts. This verifies coverage only
 for the given archive, not upstream advisory completeness, applicability to
 a deployed environment, or the absence of vulnerabilities.
 
+The PyPI verifier logs a fixed line of aggregate diagnostics whenever it
+verifies an intact archive and receipt, including when all counts are zero.
+The ten categories cover wildcard/opaque/conflicting identity, GIT/SEMVER/
+limit/timeline/range-version handling, explicit-version format and absent
+selectors. These count distinct advisory records per category, not affected
+entries, packages or raw advisory IDs. A record can contribute to multiple
+categories, but the same category across its affected entries counts only
+once. The existing `unresolved` total still counts unresolved affected entries.
+An explicit null, non-string, blank or unparseable locator is opaque,
+as is a same-name locator with an unsupported selector. A missing locator
+is not evidence of a problem. Conflict requires a different bounded PyPI
+name or a bounded, syntactically identifiable incompatible package type.
+A generic locator does not identify an incompatible ecosystem by itself.
+This conservative classification is diagnostic only; it does not accept
+unsupported locators or change the independent matching rules. The diagnostic includes no advisory IDs,
+package names, versions, exception text or other input-derived strings.
+Archive/receipt integrity checks, tuple matching, exit status and coverage
+claims are unchanged; seeing zero matches or a nonzero reason count does not
+imply a clean scan.
+
 ## Reproduce
 
 ```sh
@@ -71,6 +91,15 @@ malformed/oversized locators, foreign ecosystem conflicts and unrelated
 packages. A separate positive scanner match plus three deliberate mutations
 (early name-only filtering, early ecosystem-only filtering, and slicing
 before recognizing a padded type) verify the guard against false agreement.
+Every diagnostic category has a literal known answer independent of the
+verifier. Multi-entry and multi-record fixtures verify category deduplication
+per advisory, same-name unsupported selectors remain opaque, and receipt and
+verdict stay unchanged with diagnostics enabled or disabled. Known positive
+tuples are retained in an incomplete scan. The synthetic shell runner also
+verifies exit 2 and its exact aggregate reason without exposing input
+markers. A 72-case literal archive matrix varies locator shape and declared
+package name or ecosystem independently, including explicit null/malformed
+values, bounded foreign types, known match controls, and absent locators.
 
 To exercise the actual Bash runner plus isolated verifier against inert
 synthetic Git, download, and Docker adapters, provide a local copy of the

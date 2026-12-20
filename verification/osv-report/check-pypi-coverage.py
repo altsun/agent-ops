@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Bounded applicability, receipt, and actual workflow checks for PyPI main OSV."""
+from collections import Counter
 from datetime import datetime, timezone
 import email.utils
 import itertools
@@ -349,6 +350,163 @@ class Policy(unittest.TestCase):
         print(f"{len(cases) + len(foreign)} independently labelled PyPI identity controls; three mutants rejected")
 
 
+    def test_sanitized_categories_preserve_verdict_and_counts(self):
+        # Literal independently specified output/order; input markers must
+        # never be interpolated, even on matching or overlapping records.
+        labels = ("identity_wildcard", "identity_opaque", "identity_conflict",
+                  "range_git", "range_semver", "range_limit", "range_timeline",
+                  "range_version_format", "explicit_version_format", "format_no_selectors")
+        keep = advice("INPUT-ID-KEEP", "example-pkg", exact=("1.2",))
+        other = advice("INPUT-ID-OTHER", "ignored-marker", exact=("1.2",))
+        cases = [
+            advice("INPUT-ID-WILD", "*", exact=("1.2",)),
+            advice("INPUT-ID-OPAQUE", "outside", purl="pkg:pypi/%4"),
+            advice("INPUT-ID-CONFLICT", "outside", purl="pkg:pypi/example-pkg"),
+            advice("INPUT-ID-GIT", "example-pkg", events=({"introduced": "0"},)),
+            advice("INPUT-ID-SEMVER", "example-pkg", events=({"introduced": "0"},)),
+            advice("INPUT-ID-LIMIT", "example-pkg", events=({"introduced": "0"}, {"limit": "*"})),
+            advice("INPUT-ID-TIMELINE", "example-pkg", events=({"introduced": "3"}, {"fixed": "2"})),
+            advice("INPUT-ID-RANGE", "example-pkg", events=({"introduced": "not pep marker"},)),
+            advice("INPUT-ID-VERSION", "example-pkg", exact=("not pep marker", "second bad value")),
+            advice("INPUT-ID-NONE", "example-pkg"),
+        ]
+        for i, style in ((3, "GIT"), (4, "SEMVER")):
+            cases[i]["affected"][0]["ranges"][0]["type"] = style
+        overlap = advice("INPUT-ID-OVERLAP", "example-pkg", exact=("1.2", "not pep marker"),
+                         events=({"introduced": "0"}, {"limit": "*"}))
+        stage = report.scanner_manifest("uv.lock", LOCK)
+        digest = lambda value: hashlib.sha256(value).hexdigest()
+
+        def render(values):
+            return "PyPI incomplete categories (advisories; may overlap): " + "; ".join(
+                f"{label}={value}" for label, value in zip(labels, values)
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "fixtures.zip"
+            def evaluate(rows, hits):
+                data = zip_bytes(rows)
+                db.write_bytes(data)
+                args = (LOCK, stage, db, scanner(hits), 0, STAMP, int(bool(hits)),
+                        (digest(LOCK), digest(stage), digest(data)), NOW, Version)
+                diagnostics = Counter()
+                result = coverage.verify(*args, gap_counts=diagnostics)
+                self.assertEqual(result, coverage.verify(*args))
+                return result, coverage.diagnostic_line(diagnostics)
+            for index, fixture in enumerate(cases):
+                with self.subTest(category=labels[index]):
+                    (label, stats), diagnostic = evaluate([other, fixture], {})
+                    self.assertEqual((label, stats["unresolved"], stats["missing"], stats["extra"]),
+                                     ("MISMATCH OR UNSUPPORTED", 1, 0, 0))
+                    self.assertEqual(diagnostic, render([int(i == index) for i in range(10)]))
+            hits = {("example-pkg", "1.2.0"): ["INPUT-ID-KEEP", "INPUT-ID-OVERLAP"]}
+            (label, stats), diagnostic = evaluate([keep, other, *cases, overlap], hits)
+            self.assertEqual((label, stats["unresolved"], stats["expected_tuples"], stats["scanner_tuples"],
+                              stats["missing"], stats["extra"]), ("MISMATCH OR UNSUPPORTED", 11, 2, 2, 0, 0))
+            self.assertEqual(diagnostic, render([1, 1, 1, 1, 1, 2, 1, 1, 2, 1]))
+
+            # A single JSON advisory can repeat the same affected entry or
+            # use more than one form for the same diagnostic category.
+            repeat = dict(overlap, id="INPUT-ID-REPEAT", affected=(
+                overlap["affected"] * 2 + cases[0]["affected"] * 2 + cases[2]["affected"] * 2
+                + cases[1]["affected"] * 2
+            ))
+            repeat_hits = {("example-pkg", "1.2.0"): ["INPUT-ID-REPEAT"]}
+            (label, stats), diagnostic = evaluate([other, repeat], repeat_hits)
+            self.assertEqual((label, stats["unresolved"], stats["expected_tuples"],
+                              stats["scanner_tuples"], stats["missing"], stats["extra"]),
+                             ("MISMATCH OR UNSUPPORTED", 8, 1, 1, 0, 0))
+            self.assertEqual(diagnostic, render([1, 1, 1, 0, 0, 1, 0, 0, 1, 0]))
+            (label, stats), diagnostic = evaluate([other, repeat, cases[0]], repeat_hits)
+            self.assertEqual((label, stats["unresolved"]), ("MISMATCH OR UNSUPPORTED", 9))
+            self.assertEqual(diagnostic, render([2, 1, 1, 0, 0, 1, 0, 0, 1, 0]))
+
+            for selector in ("?file_name=marker.whl", "#marker", "@1.2"):
+                with self.subTest(same_name_selector=selector):
+                    identity = advice("INPUT-ID-SAME", "Example.Pkg", exact=("1.2",),
+                                      purl="pkg:pypi/Example_Pkg" + selector)
+                    (label, stats), diagnostic = evaluate([other, identity], {})
+                    self.assertEqual((label, stats["unresolved"], stats["expected_tuples"]),
+                                     ("MISMATCH OR UNSUPPORTED", 1, 0))
+                    self.assertEqual(diagnostic, render([0, 1] + [0] * 8))
+            # Different bounded names or irreconcilable ecosystem still
+            # conflict, even if the candidate selector is unsupported.
+            for ecosystem, name in (("PyPI", "outside"), ("npm", "Example.Pkg")):
+                identity = advice("INPUT-ID-DIFFERENT", name, exact=("1.2",),
+                                  purl="pkg:pypi/Example_Pkg?file_name=marker.whl", environment=ecosystem)
+                (label, stats), diagnostic = evaluate([other, identity], {})
+                self.assertEqual((label, stats["unresolved"], stats["expected_tuples"]),
+                                 ("MISMATCH OR UNSUPPORTED", 1, 0))
+                self.assertEqual(diagnostic, render([0, 0, 1] + [0] * 7))
+            (label, stats), diagnostic = evaluate([other], {})
+            self.assertEqual((label, stats["unresolved"]), ("TUPLE AGREEMENT FOR SUPPLIED SNAPSHOT", 0))
+            self.assertEqual(diagnostic, render([0] * 10))
+        print("all ten diagnostic categories independently labelled; record-level dedup, opaque selectors and verdict invariance verified")
+
+
+    def test_identity_diagnostic_matrix_against_literal_archive_oracle(self):
+        # Each expectation is a literal outcome of the policy, independently
+        # enumerated for locked name, outside name, and foreign ecosystem.
+        # (unresolved, known tuples, wildcard, opaque, conflict)
+        none, hit, opaque, conflict = ((0, 0, 0, 0, 0), (0, 1, 0, 0, 0),
+                                       (1, 0, 0, 1, 0), (1, 0, 0, 0, 1))
+        absent = object()
+        outside = advice("TEST-ACTIVE", "unrelated", exact=("9",))
+        cases = (
+            ("absent", absent, hit, none, none),
+            ("null", None, opaque, none, none),
+            ("number", 42, opaque, none, none),
+            ("bool", False, opaque, none, none),
+            ("array", ["pkg:npm/some-module"], opaque, none, none),
+            ("object", {"name": "pkg:pypi/example-pkg"}, opaque, none, none),
+            ("empty", "", opaque, none, none),
+            ("blank", " \t\u2003", opaque, none, none),
+            ("unknown format", "unknown:some-package", opaque, none, none),
+            ("foreign blank name", "pkg:npm/", opaque, none, none),
+            ("foreign malformed name", "pkg:npm/not valid", opaque, none, none),
+            ("foreign malformed escape", "pkg:npm/%Q1", opaque, none, none),
+            ("generic", "pkg:generic/example-pkg", opaque, none, none),
+            ("too large to establish a foreign identity", "pkg:npm/" + "x" * 520, opaque, none, none),
+            ("concrete foreign", "pkg:npm/some-module", conflict, none, none),
+            ("foreign namespace and selector", "pkg:npm/%40org/some-module@2.2", conflict, none, none),
+            ("typed PyPI no decodable name", "pkg:pypi/%Q1", opaque, opaque, opaque),
+            ("typed PyPI exact", "pkg:pypi/example-pkg", hit, conflict, conflict),
+            ("typed PyPI encoded", "pkg:pypi/EXAMPLE%2Dpkg", hit, conflict, conflict),
+            ("typed PyPI same name, noncanonical", " PKG:/pypi/example-pkg ", opaque, conflict, conflict),
+            ("typed PyPI same name, unsupported selector", "pkg:pypi/example-pkg#unknown", opaque, conflict, conflict),
+            ("typed PyPI other name", "pkg:pypi/offscope", conflict, none, none),
+            ("typed PyPI other name with unsupported selector", "pkg:pypi/offscope@2.1", conflict, none, none),
+            ("typed PyPI hidden", " " * 550 + "pkg:pypi/example-pkg", opaque, opaque, opaque),
+        )
+        stage = report.scanner_manifest("uv.lock", LOCK)
+        digest = lambda value: hashlib.sha256(value).hexdigest()
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "archive.zip"
+            for label, purl, locked, external, foreign in cases:
+                for ecosystem, name, expected in (("PyPI", "EXAMPLE.Pkg", locked),
+                                                 ("PyPI", "not-locked", external),
+                                                 ("npm", "EXAMPLE.Pkg", foreign)):
+                    with self.subTest(locator=label, ecosystem=ecosystem, name=name):
+                        row = advice("TEST-KEY", name, exact=("1.2",), environment=ecosystem)
+                        if purl is not absent:
+                            row["affected"][0]["package"]["purl"] = purl
+                        data = zip_bytes([outside, row])
+                        db.write_bytes(data)
+                        hits = {("example-pkg", "1.2.0"): ["TEST-KEY"]} if expected[1] else {}
+                        args = (LOCK, stage, db, scanner(hits), 0, STAMP, int(bool(hits)),
+                                (digest(LOCK), digest(stage), digest(data)), NOW, Version)
+                        counters = Counter()
+                        verdict, stats = coverage.verify(*args, gap_counts=counters)
+                        self.assertEqual((verdict, stats), coverage.verify(*args))
+                        self.assertEqual((stats["unresolved"], stats["expected_tuples"],
+                                          counters["identity_wildcard"], counters["identity_opaque"],
+                                          counters["identity_conflict"]), expected)
+                        self.assertEqual((stats["missing"], stats["extra"]), (0, 0))
+                        self.assertEqual(verdict, "MISMATCH OR UNSUPPORTED" if expected[0]
+                                         else "TUPLE AGREEMENT FOR SUPPLIED SNAPSHOT")
+        print(f"{3 * len(cases)} literal archive controls for locator shape and ecosystem")
+
+
 # Real shell/isolated Python entrypoint test, with injectable network/container
 # operations confined to a synthetic local fixture. Optional in ordinary CI:
 # with a locally available exact wheel it needs no live network.
@@ -417,7 +575,9 @@ class Runner(unittest.TestCase):
         self.assertEqual(hashlib.sha256(wheel.read_bytes()).hexdigest(), coverage.WHEEL_SHA)
         clean = advice("TEST-OTHER", "outside", exact=("1.2",))
         found = advice("TEST-FINDING", "example-pkg", exact=("1.2",))
+        opaque = advice("INPUT-ID-RUNNER-NO-LEAK", "example-pkg", exact=("invalid version marker",))
         scenarios = {
+            "opaque": (2, "NO MATCHES (ADVISORY MATCH COVERAGE UNVERIFIED)", [clean, opaque], {}),
             "clean": (0, "NO KNOWN FINDINGS", [clean], {}),
             "findings": (0, "FINDINGS", [found], {("example-pkg", "1.2.0"): ["TEST-FINDING"]}),
             "mismatch": (2, "NO MATCHES (ADVISORY MATCH COVERAGE UNVERIFIED)", [found], {}),
@@ -469,6 +629,11 @@ class Runner(unittest.TestCase):
                     self.assertIn("--network=none", scans[0])
                     self.assertIn("--read-only", scans[0])
                 self.assertNotIn("must-not-leak-fixture", proc.stdout + proc.stderr)
+                self.assertNotIn("INPUT-ID-RUNNER-NO-LEAK", proc.stdout + proc.stderr)
+                self.assertNotIn("invalid version marker", proc.stdout + proc.stderr)
+                if scenario in ("clean", "opaque"):
+                    self.assertIn("PyPI incomplete categories (advisories; may overlap): ", proc.stdout)
+                    self.assertIn(f"explicit_version_format={int(scenario == 'opaque')}", proc.stdout)
                 self.assertEqual(proc.stderr, "")
                 self.assertIn("package-lock.json: NOT SCANNED", proc.stdout)
                 self.assertEqual(proc.returncode, want_status, proc.stdout)
@@ -477,7 +642,7 @@ class Runner(unittest.TestCase):
                 invoke(scenario)
             with self.assertRaises(AssertionError):
                 invoke("mismatch", original.replace('exit "$((incomplete * 2))"', "exit 0"))
-            print("actual Bash/isolated-Python entrypoint: 7 synthetic runs; false-clean mutation rejected")
+            print("actual Bash/isolated-Python entrypoint: 8 synthetic runs; false-clean mutation rejected")
 
 
 if __name__ == "__main__":
