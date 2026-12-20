@@ -252,6 +252,42 @@ def scheduler_uninstall(dry_run: bool = True) -> None:
     typer.echo(json.dumps(manage_task("uninstall", settings.device_id, dry_run=dry_run)))
 
 
+@scheduler.command("install-dsh")
+def scheduler_install_dsh(executable: Path, sessions_root: Path | None = None,
+                          data_dir: Path | None = None, node: Path | None = None,
+                          dry_run: bool = True) -> None:
+    """Install the separate owner-account five-minute DSH import task."""
+    from agentops.dsh_import import default_sessions_root
+    from agentops.scheduler import manage_dsh_task
+
+    selected_data = (data_dir or data_root()).resolve()
+    selected_root = (sessions_root or default_sessions_root()).resolve()
+    try:
+        settings = load_settings(selected_data)
+        result = manage_dsh_task(
+            "install", settings.device_id, executable.resolve(),
+            sessions_root=selected_root, data_dir=selected_data,
+            node=node.resolve() if node is not None else None, dry_run=dry_run)
+    except (OSError, ValueError) as error:
+        raise typer.BadParameter(str(error)) from None
+    typer.echo(json.dumps(result))
+
+
+@scheduler.command("status-dsh")
+def scheduler_status_dsh(data_dir: Path | None = None) -> None:
+    from agentops.scheduler import manage_dsh_task
+    settings = load_settings((data_dir or data_root()).resolve())
+    typer.echo(json.dumps(manage_dsh_task("status", settings.device_id, dry_run=False)))
+
+
+@scheduler.command("uninstall-dsh")
+def scheduler_uninstall_dsh(dry_run: bool = True, data_dir: Path | None = None) -> None:
+    from agentops.scheduler import manage_dsh_task
+    settings = load_settings((data_dir or data_root()).resolve())
+    typer.echo(json.dumps(manage_dsh_task(
+        "uninstall", settings.device_id, dry_run=dry_run)))
+
+
 @config.command("sync")
 @app.command("sync")
 def config_sync(catalog: Path, project: Path = Path("."), dry_run: bool = True,
@@ -333,6 +369,35 @@ def init(slug: str = "project", billing_mode: str = "unknown",
 @app.command()
 def status() -> None:
     typer.echo(json.dumps(Outbox(data_root()).status()))
+
+
+@app.command("import-dsh")
+def import_dsh(
+        root: Annotated[Path | None, typer.Option(
+            "--root", help="Explicit DSH sessions directory.")] = None,
+        dry_run: Annotated[bool, typer.Option(
+            "--dry-run", help="Read and validate without writing the outbox.")] = False,
+        node: Annotated[str | None, typer.Option(
+            "--node", help="Node executable for the local reader.")] = None,
+) -> None:
+    """Import DeepSeek Harness v4 session usage into the local outbox; never uploads."""
+    from agentops.dsh_import import default_sessions_root, import_dsh_sessions
+
+    data = data_root()
+    try:
+        settings = load_settings(data)
+    except (OSError, ValueError):
+        raise typer.BadParameter("setup_required") from None
+    outbox = Outbox(data)
+    if not dry_run and not outbox.path.exists():
+        raise typer.BadParameter("setup_required")
+    selected = root if root is not None else default_sessions_root()
+    try:
+        summary = import_dsh_sessions(outbox, settings.device_id, selected,
+                                      dry_run=dry_run, node=node)
+    except (OSError, ValueError) as error:
+        raise typer.BadParameter(str(error)) from None
+    typer.echo(json.dumps(summary, sort_keys=True))
 
 
 @app.command()

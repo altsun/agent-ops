@@ -52,3 +52,33 @@ config can now attribute `openai` or `deepseek`; unmatched pairs stay unknown.
 Synthetic outbox, PostgreSQL ingestion and full E2E tests pass. DeepSeek usage is
 collected but remains unpriced until peak/off-peak and holiday pricing can be
 represented exactly. Live DeepSeek callback capture remains unverified.
+
+2026-12-19 DeepSeek Harness import: added explicit offline import of committed
+token usage from local DSH 0.3.0-rc.4 v4 session logs into the local outbox,
+with a bounded allowlisted Node reader, disjoint-bucket token normalization,
+deterministic source IDs for idempotent replay, inherited fork-prefix
+exclusion, and fixed-code diagnostics. A local Windows smoke import queued
+usage from the registered agent-ops workspace sessions. This is normalized
+import, not an installed DSH live hook/plugin, automatic collector, cloud
+delivery, or proof of provider billing. See docs/deepseek-harness.md.
+
+2026-12-19 DSH polling automation: added a separately owned Windows Task
+Scheduler task (`agent-ops-dsh-<device-id>`) that runs `agentops import-dsh`
+every five minutes through the existing windowless launcher, with explicit
+`AGENTOPS_DATA_DIR`/sessions-root/node arguments, `IgnoreNew`, StartWhenAvailable,
+least privilege and a four-minute limit. With explicit user permission the
+task was installed for the current owner and a manual trigger returned 0 and
+queued new events (pending 184 -> 220, no spool). This is polling only; there
+is no DSH live plugin/hook, no cloud sync credential/deployment, and no
+reboot/logon or multi-device guarantee. The generated task XML no longer has an
+encoding declaration, which real Task Scheduler registration rejected as
+malformed. See docs/deepseek-harness.md and docs/validation.md.
+
+2026-12-20 formal verification follow-up: the DSH import's earlier
+`NOT APPLICABLE` note was insufficient under L3. Added
+`verification/dsh-import/check.py` with bounded exhaustive checks for token
+normalization (123,532 inputs against an independent set-based oracle), a
+25-state idempotent replay model, and a 15-pair scheduler ownership model,
+plus non-vacuity witnesses and targeted mutation controls with no surviving
+mutants. These are bounded models, not an unbounded implementation proof;
+tests/test_dsh_verification.py runs the checker in the Python suite.

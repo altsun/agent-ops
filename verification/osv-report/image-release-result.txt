@@ -1,0 +1,16 @@
+oracle positive control npm: 7 pins, 3 expected matches
+oracle positive control PyPI: 12 pins, 5 expected matches
+negative verifier controls rejected 16/16 (engine not used for these controls)
+bounded verifier PASS: 4224 inventory subsets and 40 advisory subsets
+actual npm: engine status 1, stdout 5413 bytes, stderr 0 bytes
+actual npm PASS: exact 7 inventory tuples, exact 3 advisory tuples
+  npm agentops-fixture-npm-explicit 1.2.3 TEST-OSV-NPM-EXACT
+  npm agentops-fixture-npm-range 1.0.0 TEST-OSV-NPM-RANGE
+  npm agentops-fixture-npm-range 1.9.9 TEST-OSV-NPM-RANGE
+actual PyPI: engine status 1, stdout 8875 bytes, stderr 0 bytes
+actual PyPI PASS: exact 12 inventory tuples, exact 5 advisory tuples
+  PyPI agentops-fixture-py-explicit 1.2.3 TEST-OSV-PY-EXACT
+  PyPI agentops-fixture-py-inclusive 1.0 TEST-OSV-PY-LAST
+  PyPI agentops-fixture-py-inclusive 1.0.post1 TEST-OSV-PY-LAST
+  PyPI agentops-fixture-py-range 1.0.0 TEST-OSV-PY-RANGE
+  PyPI agentops-fixture-py-range 1.9.9 TEST-OSV-PY-RANGE

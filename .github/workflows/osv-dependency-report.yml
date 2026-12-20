@@ -1,0 +1,54 @@
+name: OSV dependency report (advisory)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'package-lock.json'
+      - '.github/workflows/osv-dependency-report.yml'
+      - 'scripts/report-osv.sh'
+      - 'verification/osv-report/report.py'
+      - 'verification/osv-report/npm-coverage.py'
+      - 'verification/osv-report/check-main-policy.py'
+permissions:
+  contents: read
+concurrency:
+  # Separate manual runs from each exact automatic main revision.
+  group: ${{ github.event_name == 'push' && format('osv-dependency-report-{0}', github.sha) || 'osv-dependency-report' }}
+  cancel-in-progress: false
+jobs:
+  report:
+    if: github.repository == 'altsun/agent-ops' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7 (existing pinned checkout)
+        with:
+          persist-credentials: false
+      - name: Check report policy and controls
+        run: python3 verification/osv-report/check.py
+      - name: Report advisories for the two pinned manifests
+        shell: bash
+        run: bash scripts/report-osv.sh
+  npm-main:
+    name: npm advisory report on main
+    if: github.repository == 'altsun/agent-ops' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Require exact main push before checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          [ "${GITHUB_REPOSITORY-}:${GITHUB_REF-}:${GITHUB_EVENT_NAME-}" = 'altsun/agent-ops:refs/heads/main:push' ]
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7 (existing pinned checkout)
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Check report policy and controls
+        run: python3 verification/osv-report/check.py
+      - name: Verify exact main routing
+        run: python3 verification/osv-report/check-main-policy.py
+      - name: Report advisories for the pinned npm inventory
+        shell: bash
+        run: bash scripts/report-osv.sh --npm-only

@@ -335,3 +335,179 @@ surface, since delivery idempotency only applies to matching event IDs.
 - No live DeepSeek provider request, production migration, deployment, global hook
   or scheduled task was installed. Unit attribution uses official hook structure
   plus isolated local config; a real DeepSeek hook capture remains a release gate.
+
+## DeepSeek Harness usage import (2026-12-19)
+
+Verification risk: **L3 High**. The change reads local untrusted session logs,
+adds a privacy boundary around prompt/response content, and feeds token counts
+that later enter financial cost reporting. It does not change PostgreSQL cost
+calculation, authentication, deployment, or the existing Codex capture path.
+Intended behavior: an explicit offline command imports only allowlisted DSH v4
+usage metadata into the existing SQLite outbox; unknown usage, unregistered
+projects, corrupt logs and fork prefixes fail closed without leaking content.
+Acceptance: schema/validator accepts `agent_provider=deepseek_harness`; DSH
+disjoint buckets map to complete canonical prompt accounting; repeat import is
+idempotent with stable IDs; no prompt/response/path bytes reach the event;
+Node+zstd reading works against isolated synthetic logs; the installed DSH
+version's real session store can be read locally.
+
+Invariant-to-evidence mapping:
+
+- **Provider contract**: `tests/test_dsh_import.py` and the generated validator
+  test in `services/api/tests/contract.test.ts` accept only the reviewed
+  `deepseek_harness` provider alongside `codex`; `other_harness` and `null`
+  are rejected. The JSON Schema is regenerated from `scripts/define-contract.py`
+  and the compiled TypeScript validator is regenerated from that schema.
+- **Token accounting**: pure mapping tests use expected values derived
+  independently from the installed DSH `0.3.0-rc.4` `TokenUsage` contract and
+  `dsh-token-meter` turn-usage rules (disjoint buckets, total consistency,
+  optional cache fields unknown, reasoning subset). Positive, zero, cache
+  read/write, missing-total, unknown-cache, inconsistent-total, reasoning
+  overflow and overflow-limit cases are covered. No test derives expectations
+  from the importer implementation.
+- **Truthful unknowns**: missing `usage`, malformed usage and external provider
+  routes produce `null` usage or `null` provider/model attribution rather than
+  zero or guessed providers. Attempts with reported usage retain failed status.
+- **Privacy boundary**: synthetic sessions embed distinctive prompt, reasoning,
+  response, replay-state and tool-content markers. Reader and outbox assertions
+  prove the markers, source path, raw route provider, raw stream keys and
+  content do not enter stored JSON. The real local import was also scanned for
+  the same structural markers without printing any session content.
+- **Durability/idempotency**: real SQLite outbox tests cover first import,
+  back-to-back re-import (`events_captured=0`, duplicates counted, unchanged
+  payload), dry-run with no writes, unregistered-project skip, corrupt and
+  unsupported logs, fork-prefix exclusion, seeded-log missing-cut skip and
+  deterministic event IDs. A changed payload for an existing deterministic ID
+  is refused as `dsh_event_id_conflict` instead of overwriting.
+- **Real interface**: the Node reader was exercised through Python subprocesses
+  with raw and zstd-compressed isolated v4 logs. A local Windows smoke run
+  against installed DeepSeek Harness `0.3.0-rc.4` scanned 15 v4 files. At the
+  recorded snapshot it queued 166 pending events from three sessions whose cwd
+  resolved to the registered agent-ops manifest; 38 records from other
+  workspaces were skipped as unregistered, with no plaintext path in the
+  summary. The second of two back-to-back runs captured zero and reported all
+  166 as duplicates; the outbox held 166 pending rows and no spool files.
+  The local outbox lives under ignored `.local/dsh-client`; it was not synced.
+
+Executed commands and results (Windows, Python 3.12, SQLite 3.42, plain Node
+v26.13.0, post-change working tree):
+
+- `python -m pytest -q -p no:cacheprovider tests/test_dsh_import.py` →
+  **39 passed**.
+- `python -m pytest -q -m "not e2e"` → **586 passed, 14 skipped, 3 deselected,
+  59 subtests passed** (the skips are existing environment/optional checks).
+- `python -m ruff check src tests` → **passed**; `python -m mypy` → **passed**
+  (22 source files).
+- `npm ci` (to sync the updated main lockfile) → exit 0; `npm test` → **35
+  passed, 24 database tests skipped** plus **6/6** dashboard/Node verifier
+  suites passed; `npm run typecheck` → exit 0; `npm run build` → exit 0.
+- `agentops import-dsh --dry-run` and real `agentops import-dsh` against the
+  installed DSH session root → summary above; `agentops status` reported
+  `pending=166`, `spool_count=0`, no storage warning.
+- `uv build --wheel -o .local/dsh-wheel-check` → exit 0; the built wheel
+  contains `agentops/dsh_import.py`, `agentops/dsh_session_reader.mjs`, and the
+  updated canonical schema with `deepseek_harness`.
+
+Formal verification: the earlier `NOT APPLICABLE` assessment was insufficient
+under the L3 policy because bounded token arithmetic and deterministic replay
+are formalizable high-risk invariants. It was withdrawn and replaced by the
+bounded models in `verification/dsh-import/check.py` and its detailed
+specification in `verification/dsh-import/README.md`. `python
+verification/dsh-import/check.py` exited 0 with: 123,532 bounded token inputs
+matching an independent set-based DSH oracle (0 mismatches); four targeted
+token mutants rejected with 1,355 / 8,116 / 4,318 / 4,512 counterexamples and
+no survivors; all 25 reachable idempotency states and 8 actions explored with
+all three outcomes (captured, duplicate, conflict) reachable and explicit
+witnesses; three replay mutants rejected (overwrite capture time, overwrite on
+conflict, duplicate creates a row) and no survivors. Non-vacuity witnesses
+include accepted complete/unknown-cache/zero/`MAX`-boundary usage, rejected
+inconsistent/reasoning-over-output/insufficient-cache usage, the three replay
+outcomes, and safe/unsafe scheduler ownership transitions. Method: bounded
+model checking plus mutation negative controls, not an unbounded proof or
+proof-assistant certificate. Independent oracle derivation: DSH's installed
+`TokenUsage` JSDoc and token-meter equations (set-based candidate complete
+prompts), not a second copy of the Python branches or values derived from its
+output. Shared assumptions: DSH's disjoint-bucket accounting is truthful and
+the deterministic UUIDv5 ID / duplicate comparison mirrors the model; a real
+provider billing receipt is not verified. Limits: finite representative bounds
+(0..3, `MAX-1`, `MAX`), no concurrency/crash proof, Windows-only smoke
+evidence, Node v26.13.0 rather than the minimum zstd-capable Node 22.15, no
+live DSH plugin/hook, no cloud sync, and no local PostgreSQL/E2E run (the
+generated validator contract test ran; DB integration tests were skipped).
+Opt-in scheduled polling is separately recorded below. DeepSeek pricing
+remains unpriced or prototype-only; this change seeds no prices.
+
+## DeepSeek Harness automatic polling task (2026-12-20)
+
+Verification risk: **L3 High**. A persistent Windows Task Scheduler entry is
+new local automation and executes a local import every five minutes for the
+signed-in owner. It does not add network, authorization, cloud deployment, or
+financial calculation. Intended behavior: an explicitly permitted, separately
+owned owner task runs `import-dsh` every five minutes with the chosen data
+directory/sessions root/Node, hidden and without overlap; previews never
+register or execute anything; unowned tasks are refused. Acceptance: generated
+XML has the expected paths/arguments/repetition/principal; the existing sync
+task and hooks are unchanged; a real Windows registration succeeds only after
+the encoding issue is fixed; a manual trigger and a scheduled trigger both
+return 0 and add new pending events with no spool file.
+
+Evidence mapping:
+
+- **Ownership and preview**: `tests/test_scheduler.py` covers dry-run
+  `manage_dsh_task`/`dsh_task_script` for the separately named
+  `agent-ops-dsh-<device>` task, owned-description refusal, uninstall/status
+  scripts, bad identity/action rejection, missing parameters, and the Typer
+  `scheduler install-dsh` preview using an explicit initialized data dir.
+  `subprocess.run` is monkeypatched to fail if preview executes a task.
+- **Action contract**: `tests/test_install_plan.py` asserts the exact
+  `pythonw -m agentops.background --env AGENTOPS_DATA_DIR=... <agentops.exe>
+  import-dsh --root ... --node ...` argv, `PT5M` interval, `PT4M` limit,
+  `IgnoreNew`, `StartWhenAvailable`, `InteractiveToken`, `LeastPrivilege`,
+  optional `--node`, and rejection of relative/missing roots or uninitialized
+  data dirs. The XML encoding-declaration regression is asserted so the
+  in-memory `Register-ScheduledTask -Xml` form stays registrable.
+- **Environment launcher**: `tests/test_background.py` keeps the existing
+  no-environment behavior intact and verifies leading `--env NAME=value`
+  overrides reach the child while inherited values and later command arguments
+  (including a literal `--env`) are preserved. Malformed override names are
+  rejected with a fixed error.
+- **Real Windows smoke (explicit user permission)**: preview first; a first
+  registration attempt failed because Task Scheduler rejected the XML encoding
+  declaration as malformed. Removing the declaration (covered by the
+  regression assertion) made registration succeed. The installed task is
+  `agent-ops-dsh-<device-id>`, `Ready`, with the installed venv's
+  `pythonw.exe` action, `AGENTOPS_DATA_DIR` pointing to the ignored local
+  client, and explicit sessions root/Node path. No Codex sync task existed or
+  was installed; no hooks/trust were changed.
+- **Execution**: after a manual `Start-ScheduledTask`, `LastTaskResult` changed
+  from never-run to `0`, `LastRunTime` was 00:03:57 +07, and pending outbox
+  rows grew 184 -> 220 with `spool_count=0`. Without another manual action, the
+  five-minute trigger ran at 00:05:01 +07 with `LastTaskResult=0`,
+  `NextRunTime=00:10:00 +07`, pending 220 -> 227, and `spool_count=0`; no
+  storage warning. This confirms one automatic interval, not reboot/logon,
+  locked-session, missed-run or multi-device behavior.
+- **Formal verification**: the same `verification/dsh-import/check.py` contains
+  an exhaustive scheduler ownership model over 3 states x 5 operations (15
+  pairs). It verifies previews never mutate state, a foreign task is never
+  modified/removed and its non-preview operations are refused, install reaches
+  owned from absent/owned, uninstall reaches absent from owned/absent, and
+  status preserves state. Witnesses reach every state and the install,
+  uninstall, status, preview, foreign-refusal and idempotence paths. Two
+  mutants (remove owner guard; preview mutates) were both rejected with
+  counterexamples `foreign/apply_install` and `absent/preview_install`; no
+  survivors. This is a bounded transition model of the ownership logic, not a
+  proof of Windows Task Scheduler or the PowerShell runtime.
+
+Executed commands/results after the scheduler changes (Windows, post-change
+working tree): `python -m pytest -q -p no:cacheprovider tests/test_install_plan.py
+tests/test_scheduler.py tests/test_background.py tests/test_cli.py` -> **43
+passed**; `tests/test_dsh_verification.py` -> **1 passed** (runs
+`verification/dsh-import/check.py`, exit 0); the full Python non-E2E suite
+including the new wrapper -> **596 passed, 14 skipped, 3 deselected, 59
+subtests passed**; `python -m ruff check src tests` -> passed; `python -m mypy`
+-> passed (22 files). `npm` checks were unchanged from the previous commit (no
+Node/schema changes in this step). The Task Scheduler
+queries require the normal signed-in user token (a low-integrity confined
+process is denied CIM access); the actual task itself runs under that owner
+token as intended. No network sync, cloud deployment, or production change was
+performed.

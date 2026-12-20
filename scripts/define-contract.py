@@ -36,7 +36,7 @@ event = obj({
     "event_kind": enum("model.request.finished", "session.started", "turn.stopped",
                        "session.ended", "session.interrupted"),
     "device_id": uuid, "project_id": uuid, "project_slug": text,
-    "agent_provider": {"const": "codex"},
+    "agent_provider": enum("codex", "deepseek_harness"),
     "model_provider": nullable(enum("openai", "deepseek")),
     **{key: nullable(text) for key in ["account_alias", "native_session_id", "native_turn_id",
        "native_agent_id", "native_attempt_id", "source_record_id"]},

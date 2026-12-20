@@ -12,6 +12,18 @@ Ruff and launcher mypy checks passed. A native `pythonw.exe` synthetic child
 returned exit code 7 through the launcher. The existing owner sync task action
 was updated and read back; a full scheduled production sync was not triggered.
 
+The opt-in DeepSeek Harness polling task uses the same windowless launcher but a
+separate owner task, `agent-ops-dsh-<device-id>`, repeating every five minutes.
+The launcher consumes leading `--env NAME=value` overrides (for example
+`AGENTOPS_DATA_DIR`) before the exact import command, preserves the inherited
+environment otherwise, ignores new instances while one runs, and has a
+four-minute execution limit. It only imports local DSH v4 logs into the local
+outbox; cloud sync remains a separate step. Preview with
+`agentops scheduler install-dsh ...`; apply only with `--no-dry-run` and
+explicit owner permission. `scheduler status-dsh --data-dir ...` reports task
+state, and uninstall previews by default. See
+[the DSH guide](deepseek-harness.md#automatic-polling-on-windows-opt-in-task-scheduler-task).
+
 `agentops setup` initializes the local schema once. Capture does not migrate or
 vacuum the DB. Schema v1 uses rollback journal and synchronous=FULL with 50 ms
 busy timeout. Contention writes a separate sanitized UUID spool file using the
