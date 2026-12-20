@@ -177,6 +177,13 @@ PostgreSQL performance. The existing independent fixture oracle and bounded
 ownership/measurement controls still run separately with
 `node verification/dashboard-load/check.mjs`.
 
+The offline check also passed all 256 exit statuses for the isolated checked
+Bash fragment, using a separate expected status and continuation-marker rule.
+Four fixed-answer ordering cases record a limit: if the receipt summary fails
+under `errexit` before the propagation line, its nonzero status can replace the
+benchmark's original nonzero status. The job still fails. This check runs no
+benchmark or PostgreSQL and does not prove hosted runner behavior.
+
 Hosted run on 2026-12-20: workflow run `50595500909`, job `156118507174`,
 head `32bab187d123ed24f90b75b1bc4e0e0d6aa05cb2`, evaluated merged tree
 `683c85c09bb3451a42139b67b9dc31828da9df78`, Ubuntu 24.04, Node 22, PostgreSQL

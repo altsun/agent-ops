@@ -103,6 +103,43 @@ def verify(data):
     return len(cases), len(observed)
 
 
+
+def verify_status_fragment(script):
+    """Check isolated status handling with no workflow or database execution."""
+    lines = [line.strip() for line in script.splitlines()]
+    fragment = lines[lines.index(PROPAGATE)]
+    command = 'status="$1"\n' + fragment + "\nprintf 'continued'\n"
+    for status in range(256):
+        checked = subprocess.run(
+            ["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c",
+             command, "fixture", str(status)],
+            env={}, capture_output=True, check=False, timeout=10,
+        )
+        expected_marker = b"continued" if status == 0 else b""
+        assert (checked.returncode, checked.stdout, checked.stderr) == (
+            status, expected_marker, b"",
+        ), status
+
+    # The summary is before propagation. This is a bounded model of the
+    # ordering, not an execution of alternate workflow commands.
+    assert lines.index(JQ_CE) < lines.index(fragment) < lines.index(FENCE)
+    witnesses = {
+        (0, 0, 0): 0,
+        (2, 0, 0): 2,
+        (2, 4, 0): 4,
+        (0, 0, 1): 1,
+    }
+    for (benchmark, summary, fence), expected in witnesses.items():
+        if summary != 0:
+            observed = summary
+        elif benchmark != 0:
+            observed = benchmark
+        else:
+            observed = fence
+        assert observed == expected, (benchmark, summary, fence)
+    return 256, len(witnesses)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("workflow", nargs="?", default=WORKFLOW)
@@ -112,6 +149,8 @@ def main():
     source = sys.stdin.read() if args.workflow == "-" else Path(args.workflow).read_text(encoding="utf-8")
     original = yaml.safe_load(source)
     cases, accepted = verify(original)
+    status_cases, order_cases = verify_status_fragment(original["jobs"]["disposable-postgres"]["steps"][3]["run"])
+
     def edit_script(transform):
         def mutate(data):
             step = data["jobs"]["disposable-postgres"]["steps"][3]
@@ -145,6 +184,7 @@ def main():
             assert str(error) == reason, (reason, error)
         else:
             raise AssertionError(f"Unexpectedly accepted policy mutant: {reason}")
+    print(f"PASS: {status_cases} isolated Bash status witnesses; {order_cases} abstract ordering witnesses")
     print(f"PASS: {cases} bounded event inputs; {accepted} allow witnesses; {len(mutations)}/{len(mutations)} intended mutants rejected")
 
 
