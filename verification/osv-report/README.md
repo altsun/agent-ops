@@ -1,4 +1,4 @@
-# Manual OSV dependency report (pilot)
+# OSV dependency reports (advisory)
 
 Risk: L3 for reporting integrity. This checks only official npm registry package
 and version pairs from the tracked root `package-lock.json` (v3) and official
@@ -10,8 +10,8 @@ Other sources and unsupported manifest shapes cause **NOT SCANNED**, not silent
 exclusions. The tracked lockfiles are not modified.
 
 Run **Actions → OSV dependency report (advisory) → Run workflow** on `main`
-only. Snyk, required status checks and deployment are unchanged. No automatic
-scans, SARIF, external credentials, artifact upload or package installation.
+only. Snyk, required status checks and deployment are unchanged. No SARIF,
+external credentials, artifact upload or package installation.
 The scanner container runs offline after fetching only the pinned image and
 public advisory data. A published timestamp no older than seven days and a
 readable, bounded ZIP with valid member CRCs are required. Each advisory must
@@ -53,8 +53,8 @@ python3 verification/osv-report/check.py
 The bounded verifier compares synthetic receipts to independent labels for the
 literal known inventories: all subsets/supersets over fixture keys, including
 one unknown key and alternate version, across supported and unsupported exit
-statuses. Complete zero-match and findings receipts are reachable; only reported findings
-can exit successfully. Independent
+statuses. In the legacy manual lane, a zero-match scanner receipt alone is not enough;
+only reported findings can exit successfully. Independent
 manifest fixtures cover npm aliases, scope, nested versions, exact bytes, and
 UV normalization, multiple versions and editable-root exclusion. Negative
 controls cover partial, foreign, empty and malformed evidence, registry and
@@ -62,5 +62,48 @@ artifact mismatch, unknown sources, and stale, corrupt or CRC-valid malformed
 archives. The archive controls also vary ecosystem, active status, and presence
 of usable version information independently. This is a bounded property of the reporting gate, not proof of analyzer/parser internals,
 resolution or runtime reachability, database completeness or availability.
-Standard Linux CI runs the synthetic and shell syntax checks only. The pinned
-engine and real public database are not exercised automatically.
+
+## Automatic npm-only report on main
+
+A push to the exact canonical `main` branch runs the existing pinned OSV image
+against `package-lock.json` when that lockfile or a watched scanner input changes.
+Unrelated pushes and PRs do not run the automatic report. Before checkout,
+a case-sensitive shell guard checks the exact repository, ref and event, even
+if the provider's job expression matches ignoring case. The automatic checkout
+uses the triggering SHA, not the mutable branch ref. Python is printed as
+**NOT SCANNED (automatic report covers npm only)**; the manual two-lock report
+is unchanged. Separate concurrency groups preserve manual serialization and
+keep an automatic push from displacing a manual run. The OSV report is not a
+required check or a deployment signal.
+
+The automatic npm report requires the same-run independent tuple comparison
+to agree on exact locked identity, advisory applicability and receipt against
+the same staged lockfile and database. It requires the existing inventory
+verdict and engine exit to agree too. **NO KNOWN FINDINGS** is scoped only to
+those npm identities and advisory snapshot; **FINDINGS** is advisory, not proof
+of absence elsewhere. Incomplete or inconclusive evidence exits nonzero. If the
+engine emitted findings but applicability coverage is unverified the job still
+shows the advisory observation and exits nonzero. No scanner error or missing
+coverage is converted into a passing check.
+
+```sh
+python3 verification/osv-report/check-main-policy.py
+python3 verification/osv-report/check-image.py --workflow .github/workflows/ci.yml --runner scripts/report-osv.sh
+```
+
+The finite routing checker reads the checked-in advisory workflow and compares
+every case in its event, repository, ref and changed-path domain with an
+independent literal authorization oracle. It exercises 6,030 combinations,
+executes the extracted Bash guard with 94 synthetic contexts, and rejects
+18 deliberately widened or altered policies, including changed case, a wrong
+event, an early checkout and a mutable checkout ref. CI's ordinary Linux
+client runs the bounded routing check before any reliance on the automatic
+report. The runner verifier executes the actual Bash entry point with inert
+Git, download and Docker tools, checking both report modes, observed fetches
+and manifest reads, and negative evidence controls. These models verify
+selected event cases and tested runner behavior, not GitHub delivery or the
+database's current completeness. GitHub's own changed-path limits can skip a
+matching file in a very large push, or admit a push whose diff cannot be
+computed; the manual workflow remains available to reconcile a missed report.
+The fixture does not write real lockfiles, fetch a live database, run Docker,
+or deploy.

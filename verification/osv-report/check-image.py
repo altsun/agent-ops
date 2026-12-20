@@ -368,6 +368,7 @@ def verify_ci_standalone_route(source):
     commands = (
         ("bash -n scripts/report-osv.sh", "syntax"),
         ("python3 verification/osv-report/check.py", "legacy"),
+        ("python3 verification/osv-report/check-main-policy.py", "main-routing"),
         ("python3 verification/osv-report/test-npm-coverage.py", "npm-standalone"),
     )
     # Run that exact YAML shell body with inert command functions. Flags, paths
@@ -380,6 +381,7 @@ python3() {
   [[ "$#" == 1 ]] || return 92
   case "$1" in
     verification/osv-report/check.py) printf 'legacy\n' ;;
+    verification/osv-report/check-main-policy.py) printf 'main-routing\n' ;;
     verification/osv-report/test-npm-coverage.py) printf 'npm-standalone\n' ;;
     *) return 93 ;;
   esac
@@ -399,7 +401,7 @@ python3() {
         incomplete = "\n".join(line for line in lines if line != command)
         demand(checked(incomplete) == (0, [item for item in expected if item != label]),
                f"standalone omission control for {label} changed the wrong commands")
-    print("Linux client test routing PASS: syntax, legacy and npm standalone; 3/3 omissions detected")
+    print("Linux client test routing PASS: syntax, legacy, main policy and npm standalone; 4/4 omissions detected")
 
 
 # A single inert executable is installed under four tool names in a sterile
@@ -423,6 +425,8 @@ if tool == "git":
     lock = ref if mode == "ls-tree" else args[-1].removeprefix("HEAD:")
     if lock not in {"uv.lock", "package-lock.json"}:
         raise ValueError("unexpected git manifest")
+    with (root / "input-argv.jsonl").open("a") as journal:
+        print(json.dumps(["git", lock]), file=journal)
     if mode == "ls-tree":
         print("100644 blob synthetic\t" + lock)
     elif mode == "show":
@@ -433,6 +437,8 @@ elif tool == "curl":
     ecosystem = args[-1].split("/")[-2]
     if ecosystem not in {"npm", "PyPI"}:
         raise ValueError("unexpected advisory ecosystem")
+    with (root / "input-argv.jsonl").open("a") as journal:
+        print(json.dumps(["curl", ecosystem]), file=journal)
     if ecosystem == "npm" and scenario == "missing":
         raise SystemExit(22)
     shutil.copyfile(root / "cache/osv-scalibr" / ecosystem / "all.zip",
@@ -471,7 +477,7 @@ elif tool == "docker":
                     email.utils.formatdate(0, usegmt=True) + "\n")
             if scenario == "diagnostics":
                 print("MUST-NOT-LEAK-TEST", file=sys.stderr)
-            if scenario == "mismatch":
+            if scenario in ("clean", "mismatch"):
                 for pkg in result["results"][0]["packages"]:
                     pkg["vulnerabilities"] = []
                 print(json.dumps(result))
@@ -524,6 +530,18 @@ def verify_runner_image_argv(runner, work_dir):
             for name, data in rows.items():
                 strict_archive.writestr(name, data)
         strict_zip = npm_zip.read_bytes()
+
+        # Independent no-findings control: keep active npm advisories but
+        # give them literal package identities absent from the locked domain.
+        with ZipFile(npm_zip, "w", compression=ZIP_DEFLATED) as clear_archive:
+            for i, (name, data) in enumerate(rows.items()):
+                entry = json.loads(data)
+                for affected in entry.get("affected", []):
+                    pkg = affected.get("package", {})
+                    if pkg.get("ecosystem") == "npm":
+                        pkg["name"] = f"outside-fixture-domain-{i}"
+                clear_archive.writestr(name, json.dumps(entry))
+        clear_zip = npm_zip.read_bytes()
         bins, tmp = root / "bin", root / "tmp"
         bins.mkdir()
         tmp.mkdir(mode=0o700)
@@ -539,24 +557,38 @@ def verify_runner_image_argv(runner, work_dir):
             "OSV_FIXTURE_ROOT": str(root),
         }
 
-        def run_candidate(source, scenario="pass"):
+        def run_candidate(source, scenario="pass", *, npm_only=False):
             journal = root / "docker-argv.jsonl"
+            inputs = root / "input-argv.jsonl"
             journal.unlink(missing_ok=True)
+            inputs.unlink(missing_ok=True)
             script = root / "runner.sh"
             script.write_text(source)
-            npm_zip.write_bytes(opaque_zip if scenario == "unsupported" else strict_zip)
-            result = subprocess.run(("/usr/bin/bash", str(script)),
+            npm_zip.write_bytes({"unsupported": opaque_zip, "clean": clear_zip}.get(scenario, strict_zip))
+            flags = ("--npm-only",) if npm_only else ()
+            result = subprocess.run(("/usr/bin/bash", str(script), *flags),
                                     env=dict(env, OSV_FIXTURE_SCENARIO=scenario), cwd=root,
                                     capture_output=True, stdin=subprocess.DEVNULL,
                                     text=True, timeout=20, check=False)
             demand(not result.stderr, f"synthetic runner leaked stderr: {result.stderr!r}")
             lines = result.stdout.splitlines()
-            demand(len(lines) == 3 and lines[0] == "uv.lock: FINDINGS", "PyPI output or coverage lane changed")
+            pypi = "uv.lock: NOT SCANNED (automatic report covers npm only)" if npm_only else "uv.lock: FINDINGS"
+            observed_inputs = [json.loads(row) for row in inputs.read_text().splitlines()]
+            expected_manifests = ("package-lock.json",) if npm_only else ("uv.lock", "package-lock.json")
+            expected_ecosystems = ("npm",) if npm_only else ("PyPI", "npm")
+            demand(observed_inputs == ([["git", lock] for lock in expected_manifests for _ in range(2)]
+                                       + [["curl", ecosystem] for ecosystem in expected_ecosystems]),
+                   "unexpected lock read or advisory fetch")
+            demand(len(lines) == 3 and lines[0] == pypi, "PyPI output or coverage lane changed")
             demand(lines[2].startswith("package-lock.json coverage:"), "missing npm coverage line")
             demand(all(token not in result.stdout for token in ("TEST-OSV-", "agentops-fixture", "MUST-NOT-LEAK-TEST")),
                    "coverage output leaked evidence payload")
             trace = [json.loads(line) for line in journal.read_text().splitlines()]
-            commands = ["pull", "run"] if scenario in ("missing", "stale") else ["pull", "run", "run"]
+            commands = ["pull"]
+            if not npm_only:
+                commands.append("run")
+            if scenario not in ("missing", "stale"):
+                commands.append("run")
             demand([argv[0] for argv in trace] == commands, "unexpected number of scanner calls")
             return result.returncode, lines, trace
 
@@ -602,6 +634,54 @@ def verify_runner_image_argv(runner, work_dir):
             if scenario == "mismatch":
                 demand("missing=3" in lines[2], "false-clean exact inventory did not report missing tuples")
         print("npm coverage routing PASS: exact positive, 7 failure controls, unchanged report verdict/exit/PyPI")
+
+        def check_main_lane(source, scenario, expected):
+            want_status, want_label = expected
+            status, lines, trace = run_candidate(source, scenario, npm_only=True)
+            if scenario not in ("missing", "stale"):
+                demand(len(trace) == 2 and trace[1][-1] == "/locks/package-lock.json"
+                       and "--network=none" in trace[1] and "--read-only" in trace[1],
+                       "automatic scanner is not the single isolated npm command")
+            demand(status == want_status and lines[1] == "package-lock.json: " + want_label,
+                   f"automatic {scenario} status/verdict not justified: {status} {lines!r}")
+            if scenario in ("pass", "clean"):
+                demand(lines[2].startswith("package-lock.json coverage: TUPLE AGREEMENT FOR SUPPLIED SNAPSHOT;"),
+                       "success lacked independent same-run agreement")
+            if scenario == "clean":
+                demand("expected-tuples=0; scanner-tuples=0;" in lines[2], "no-findings receipt was not empty")
+
+        positives = {
+            "pass": (0, "FINDINGS"),
+            "clean": (0, "NO KNOWN FINDINGS (same-run npm advisory tuple agreement)"),
+        }
+        failures = {
+            "missing": (2, "NOT SCANNED (scanner, manifest, or fresh database unavailable)"),
+            "stale": (2, "NOT SCANNED (scanner, manifest, or fresh database unavailable)"),
+            "stale-after": (2, "FINDINGS (advisory match coverage unverified)"),
+            "changed": (2, "FINDINGS (advisory match coverage unverified)"),
+            "diagnostics": (2, "NOT SCANNED"),
+            "unsupported": (2, "FINDINGS (advisory match coverage unverified)"),
+            "mismatch": (2, "NO MATCHES (ADVISORY MATCH COVERAGE UNVERIFIED)"),
+        }
+        for scenario, expected in (positives | failures).items():
+            check_main_lane(original, scenario, expected)
+        faults = (
+            ("manifests=(package-lock.json)", "manifests=(uv.lock package-lock.json)", "pass", positives["pass"],
+             "unexpected lock read or advisory fetch"),
+            ("ecosystems=(npm)", "ecosystems=(PyPI npm)", "pass", positives["pass"],
+             "unexpected lock read or advisory fetch"),
+            ('exit "$((incomplete * 2))"', "exit 0", "mismatch", failures["mismatch"],
+             "status/verdict not justified"),
+        )
+        for old, new, scenario, expected, reason in faults:
+            demand(original.count(old) == 1, "automatic runner mutation anchor changed")
+            try:
+                check_main_lane(original.replace(old, new), scenario, expected)
+            except ValueError as exc:
+                demand(reason in str(exc), f"unintended mutation failure: {exc}")
+            else:
+                raise ValueError("automatic negative control survived")
+        print("main npm-only runner PASS: 2 positive receipts, 7 operational controls, 3 mutations rejected")
         for key, candidate in alternatives.items():
             # The synthetic runner must still complete; only the intended
             # changed argument may explain failure of the independent check.

@@ -30,6 +30,7 @@ jobs:
         run: |
           bash -n scripts/report-osv.sh
           python3 verification/osv-report/check.py
+          python3 verification/osv-report/check-main-policy.py
           python3 verification/osv-report/test-npm-coverage.py
   osv-image-fixture:
     # Fixtures are opt-in by diff. Draft same-repository PRs also run them.

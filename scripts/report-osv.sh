@@ -1,6 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
+
+npm_only=0
+case "$#:${1-}" in
+  0:) ;;
+  1:--npm-only) npm_only=1 ;;
+  *) printf '%s\n' 'Usage: bash scripts/report-osv.sh [--npm-only]' >&2; exit 2 ;;
+esac
+manifests=(uv.lock package-lock.json)
+ecosystems=(PyPI npm)
+if [[ "$npm_only" == 1 ]]; then
+  manifests=(package-lock.json)
+  ecosystems=(npm)
+  printf '%s\n' 'uv.lock: NOT SCANNED (automatic report covers npm only)'
+fi
 image='ghcr.io/google/osv-scanner:v2.8.0@sha256:50fc3820dc8119bb4475c8d2ae4a0c9483b66335595a9e0efa4dad230faa5b90'
 temp=$(mktemp -d)
 trap 'rm -rf -- "$temp"' EXIT
@@ -10,9 +24,12 @@ trap 'rm -rf -- "$temp"' EXIT
 exported="$temp/locks"
 tracked="$temp/tracked"
 cache="$temp/cache"
-mkdir -p "$exported" "$tracked" "$cache/osv-scalibr/PyPI" "$cache/osv-scalibr/npm"
+mkdir -p "$exported" "$tracked"
+for ecosystem in "${ecosystems[@]}"; do
+  mkdir -p "$cache/osv-scalibr/$ecosystem"
+done
 printf '\n' >"$exported/osv-scanner.toml"
-for lock in uv.lock package-lock.json; do
+for lock in "${manifests[@]}"; do
   mode=$(git ls-tree HEAD -- "$lock" | cut -d' ' -f1)
   if [[ "$mode" == 100644 ]] && git show "HEAD:$lock" >"$tracked/$lock" &&
     python3 verification/osv-report/report.py prepare "$tracked/$lock" "$exported/$lock" >/dev/null 2>&1; then
@@ -23,7 +40,7 @@ done
 
 # Explicit official public database endpoints. No repository data is sent.
 # HTTP evidence is accepted only from the fresh, successful transfer itself.
-for ecosystem in PyPI npm; do
+for ecosystem in "${ecosystems[@]}"; do
   db="$cache/osv-scalibr/$ecosystem/all.zip"
   header="$temp/$ecosystem.headers"
   if ! status=$(curl --silent --fail --proto '=https' --max-time 180 \
@@ -57,7 +74,7 @@ stage_npm_coverage() {
 }
 
 incomplete=0
-for lock in uv.lock package-lock.json; do
+for lock in "${manifests[@]}"; do
   if [[ "$lock" == uv.lock ]]; then ecosystem=PyPI; else ecosystem=npm; fi
   if [[ "$pull_ok" != 1 || ! -s "$exported/$lock" || ! -s "$cache/osv-scalibr/$ecosystem/all.zip" ]]; then
     printf '%s: NOT SCANNED (scanner, manifest, or fresh database unavailable)\n' "$lock"
@@ -81,25 +98,54 @@ for lock in uv.lock package-lock.json; do
     --workdir /locks "$image" scan source --offline --all-packages --format=json --verbosity=warn \
     --config /locks/osv-scanner.toml --lockfile "/locks/$lock" \
     >"$temp/report.json" 2>"$temp/scanner.log" || code=$?
+  verdict_status=0
   verdict=$(python3 verification/osv-report/report.py "$lock" "$code" \
-    "$temp/report.json" "$temp/scanner.log" "$tracked/$lock") || incomplete=1
-  printf '%s: %s\n' "$lock" "$verdict"
+    "$temp/report.json" "$temp/scanner.log" "$tracked/$lock") || verdict_status=$?
+  if [[ "$npm_only" == 0 ]]; then
+    if [[ "$verdict_status" != 0 ]]; then incomplete=1; fi
+    printf '%s: %s\n' "$lock" "$verdict"
+  fi
   if [[ "$ecosystem" == npm ]]; then
     coverage='NOT VERIFIED (staging identity unavailable)'
+    coverage_status=2
     if [[ -n "$npm_identity" ]]; then
       read -r npm_lock_sha npm_db_sha npm_commit <<<"$npm_identity"
-      # Companion exit describes supporting evidence only, not the existing
-      # report verdict. Suppress exception details and never emit raw JSON.
+      # Preserve the manual verdict while binding the automatic verdict to
+      # same-run agreement. Never emit raw diagnostics or report JSON.
+      coverage_status=0
       coverage=$(timeout 45s python3 -B verification/osv-report/npm-coverage.py \
         --lock "$exported/$lock" --archive "$cache/osv-scalibr/npm/all.zip" \
         --archive-sha256 "$npm_db_sha" --receipt "$temp/report.json" --engine-exit "$code" \
         --runner-summary --lock-sha256 "$npm_lock_sha" --headers "$temp/npm.headers" \
-        --stderr-file "$temp/scanner.log" --commit "$npm_commit" --image "$image" 2>/dev/null) ||
-        coverage=${coverage:-'NOT VERIFIED (companion or scanner unavailable)'}
+        --stderr-file "$temp/scanner.log" --commit "$npm_commit" --image "$image" 2>/dev/null) || {
+          coverage_status=$?
+          coverage=${coverage:-'NOT VERIFIED (companion or scanner unavailable)'}
+        }
+    fi
+    if [[ "$npm_only" == 1 ]]; then
+      if [[ "$coverage_status" == 0 && "$coverage" == 'TUPLE AGREEMENT FOR SUPPLIED SNAPSHOT;'* ]]; then
+        case "$verdict_status:$code:$verdict" in
+          '2:0:NO MATCHES (ADVISORY MATCH COVERAGE UNVERIFIED)')
+            verdict='NO KNOWN FINDINGS (same-run npm advisory tuple agreement)' ;;
+          '0:1:FINDINGS') ;;
+          *) verdict='NOT SCANNED (scanner and independent receipt inconsistent)'; incomplete=1 ;;
+        esac
+      else
+        # Do not hide observed findings, but do not report the scan complete.
+        incomplete=1
+        if [[ "$verdict" == FINDINGS ]]; then
+          verdict='FINDINGS (advisory match coverage unverified)'
+        elif [[ "$verdict" == 'NO MATCHES (ADVISORY MATCH COVERAGE UNVERIFIED)' ]]; then
+          :
+        else
+          verdict='NOT SCANNED'
+        fi
+      fi
+      printf '%s: %s\n' "$lock" "$verdict"
     fi
     printf '%s coverage: %s\n' "$lock" "$coverage"
   fi
 done
-# This manual-only workflow is not a required check. Operational failure
-# stays visibly non-successful; reported vulnerabilities are advisory.
+# Neither report is a required check. Operational failure stays visibly
+# non-successful; any reported vulnerabilities remain advisory.
 exit "$((incomplete * 2))"
