@@ -31,6 +31,13 @@ def classify(span, inventory, registry, builds, graph):
         commits.add(revision)
     if len(commits) != 1 or intro not in graph or fix not in graph or intro == fix:
         return UNKNOWN
+    return membership(intro, fix, commits.pop(), graph)
+
+
+def membership(intro, fix, revision, graph):
+    """Shared restricted interval over authenticated, topologically ordered parents."""
+    if intro == fix or not {intro, fix, revision} <= graph.keys():
+        return UNKNOWN
     # Graph from an isolated fixture, in topological order. Require complete parents.
     ancestors = {}
     for node, (parents, _) in graph.items():
@@ -39,7 +46,7 @@ def classify(span, inventory, registry, builds, graph):
         ancestors[node] = {node}.union(*(ancestors[p] for p in parents))
     if intro not in ancestors[fix]:
         return UNKNOWN
-    lineage = ancestors[commits.pop()]
+    lineage = ancestors[revision]
     return intro in lineage and fix not in lineage
 
 
