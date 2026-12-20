@@ -19,9 +19,15 @@ Provider attribution is limited to exact OpenAI/DeepSeek model-provider pairs
 read from the bounded local Codex `config.toml`; unmatched models remain unknown.
 DeepSeek token usage is reported, while its time-tiered API price remains unpriced
 until the cost engine supports those tiers and holiday calendars.
-There is no daily `collect` workflow. See [compatibility](docs/compatibility.md)
+There is no automatic Codex `collect` workflow. See [compatibility](docs/compatibility.md)
 and [test evidence](docs/validation.md). To check one installed Codex session on
 demand, see the [opt-in callback probe](docs/codex-callback-probe.md).
+DeepSeek Harness v4 session usage can be imported on demand from local logs with
+`uv run agentops import-dsh`, or polled every five minutes by an explicitly
+installed, separately owned Windows Task Scheduler task created with
+`agentops scheduler install-dsh`. There is no installed DSH live plugin/hook.
+See the
+[DeepSeek Harness import guide](docs/deepseek-harness.md).
 
 Requires Python 3.12+, uv, Node 22.12+, npm and Docker (local PostgreSQL tests).
 
@@ -106,6 +112,8 @@ uv run agentops telemetry sync --once
 uv run agentops cost --metric api-equivalent --group-by model --period month
 uv run agentops cost --metric api-estimate --from 2026-11-01 --to 2026-12-01 --format csv
 uv run agentops usage --group-by project
+uv run agentops import-dsh --dry-run
+uv run agentops import-dsh
 ```
 
 `telemetry sync` is the worker entrypoint for future automatic scheduling and

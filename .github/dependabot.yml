@@ -5,6 +5,9 @@ updates:
     schedule:
       interval: "cron"
       cronjob: "0 1 * * *"
+    ignore:
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: "uv"
     directory: "/"
     schedule:
