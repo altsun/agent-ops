@@ -17,7 +17,11 @@ def test_manifest_hooks_and_no_activation():
     assert post["commandWindows"] == "agentops-capture.exe codex"
     assert post["timeout"] <= 3
     permission = hooks["PermissionRequest"][0]["hooks"][0]
-    assert '%PLUGIN_ROOT%\\hooks\\approval_gate.py' in permission["commandWindows"]
+    # Codex starts Windows hook commands directly, without a shell. The cmd.exe
+    # wrapper is required to expand %PLUGIN_ROOT% before Python sees the path.
+    assert permission["commandWindows"] == (
+        'cmd.exe /d /c py -3 "%PLUGIN_ROOT%\\hooks\\approval_gate.py"'
+    )
     assert "SessionStart" not in hooks
     # Manifest exists only under prototypes, no activation in .codex or config.
     assert "hooks" not in manifest or hooks_path.startswith("./")
