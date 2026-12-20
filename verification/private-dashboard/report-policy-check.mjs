@@ -57,7 +57,10 @@ for(const ctx of clocks) {
     checked++;
   }
 }
-const source=readFileSync(new URL("../../services/dashboard/report-policy.mjs",import.meta.url),"utf8");
+const policyURL=new URL("../../services/dashboard/report-policy.mjs",import.meta.url);
+const windowURL=new URL("./site/window.mjs",policyURL);
+const windowSource=readFileSync(windowURL,"utf8");
+const source=readFileSync(policyURL,"utf8").replaceAll('"./site/window.mjs"',JSON.stringify(windowURL.href));
 const ctx=clocks[0], [valid]=cases(ctx), dashboard={scopes:["dashboard:read"],device_id:null};
 for(const [old,bad,method,path,queryCase,key] of [
   ['key.scopes.length !== 1 || ', '',"GET","/v1/dashboard/usage",valid,{scopes:["dashboard:read","reports:read"],device_id:null}],
@@ -68,7 +71,11 @@ for(const [old,bad,method,path,queryCase,key] of [
   ['if (value === null) return 1;', 'if (value === null || value === "0") return 1;',"GET","/v1/dashboard/usage",{value:query(windowFor(ctx.locals[0]))+"&page=0"},dashboard],
   ['return url.search ? null : {kind:"projects"}','return {kind:"projects"}',"GET","/v1/dashboard/projects",{value:"device_id=test"},dashboard],
 ]) {
-  const mutant=source.replace(old,bad);
+  const dataURL = code => "data:text/javascript;base64,"+Buffer.from(code).toString("base64");
+  const mutant = old.startsWith("if (value") ?
+    source.replaceAll(JSON.stringify(windowURL.href),JSON.stringify(dataURL(windowSource.replace(old,bad)))) :
+    source.replace(old,bad);
+  if (old.startsWith("if (value")) assert.ok(windowSource.includes(old));
   assert.notEqual(mutant,source);
   const badPolicy=(await import("data:text/javascript;base64,"+Buffer.from(mutant).toString("base64"))).dashboardReadPolicy;
   assert.throws(()=>scenario(badPolicy,ctx,method,path,queryCase,key),assert.AssertionError);

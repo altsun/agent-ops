@@ -1,13 +1,7 @@
 // Shared by the read-only Worker and the reporting API. The API checks this
 // policy itself because a bearer may arrive without going through the Worker.
-export const DASHBOARD_PAGE_SIZE = 100;
-// A canonical positive decimal keeps the largest PostgreSQL offset within JS's
-// exact integer range. It is a ceiling on syntax, not a maximum group count.
-export const DASHBOARD_MAX_PAGE = 9_999_999_999;
-export function dashboardPage(value) {
-  if (value === null) return 1;
-  return /^[1-9][0-9]{0,9}(?![\s\S])/.test(value) ? Number(value) : null;
-}
+import { dashboardPage, monthOptions } from "./site/window.mjs";
+export { DASHBOARD_MAX_PAGE, DASHBOARD_PAGE_SIZE, dashboardPage, monthOptions } from "./site/window.mjs";
 
 export const DASHBOARD_SCOPE = "dashboard:read";
 export const DASHBOARD_TIMEZONE = "Asia/Ho_Chi_Minh";
@@ -15,14 +9,6 @@ export const DASHBOARD_PREFIX = "/v1/dashboard/";
 export const DASHBOARD_ROUTES = Object.freeze({
   usage: `${DASHBOARD_PREFIX}usage`, costs: `${DASHBOARD_PREFIX}costs`, projects: `${DASHBOARD_PREFIX}projects`,
 });
-
-export function monthOptions(now) {
-  // Vietnam's civil month starts at 00:00 UTC+07:00, not at 00:00 UTC.
-  const local = new Date(now.getTime() + 7 * 3600_000);
-  const month = (delta) => new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth() + delta, 1)).toISOString().slice(0,7);
-  const edge = key => new Date(`${key}-01T00:00:00+07:00`).toISOString();
-  return [0,-1,-2].map(delta => ({key:month(delta),from:edge(month(delta)),to:edge(month(delta+1))}));
-}
 
 /**
  * @param {string} method

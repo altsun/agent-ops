@@ -10,6 +10,17 @@
     "verification/private-dashboard/check.mjs": {"synthetic": true},
     "verification/private-dashboard/fixture-router.mjs": {"synthetic": true},
     "verification/private-dashboard/fixtures.mjs": {"synthetic": true},
-    "verification/private-dashboard/regression.mjs": {"synthetic": true}
+    "verification/private-dashboard/regression.mjs": {"synthetic": true},
+    "verification/private-dashboard/vercel-browser.py": {"synthetic": true},
+    "verification/private-dashboard/vercel-check.mjs": {"synthetic": true},
+    "verification/private-dashboard/vercel-regression.mjs": {"synthetic": true},
+    "verification/private-dashboard/vercel-live-check.mjs": {"synthetic": true},
+    "verification/private-dashboard/vercel-snapshot-check.mjs": {"synthetic": true},
+    "verification/dashboard-snapshot-source/projection.mjs": {"synthetic": true},
+    "verification/private-dashboard/snapshot-store-check.mjs": {"synthetic": true},
+    "verification/private-dashboard/snapshot-integration-check.mjs": {"synthetic": true},
+    "verification/private-dashboard/snapshot-reader-check.mjs": {"synthetic": true},
+    "verification/dashboard-snapshot-source/listener-check.mjs": {"synthetic": true},
+    "verification/dashboard-snapshot-source/listener-native.mjs": {"synthetic": true}
   }
 }
