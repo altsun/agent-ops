@@ -136,21 +136,44 @@ def safe(catalog, project, rel):
     return reject_links(catalog.safe_path(project, rel))
 
 
-def digest(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+def digest(path, limit=None):
+    if not path.is_file():
+        return None
+    if limit is None:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    with path.open("rb") as stream:
+        content = stream.read(limit + 1)
+    return None if len(content) > limit else hashlib.sha256(content).hexdigest()
 
 
 def load_manifest(catalog, path):
     import yaml
 
     class UniqueLoader(yaml.SafeLoader):
-        pass
+        def __init__(self, stream):
+            super().__init__(stream)
+            self._validated_mappings = set()
+
+        def flatten_mapping(self, node):
+            # Check explicit keys before PyYAML expands merge keys. Merged entries
+            # may be overridden by explicit keys and are not duplicate explicits.
+            if id(node) not in self._validated_mappings:
+                self._validated_mappings.add(id(node))
+                explicit = set()
+                for key_node, _ in node.value:
+                    if key_node.tag == "tag:yaml.org,2002:merge":
+                        continue
+                    key = self.construct_object(key_node)
+                    require(isinstance(key, str) and key not in explicit, "duplicate_or_invalid_yaml_key")
+                    explicit.add(key)
+            super().flatten_mapping(node)
 
     def mapping(loader, node):
+        loader.flatten_mapping(node)
         result = {}
         for key_node, value_node in node.value:
             key = loader.construct_object(key_node)
-            require(isinstance(key, str) and key not in result, "duplicate_or_invalid_yaml_key")
+            require(isinstance(key, str), "duplicate_or_invalid_yaml_key")
             result[key] = loader.construct_object(value_node)
         return result
 
@@ -267,8 +290,8 @@ def plan(catalog, source, project, target, temp_root, include_diff):
         policy = safe(catalog, project, ".coderabbit.yaml")
         report["manual_coderabbit_config"] = {"present": policy.is_file(), "sha256": digest(policy),
                                                "changed": False, "behavior_verified": False}
-        report["manifest_sha256"] = digest(manifestpath)
-        report["lock_sha256"] = digest(lockpath)
+        report["manifest_sha256"] = digest(manifestpath, 65536)
+        report["lock_sha256"] = digest(lockpath, 16 * 1024 * 1024)
         if not manifestpath.is_file():
             lock, owned = get_lock(catalog, project, lockpath)
             state = catalog.config_status(project)

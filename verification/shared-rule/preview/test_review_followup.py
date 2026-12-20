@@ -149,6 +149,92 @@ def history_cases(helper, prior_bytes, target_bytes):
     return fails
 
 
+def manifest_cases(helper):
+    class Validator:
+        def is_valid(self, parsed):
+            return isinstance(parsed, dict)
+
+    class Catalog:
+        def validator(self, name):
+            assert name == "project-manifest"
+            return Validator()
+
+    fails = 0
+    with tempfile.TemporaryDirectory(prefix="review71-yaml-") as temp:
+        base = Path(temp)
+
+        def load(name, text):
+            path = base / name
+            path.write_text(text, encoding="utf-8")
+            return helper.load_manifest(Catalog(), path)
+
+        def check(name, condition):
+            nonlocal fails
+            fails += not condition
+            print(f"{'PASS' if condition else 'FAIL'} manifest {name}")
+
+        merged = load(
+            "merge.yaml",
+            "schema_version: 1\nproject:\n"
+            "  <<: {id: '00000000-0000-4000-8000-000000000000', slug: synthetic}\n"
+            "  slug: override\n",
+        )
+        check("merge key with explicit override",
+              merged["project"] == {"id": "00000000-0000-4000-8000-000000000000", "slug": "override"})
+        sequenced = load(
+            "sequence.yaml",
+            "defaults: &d1 {a: one, b: one}\nother: &d2 {b: two, c: two}\n"
+            "project:\n  <<: [*d1, *d2]\n  c: override\n",
+        )
+        check("merge sequence precedence",
+              sequenced["project"] == {"a": "one", "b": "one", "c": "override"})
+        rejected = {
+            "duplicate explicit key": "rules: {}\nrules: {}\n",
+            "duplicate explicit key inside merge anchor": "base: &b {a: one, a: two}\nproject: {<<: *b}\n",
+            "non-string key": "1: value\n",
+        }
+        for name, text in rejected.items():
+            try:
+                load(name.replace(" ", "-") + ".yaml", text)
+                actual = "accepted"
+            except helper.Blocked as error:
+                actual = str(error)
+            check(name + " rejected", actual == "duplicate_or_invalid_yaml_key")
+        try:
+            path = base / "oversized.yaml"
+            path.write_bytes(b"#" + b"x" * 70000 + b"\n")
+            helper.load_manifest(Catalog(), path)
+            oversized = "accepted"
+        except helper.Blocked as error:
+            oversized = str(error)
+        check("oversized manifest rejected before parsing", oversized == "configuration_too_large")
+    return fails
+
+
+def digest_cases(helper):
+    checks = []
+    with tempfile.TemporaryDirectory(prefix="review71-digest-") as temp:
+        base = Path(temp)
+        path = base / "bounded.bin"
+        path.write_bytes(b"x" * 101)
+        checks.extend((
+            ("bounded digest rejects one byte over limit", helper.digest(path, 100) is None),
+            ("bounded digest accepts exactly at limit",
+             helper.digest(path, 101) == hashlib.sha256(b"x" * 101).hexdigest()),
+            ("unbounded digest unchanged", helper.digest(path) == hashlib.sha256(b"x" * 101).hexdigest()),
+            ("missing digest remains None", helper.digest(base / "missing.bin", 100) is None),
+        ))
+        large = base / "large.bin"
+        with large.open("wb") as stream:
+            stream.truncate(16 * 1024 * 1024 + 1)
+        checks.append(("lock size bound rejected before hashing", helper.digest(large, 16 * 1024 * 1024) is None))
+    fails = 0
+    for name, condition in checks:
+        fails += not condition
+        print(f"{'PASS' if condition else 'FAIL'} digest {name}")
+    return fails
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--helper", type=Path, default=HERE / "preview_shared_verification.py")
@@ -162,8 +248,11 @@ def main():
     target = (args.upgrade_reference_catalog / helper.RULE_PATH).read_bytes()
     line_fail = line_model(helper)
     history_fail = history_cases(helper, prior, target)
-    print(f"RESULT line mismatches={line_fail}; history mismatches={history_fail}")
-    return int(bool(line_fail or history_fail))
+    manifest_fail = manifest_cases(helper)
+    digest_fail = digest_cases(helper)
+    print(f"RESULT line mismatches={line_fail}; history mismatches={history_fail}; "
+          f"manifest failures={manifest_fail}; digest failures={digest_fail}")
+    return int(bool(line_fail or history_fail or manifest_fail or digest_fail))
 
 
 if __name__ == "__main__":
