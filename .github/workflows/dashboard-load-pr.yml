@@ -1,0 +1,46 @@
+name: Dashboard benchmark (PR only)
+'on':
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/dashboard-load-pr.yml
+      - verification/dashboard-load/**
+permissions:
+  contents: read
+concurrency:
+  group: dashboard-load-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  disposable-postgres:
+    if: github.repository == 'altsun/agent-ops' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Run bounded model and native loopback workload
+        shell: bash
+        run: |
+          pg_bin=/usr/lib/postgresql/16/bin
+          test "$(id -u)" != 0
+          for binary in initdb postgres pg_ctl; do test -x "$pg_bin/$binary"; done
+          printf 'Evaluated merged tree: %s\n' "$(git rev-parse HEAD)"
+          node --version
+          "$pg_bin/postgres" --version
+          node verification/dashboard-load/check.mjs
+          umask 077
+          receipt="$(mktemp "$RUNNER_TEMP/dashboard-load.XXXXXXXX")"
+          trap 'rm -f -- "$receipt"' EXIT
+          status=0
+          node --import tsx verification/dashboard-load/benchmark.mjs "--pg-bin=$pg_bin" > "$receipt" || status=$?
+          if test -s "$receipt"; then
+            jq -ce '{synthetic,scope,server_version,configuration,probes,measurement_valid,activation_approved,pairs:[.pairs[]|{valid,comparison,baseline:.baseline.summary,mixed:.mixed.summary}]}' "$receipt"
+          fi
+          if test "$status" -ne 0; then exit "$status"; fi
+          jq -e '.synthetic == true and .activation_approved == false and .measurement_valid == true' "$receipt" > /dev/null

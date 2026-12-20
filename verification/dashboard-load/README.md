@@ -140,3 +140,34 @@ Dependency-free checks and JS syntax checks executed; real PostgreSQL
 benchmark, migrated integration suite, Windows native startup, and Neon HTTP
 acceptance **not run**. No baseline/mixed latency, throughput, pool or timeout
 numbers are claimed. Do not activate the dashboard based on this patch.
+
+## Hosted native acceptance (opt-in by PR paths)
+
+The separate `dashboard-load-pr.yml` lane is limited to same-repository PRs
+into main that touch the harness or its workflow. It runs once per current PR
+revision on a standard Ubuntu 24.04 image using its native PostgreSQL 16,
+without starting the preconfigured host service or using a provided DSN.
+Dependency setup uses the locked npm graph with lifecycle scripts, audit and
+funding disabled. The benchmark itself creates and removes its own disposable
+cluster, and the job records only synthetic measurements in the log, with no
+artifact upload, user secrets, external database, security scan or deploy.
+
+Policy verification (offline, Python + PyYAML, from repo root):
+
+```sh
+python -B verification/dashboard-load/check-ci-policy.py
+```
+
+PASS on the staged workflow: 480 bounded policy cases, six reachable allow
+witnesses, and eight targeted invalid workflow mutations rejected for their
+intended reasons. This models the documented event/path contract and checks
+parsed YAML plus Bash syntax; it is not a proof of GitHub scheduling, runner
+software, shell isolation or PostgreSQL performance. The existing independent
+fixture oracle and bounded ownership/measurement controls still run separately
+with `node verification/dashboard-load/check.mjs`.
+
+Hosted PostgreSQL: **NOT RUN** until this exact workflow is tested on the
+current merged tree. Hosted PostgreSQL 16 timings are not directly comparable
+to PostgreSQL 17.12, and do not establish Windows, Neon HTTP, production or a
+performance SLO. Zero shared-pool headroom remains a failed isolation claim
+regardless of passing evidence-integrity checks.
