@@ -1,0 +1,193 @@
+"""Offline native-hook/OTLP reconciliation tests, including independent oracle."""
+
+from itertools import product
+
+import pytest
+
+from agentops.otlp_preview import hook_observation, otlp_observations, reconcile
+
+
+def attr(key, value):
+    field = "intValue" if type(value) is int else "stringValue"
+    return {"key": key, "value": {field: str(value) if field == "intValue" else value}}
+
+
+def span(attempt="a1", input_tokens=100, output_tokens=20, cache=10,
+         provider="openai", model="gpt-6.3-astra"):
+    data = {
+        "codex.session.id": "session", "codex.turn.id": "turn",
+        "codex.attempt.id": attempt, "gen_ai.provider.name": provider,
+        "gen_ai.response.model": model, "gen_ai.usage.input_tokens": input_tokens,
+        "gen_ai.usage.output_tokens": output_tokens,
+        "gen_ai.usage.input_tokens.cache_read": cache,
+        "gen_ai.usage.input_tokens.cache_write": 0,
+        "gen_ai.usage.output_tokens.reasoning": 3,
+    }
+    return {"name": "model-request", "attributes": [attr(k, v) for k, v in data.items()]}
+
+
+def otlp(*spans):
+    return {"resourceSpans": [{"scopeSpans": [{"spans": list(spans)}]}]}
+
+
+def hook(attempt="a1", cache=10, model="gpt-6.3-astra"):
+    return {
+        "event_kind": "model.request.finished", "native_session_id": "session",
+        "native_turn_id": "turn", "native_attempt_id": attempt,
+        "model_provider": "openai", "model": model,
+        "usage": {"semantics": "attempt_delta", "input_tokens": 100,
+                  "output_tokens": 20, "cached_input_tokens": cache,
+                  "cache_write_input_tokens": 0, "reasoning_output_tokens": 3},
+    }
+
+
+def test_cross_source_duplicate_is_one_request():
+    result = reconcile([hook()], otlp(span()))
+    assert result["eligible_total_input_tokens"] == 100
+    assert result["eligible_total_output_tokens"] == 20
+    assert len(result["observations"]) == 1
+    assert result["observations"][0].source == "hook"
+    assert not result["conflicts"]
+
+
+def test_conflicting_metadata_fails_closed_not_first_wins():
+    mismatch = reconcile([hook()], otlp(span(cache=9)))
+    assert mismatch["observations"] == []
+    assert mismatch["conflicts"] == [("session", "turn", "a1")]
+    assert mismatch["eligible_total_input_tokens"] == 0
+
+
+def test_unknown_attempt_id_is_not_inferred_from_identical_tokens():
+    native = hook()
+    native["native_attempt_id"] = None  # Matches current capture adapter.
+    result = reconcile([native], otlp(span(attempt="a1")))
+    assert len(result["observations"]) == 1
+    assert result["excluded_without_proven_identity"] == 1
+    assert hook_observation(native) is None
+
+
+def test_same_tokens_different_attempts_count_twice():
+    result = reconcile([hook(attempt="a1"), hook(attempt="a2")], otlp())
+    assert result["eligible_total_input_tokens"] == 200
+
+
+@pytest.mark.parametrize("bad", [True, -1, 2.3, "19", 2**53, None])
+def test_bad_counts_never_accepted(bad):
+    with pytest.raises(ValueError):
+        otlp_observations(otlp(span(input_tokens=bad)))
+
+
+def test_subset_violations_and_unknown_provider():
+    for changed in (span(cache=101), span(output_tokens=2), span(provider="alien")):
+        with pytest.raises(ValueError):
+            otlp_observations(otlp(changed))
+
+
+def test_duplicate_otlp_attribute_fails():
+    item = span()
+    item["attributes"].append(item["attributes"][0])
+    with pytest.raises(ValueError, match="ambiguous"):
+        otlp_observations(otlp(item))
+
+
+def test_non_generation_spans_never_double_count():
+    session_span = {"name": "session", "attributes": [attr("gen_ai.usage.input_tokens", 100)]}
+    result = reconcile([], otlp(session_span, span()))
+    assert result["eligible_total_input_tokens"] == 100
+
+
+def test_bounded_traces_against_independent_keyset_oracle():
+    # Oracle is the number of unique request identities, NOT the number of spans.
+    # 4**4 traces; duplicated exports never create a new request.
+    for ids in product(("a1", "a2", "a3", "a1"), repeat=4):
+        result = reconcile([], otlp(*(span(attempt=i) for i in ids)))
+        assert not result["conflicts"]
+        assert result["eligible_total_input_tokens"] == 100 * len(set(ids))
+        assert result["eligible_total_output_tokens"] == 20 * len(set(ids))
+
+
+def test_missing_breakdown_does_not_contradict_reported_cache_read():
+    item = span()
+    item["attributes"] = [a for a in item["attributes"]
+                          if a["key"] != "gen_ai.usage.input_tokens.cache_read"]
+    result = reconcile([hook()], otlp(item))
+    assert result["conflicts"] == []
+    assert result["eligible_total_input_tokens"] == 100
+    assert result["excluded_without_proven_identity"] == 0
+    assert result["excluded_with_incomplete_breakdown"] == 1
+
+
+def test_reported_zero_can_contradict_an_explicit_nonzero():
+    result = reconcile([hook()], otlp(span(cache=0)))
+    assert result["conflicts"] == [("session", "turn", "a1")]
+    assert result["eligible_total_input_tokens"] == 0
+    assert result["excluded_with_incomplete_breakdown"] == 0
+
+
+BREAKDOWN_ATTRIBUTES = (
+    "gen_ai.usage.input_tokens.cache_read",
+    "gen_ai.usage.input_tokens.cache_write",
+    "gen_ai.usage.output_tokens.reasoning",
+)
+OPTIONAL_USAGE_FIELDS = (
+    "cached_input_tokens", "cache_write_input_tokens", "reasoning_output_tokens",
+)
+
+
+def without_attribute(item, key):
+    item["attributes"] = [a for a in item["attributes"] if a["key"] != key]
+    return item
+
+
+@pytest.mark.parametrize("attribute", BREAKDOWN_ATTRIBUTES)
+def test_missing_otlp_breakdown_is_excluded_not_compared_or_billed(attribute):
+    result = reconcile([], otlp(without_attribute(span(), attribute)))
+    assert result["observations"] == []
+    assert result["conflicts"] == []
+    assert result["excluded_with_incomplete_breakdown"] == 1
+    assert result["excluded_without_proven_identity"] == 0
+    assert result["eligible_total_input_tokens"] == 0
+    assert result["eligible_total_output_tokens"] == 0
+
+
+@pytest.mark.parametrize("attribute", BREAKDOWN_ATTRIBUTES[1:])
+def test_each_missing_otlp_breakdown_defers_to_complete_hook(attribute):
+    result = reconcile([hook()], otlp(without_attribute(span(), attribute)))
+    assert result["conflicts"] == []
+    assert [item.source for item in result["observations"]] == ["hook"]
+    assert result["excluded_with_incomplete_breakdown"] == 1
+    assert result["eligible_total_input_tokens"] == 100
+    assert result["eligible_total_output_tokens"] == 20
+
+
+@pytest.mark.parametrize("field", OPTIONAL_USAGE_FIELDS)
+def test_explicit_none_native_breakdown_is_incomplete_not_invalid(field):
+    native = hook()
+    native["usage"][field] = None
+    assert hook_observation(native) is None
+    result = reconcile([native], otlp())
+    assert result["observations"] == []
+    assert result["conflicts"] == []
+    assert result["excluded_with_incomplete_breakdown"] == 1
+    assert result["eligible_total_input_tokens"] == 0
+
+
+def test_incomplete_hook_defers_to_complete_otlp_source():
+    native = hook()
+    native["usage"]["reasoning_output_tokens"] = None
+    result = reconcile([native], otlp(span()))
+    assert result["conflicts"] == []
+    assert [item.source for item in result["observations"]] == ["otlp"]
+    assert result["excluded_with_incomplete_breakdown"] == 1
+    assert result["eligible_total_input_tokens"] == 100
+    assert result["eligible_total_output_tokens"] == 20
+
+
+def test_present_but_non_scalar_otlp_breakdown_is_incomplete_not_zero():
+    item = without_attribute(span(), "gen_ai.usage.output_tokens.reasoning")
+    item["attributes"].append({"key": "gen_ai.usage.output_tokens.reasoning",
+                               "value": {"stringValue": None}})
+    result = reconcile([], otlp(item))
+    assert result["observations"] == []
+    assert result["conflicts"] == []
+    assert result["excluded_with_incomplete_breakdown"] == 1
