@@ -28,7 +28,7 @@ $python = Join-Path $catalog '.venv\Scripts\python.exe'
     -PythonExe $python
 ```
 
-Add `-IncludeDiff` for the actual native unified diff in the local JSON output. The default omits diff text. Report paths, slugs, rule names, and optional diff context may be private; keep the output local, sanitize before sharing. The script emits JSON to stdout and does not create report files. You may redirect output to an explicitly chosen location **outside the inspected projects and catalog**. Exit codes: `0` = all inspected projects have no blockers (not permission to apply); `2` = at least one blocked or missing manifest; `1` = global preflight failure. An opted-out project is not a blocker and is not a candidate.
+Add `-IncludeDiff` for the actual native unified diff in the local JSON output. The default omits diff text. Report paths, slugs, rule names, and optional diff context may be private; keep the output local, sanitize before sharing. The script emits JSON to stdout and does not create report files. You may redirect output to an explicitly chosen location **outside the inspected projects and catalog**. Exit codes: `0` = all inspected projects have no blockers (not permission to apply); `2` = at least one blocked or missing manifest; `1` = global preflight failure. A healthy opted-out project is not a blocker and is not a candidate. An opt-out changes rule selection only; for a locked project, a missing or invalid snapshot still blocks and no update is proposed.
 
 ## What the report means
 
@@ -37,7 +37,7 @@ Add `-IncludeDiff` for the actual native unified diff in the local JSON output. 
 | `rule_update_preview` | Native preview succeeded; the only changed managed content is addition or upgrade of the exact shared rule; ownership is unchanged. |
 | `revision_only_preview` | Managed outputs already match; lock/catalog metadata or explicit pin would change. |
 | `already_current` | No rule or revision update indicated. |
-| `opted_out` | Explicit `rules.exclude` is respected; no update proposed. |
+| `opted_out` | Explicit `rules.exclude` is respected after integrity checks; no update proposed. |
 | `no_manifest` | No `.agentops.yaml`; do not initialize automatically. |
 | `blocked` | One or more safety gates failed; inspect `blockers`. A native diff may exist for diagnostic purposes, never for automatic application. |
 

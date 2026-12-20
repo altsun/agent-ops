@@ -117,10 +117,10 @@ From the preview folder, use local read-only copies of the pinned catalogs:
 ```text
 python -B test_preview.py --reference-catalog /local/prior --upgrade-reference-catalog /local/target
 python -B test_review_followup.py --reference-catalog /local/prior --upgrade-reference-catalog /local/target
-python -B test_review_followup.py --helper /local/e52e708/preview_shared_verification.py --reference-catalog /local/prior --upgrade-reference-catalog /local/target
+python -B test_review_followup.py --line-history-only --helper /local/e52e708/preview_shared_verification.py --reference-catalog /local/prior --upgrade-reference-catalog /local/target
 ```
 
-Expected exit status: 0, 0, 1 respectively. For the two targeted negative
+Expected exit status: 0, 0, 1 respectively. The third command explicitly selects only the original line/history controls; the older helper does not implement the newer manifest/digest APIs. The default remains the full current suite. For the two targeted negative
 controls, start from a temporary copy of the current helper and, separately,
 remove only the second newline replacement, or replace only
 `raise Blocked("locked_catalog_history_unavailable") from None` with

@@ -331,6 +331,7 @@ def plan(catalog, source, project, target, temp_root, include_diff):
                 report["proposed_pin"] = {"from": ref, "to": target, "hypothetical": True}
         if RULE in rules.get("exclude", []):
             report.pop("proposed_pin", None)
+            require(report["snapshot"] != "missing", "prior_snapshot_missing")
             report["status"] = "opted_out"
             return report
         resolved = shadow_resolve(catalog, source, project, proposed, temp_root)

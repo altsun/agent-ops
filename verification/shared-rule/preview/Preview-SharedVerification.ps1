@@ -19,5 +19,7 @@ $arguments = @('-I', '-B', $helper, '--catalog', $CatalogPath, '--expected-commi
 if ($IncludeDiff) { $arguments += '--include-diff' }
 $arguments += '--'
 $arguments += $ProjectPath
+# Script scope only; reserve explicit propagation for the Python exit contract.
+$PSNativeCommandUseErrorActionPreference = $false
 & $PythonExe @arguments
 exit $LASTEXITCODE

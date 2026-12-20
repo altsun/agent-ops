@@ -240,6 +240,8 @@ def main():
     parser.add_argument("--helper", type=Path, default=HERE / "preview_shared_verification.py")
     parser.add_argument("--reference-catalog", type=Path, required=True)
     parser.add_argument("--upgrade-reference-catalog", type=Path, required=True)
+    parser.add_argument("--line-history-only", action="store_true",
+                        help="Run the original line/history oracle for older helpers")
     args = parser.parse_args()
     sys.dont_write_bytecode = True
     helper = load_helper(args.helper)
@@ -248,6 +250,10 @@ def main():
     target = (args.upgrade_reference_catalog / helper.RULE_PATH).read_bytes()
     line_fail = line_model(helper)
     history_fail = history_cases(helper, prior, target)
+    if args.line_history_only:
+        print(f"RESULT line mismatches={line_fail}; history mismatches={history_fail}; "
+              "manifest/digest=NOT RUN (line/history only)")
+        return int(bool(line_fail or history_fail))
     manifest_fail = manifest_cases(helper)
     digest_fail = digest_cases(helper)
     print(f"RESULT line mismatches={line_fail}; history mismatches={history_fail}; "

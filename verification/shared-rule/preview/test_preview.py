@@ -192,6 +192,11 @@ def main():
 
         optout = create("optout")
         manifest(optout, extra={"rules": {"include": ["extra/project", preview.RULE], "exclude": [preview.RULE]}})
+        optout_missing = create("optout-missing-snapshot")
+        optout_uninitialized = create("optout-uninitialized", sync=False)
+        for fixture in (optout_missing, optout_uninitialized):
+            manifest(fixture, extra={"rules": {"include": ["extra/project"], "exclude": [preview.RULE]}})
+        next((optout_missing / ".agentops/snapshots").glob("*.json")).unlink()
         duplicate = create("explicit-include")
         manifest(duplicate, extra={"rules": {"include": ["extra/project", preview.RULE]}})
         drift = create("drift")
@@ -253,7 +258,9 @@ def main():
         results = {Path(r["project"]).name: r for r in json.loads(run.stdout)["projects"]}
         expected = {"pinned": ("rule_update_preview", None), "unpinned": ("rule_update_preview", None),
                     "symbolic": ("rule_update_preview", None), "explicit-include": ("rule_update_preview", None),
-                    "optout": ("opted_out", None), "drift": ("blocked", "drift"),
+                    "optout": ("opted_out", None),
+                    "optout-missing-snapshot": ("blocked", "prior_snapshot_missing"),
+                    "optout-uninitialized": ("opted_out", None), "drift": ("blocked", "drift"),
                     "missing-owned": ("blocked", "drift"), "adoption": ("blocked", "explicit_adoption_required"),
                     "verifier-conflict": ("blocked", "unowned_verifier_conflict"),
                     "unrelated-skill": ("blocked", "unrelated_managed_changes"), "recovery": ("blocked", "recovery_required"),
@@ -269,6 +276,23 @@ def main():
             assert r["status"] == status and (not blocker or blocker in r["blockers"]), (name, r)
             assert r["applied"] is False and r["approval_required"] is True
             print(f"PASS fixture {name}: {status}" + (f" ({blocker})" if blocker else ""))
+        # Independent rule-selection/snapshot truth table with real preview reports.
+        rows = {
+            ("optout", "verified"): ("opted_out", []),
+            ("optout-missing-snapshot", "missing"): ("blocked", ["prior_snapshot_missing"]),
+            ("optout-uninitialized", "not_applicable"): ("opted_out", []),
+            ("pinned", "verified"): ("rule_update_preview", []),
+            ("missing-snapshot", "missing"): ("blocked", ["prior_snapshot_missing"]),
+            ("initial", "not_applicable"): ("blocked", ["initial_sync_requires_separate_approval",
+                                                   "explicit_adoption_required", "unrelated_managed_changes"]),
+        }
+        for (name, snapshot), (status, blockers) in rows.items():
+            result = results[name]
+            assert result["snapshot"] == snapshot and result["status"] == status, (name, result)
+            assert set(result["blockers"]) == set(blockers), (name, result)
+            if name.startswith("optout"):
+                assert "proposed_pin" not in result and "proposed_lock" not in result and "local_diff" not in result
+        print("PASS snapshot/opt-out truth table: six known-answer reports")
         for p in (pinned, unpinned, symbolic, duplicate):
             r = results[p.name]
             assert r["changed_outputs"] == ["AGENTS.md"] and r["target_rule_count"] == 1
@@ -312,10 +336,6 @@ def main():
             # Avoid shell quoting ambiguities: one invocation from a temporary PS harness.
             ps = base / "run.ps1"
             quote = lambda value: "'" + str(value).replace("'", "''") + "'"
-            ps.write_text("& " + quote(HERE / "Preview-SharedVerification.ps1") +
-                          " -CatalogPath " + quote(source) + " -ExpectedCommit " + quote(target2) +
-                          " -PythonExe " + quote(sys.executable) + " -ProjectPath @(" + quote(pinned) +
-                          "," + quote(current) + ") -IncludeDiff\nexit $LASTEXITCODE\n", encoding="utf-8")
             if sys.platform == "win32":
                 audit = base / "read-fixture-acls.ps1"
                 acl_paths = [source, pinned, current, data, pinned / ".agentops.yaml", pinned / "AGENTS.md"]
@@ -324,11 +344,30 @@ def main():
                 ps_command = [str(args.powershell), "-NoProfile", "-File"]
                 acl_before = subprocess.check_output([*ps_command, str(audit)], timeout=30)
                 assert len(acl_before.splitlines()) == len(acl_paths)
-            pp = subprocess.run([str(args.powershell), "-NoProfile", "-File", str(ps)], capture_output=True, text=True, timeout=90)
-            assert pp.returncode == 0, (pp.stdout, pp.stderr)
-            assert [r["status"] for r in json.loads(pp.stdout)["projects"]] == ["rule_update_preview", "already_current"]
+            for preference, expected_rc in itertools.product(("$false", "$true"), (0, 1, 2)):
+                selected = (pinned, current) if expected_rc == 0 else (optout_missing,)
+                exact_commit = "0" * 40 if expected_rc == 1 else target2
+                ps.write_text(
+                    "$PSNativeCommandUseErrorActionPreference = " + preference + "\n& " +
+                    quote(HERE / "Preview-SharedVerification.ps1") +
+                    " -CatalogPath " + quote(source) + " -ExpectedCommit " + quote(exact_commit) +
+                    " -PythonExe " + quote(sys.executable) + " -ProjectPath @(" +
+                    ",".join(map(quote, selected)) + ") -IncludeDiff\n" +
+                    "$rc = $LASTEXITCODE\n" +
+                    "if ($PSNativeCommandUseErrorActionPreference -ne " + preference +
+                    ") { throw 'Native preference changed in caller' }\nexit $rc\n", encoding="utf-8")
+                pp = subprocess.run([str(args.powershell), "-NoProfile", "-File", str(ps)],
+                                    capture_output=True, text=True, timeout=90)
+                assert pp.returncode == expected_rc, (preference, expected_rc, pp.stdout, pp.stderr)
+                output = json.loads(pp.stdout)
+                if expected_rc == 0:
+                    assert [r["status"] for r in output["projects"]] == ["rule_update_preview", "already_current"]
+                elif expected_rc == 1:
+                    assert output["fatal"] == "catalog_head_mismatch"
+                else:
+                    assert output["projects"][0]["blockers"] == ["prior_snapshot_missing"]
+            print("PASS PowerShell entrypoint: all exit statuses with both caller preferences")
             assert before == {p.name: tree(p) for p in paths} and journal_before == tree(data) and git(source, "status", "--porcelain") == ""
-            print("PASS PowerShell entrypoint")
             if sys.platform == "win32":
                 assert subprocess.check_output([*ps_command, str(audit)], timeout=30) == acl_before
                 link = base / "fixture-project-junction"
