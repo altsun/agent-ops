@@ -122,3 +122,72 @@ def test_reported_zero_can_contradict_an_explicit_nonzero():
     assert result["conflicts"] == [("session", "turn", "a1")]
     assert result["eligible_total_input_tokens"] == 0
     assert result["excluded_with_incomplete_breakdown"] == 0
+
+
+BREAKDOWN_ATTRIBUTES = (
+    "gen_ai.usage.input_tokens.cache_read",
+    "gen_ai.usage.input_tokens.cache_write",
+    "gen_ai.usage.output_tokens.reasoning",
+)
+OPTIONAL_USAGE_FIELDS = (
+    "cached_input_tokens", "cache_write_input_tokens", "reasoning_output_tokens",
+)
+
+
+def without_attribute(item, key):
+    item["attributes"] = [a for a in item["attributes"] if a["key"] != key]
+    return item
+
+
+@pytest.mark.parametrize("attribute", BREAKDOWN_ATTRIBUTES)
+def test_missing_otlp_breakdown_is_excluded_not_compared_or_billed(attribute):
+    result = reconcile([], otlp(without_attribute(span(), attribute)))
+    assert result["observations"] == []
+    assert result["conflicts"] == []
+    assert result["excluded_with_incomplete_breakdown"] == 1
+    assert result["excluded_without_proven_identity"] == 0
+    assert result["eligible_total_input_tokens"] == 0
+    assert result["eligible_total_output_tokens"] == 0
+
+
+@pytest.mark.parametrize("attribute", BREAKDOWN_ATTRIBUTES[1:])
+def test_each_missing_otlp_breakdown_defers_to_complete_hook(attribute):
+    result = reconcile([hook()], otlp(without_attribute(span(), attribute)))
+    assert result["conflicts"] == []
+    assert [item.source for item in result["observations"]] == ["hook"]
+    assert result["excluded_with_incomplete_breakdown"] == 1
+    assert result["eligible_total_input_tokens"] == 100
+    assert result["eligible_total_output_tokens"] == 20
+
+
+@pytest.mark.parametrize("field", OPTIONAL_USAGE_FIELDS)
+def test_explicit_none_native_breakdown_is_incomplete_not_invalid(field):
+    native = hook()
+    native["usage"][field] = None
+    assert hook_observation(native) is None
+    result = reconcile([native], otlp())
+    assert result["observations"] == []
+    assert result["conflicts"] == []
+    assert result["excluded_with_incomplete_breakdown"] == 1
+    assert result["eligible_total_input_tokens"] == 0
+
+
+def test_incomplete_hook_defers_to_complete_otlp_source():
+    native = hook()
+    native["usage"]["reasoning_output_tokens"] = None
+    result = reconcile([native], otlp(span()))
+    assert result["conflicts"] == []
+    assert [item.source for item in result["observations"]] == ["otlp"]
+    assert result["excluded_with_incomplete_breakdown"] == 1
+    assert result["eligible_total_input_tokens"] == 100
+    assert result["eligible_total_output_tokens"] == 20
+
+
+def test_present_but_non_scalar_otlp_breakdown_is_incomplete_not_zero():
+    item = without_attribute(span(), "gen_ai.usage.output_tokens.reasoning")
+    item["attributes"].append({"key": "gen_ai.usage.output_tokens.reasoning",
+                               "value": {"stringValue": None}})
+    result = reconcile([], otlp(item))
+    assert result["observations"] == []
+    assert result["conflicts"] == []
+    assert result["excluded_with_incomplete_breakdown"] == 1

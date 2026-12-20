@@ -59,9 +59,16 @@ def _make(key: tuple[str, str, str], source: str, provider: object,
     required = {"input_tokens", "output_tokens"}
     if any(counts.get(name) is None for name in required):
         raise ValueError("unknown_total_tokens")
-    number = {name: strict_count(counts[name]) for name in COUNT_KEYS.values()
-              if name in counts}
-    if len(number) != len(COUNT_KEYS):
+    number: dict[str, int] = {}
+    incomplete = False
+    for name in COUNT_KEYS.values():
+        value = counts.get(name)
+        if value is None:
+            # Native usage emits present-but-unknown optional counters as None.
+            incomplete = True
+            continue
+        number[name] = strict_count(value)
+    if incomplete or len(number) != len(COUNT_KEYS):
         raise _IncompleteBreakdown("unknown_token_breakdown")
     if (number["cached_input_tokens"] + number["cache_write_input_tokens"]
             > number["input_tokens"]

@@ -129,3 +129,10 @@ The malformed-result controls inject a wrong incomplete count, ignore known zero
 or fabricate conflict, each rejected. Existing bounded and acceptance checks
 also remain green (216 plus 512 × 3 comparisons). This is fixture-only; no
 native hook, exporter, billing or production behavior is attested.
+
+Native usage may carry an optional counter as a present `None` rather than
+omitting the key. That state also follows incomplete admission: the
+observation is excluded and counted, not rejected as an invalid count.
+Regression tests cover all three optional counters for missing OTLP
+attributes, explicit `None` native counters, an incomplete hook with a
+complete OTLP peer, and a present-but-unknown OTLP attribute value.
