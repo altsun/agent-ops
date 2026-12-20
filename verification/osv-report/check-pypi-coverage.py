@@ -444,6 +444,69 @@ class Policy(unittest.TestCase):
         print("all ten diagnostic categories independently labelled; record-level dedup, opaque selectors and verdict invariance verified")
 
 
+    def test_identity_diagnostic_matrix_against_literal_archive_oracle(self):
+        # Each expectation is a literal outcome of the policy, independently
+        # enumerated for locked name, outside name, and foreign ecosystem.
+        # (unresolved, known tuples, wildcard, opaque, conflict)
+        none, hit, opaque, conflict = ((0, 0, 0, 0, 0), (0, 1, 0, 0, 0),
+                                       (1, 0, 0, 1, 0), (1, 0, 0, 0, 1))
+        absent = object()
+        outside = advice("TEST-ACTIVE", "unrelated", exact=("9",))
+        cases = (
+            ("absent", absent, hit, none, none),
+            ("null", None, opaque, none, none),
+            ("number", 42, opaque, none, none),
+            ("bool", False, opaque, none, none),
+            ("array", ["pkg:npm/some-module"], opaque, none, none),
+            ("object", {"name": "pkg:pypi/example-pkg"}, opaque, none, none),
+            ("empty", "", opaque, none, none),
+            ("blank", " \t\u2003", opaque, none, none),
+            ("unknown format", "unknown:some-package", opaque, none, none),
+            ("foreign blank name", "pkg:npm/", opaque, none, none),
+            ("foreign malformed name", "pkg:npm/not valid", opaque, none, none),
+            ("foreign malformed escape", "pkg:npm/%Q1", opaque, none, none),
+            ("generic", "pkg:generic/example-pkg", opaque, none, none),
+            ("too large to establish a foreign identity", "pkg:npm/" + "x" * 520, opaque, none, none),
+            ("concrete foreign", "pkg:npm/some-module", conflict, none, none),
+            ("foreign namespace and selector", "pkg:npm/%40org/some-module@2.2", conflict, none, none),
+            ("typed PyPI no decodable name", "pkg:pypi/%Q1", opaque, opaque, opaque),
+            ("typed PyPI exact", "pkg:pypi/example-pkg", hit, conflict, conflict),
+            ("typed PyPI encoded", "pkg:pypi/EXAMPLE%2Dpkg", hit, conflict, conflict),
+            ("typed PyPI same name, noncanonical", " PKG:/pypi/example-pkg ", opaque, conflict, conflict),
+            ("typed PyPI same name, unsupported selector", "pkg:pypi/example-pkg#unknown", opaque, conflict, conflict),
+            ("typed PyPI other name", "pkg:pypi/offscope", conflict, none, none),
+            ("typed PyPI other name with unsupported selector", "pkg:pypi/offscope@2.1", conflict, none, none),
+            ("typed PyPI hidden", " " * 550 + "pkg:pypi/example-pkg", opaque, opaque, opaque),
+        )
+        stage = report.scanner_manifest("uv.lock", LOCK)
+        digest = lambda value: hashlib.sha256(value).hexdigest()
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "archive.zip"
+            for label, purl, locked, external, foreign in cases:
+                for ecosystem, name, expected in (("PyPI", "EXAMPLE.Pkg", locked),
+                                                 ("PyPI", "not-locked", external),
+                                                 ("npm", "EXAMPLE.Pkg", foreign)):
+                    with self.subTest(locator=label, ecosystem=ecosystem, name=name):
+                        row = advice("TEST-KEY", name, exact=("1.2",), environment=ecosystem)
+                        if purl is not absent:
+                            row["affected"][0]["package"]["purl"] = purl
+                        data = zip_bytes([outside, row])
+                        db.write_bytes(data)
+                        hits = {("example-pkg", "1.2.0"): ["TEST-KEY"]} if expected[1] else {}
+                        args = (LOCK, stage, db, scanner(hits), 0, STAMP, int(bool(hits)),
+                                (digest(LOCK), digest(stage), digest(data)), NOW, Version)
+                        counters = Counter()
+                        verdict, stats = coverage.verify(*args, gap_counts=counters)
+                        self.assertEqual((verdict, stats), coverage.verify(*args))
+                        self.assertEqual((stats["unresolved"], stats["expected_tuples"],
+                                          counters["identity_wildcard"], counters["identity_opaque"],
+                                          counters["identity_conflict"]), expected)
+                        self.assertEqual((stats["missing"], stats["extra"]), (0, 0))
+                        self.assertEqual(verdict, "MISMATCH OR UNSUPPORTED" if expected[0]
+                                         else "TUPLE AGREEMENT FOR SUPPLIED SNAPSHOT")
+        print(f"{3 * len(cases)} literal archive controls for locator shape and ecosystem")
+
+
 # Real shell/isolated Python entrypoint test, with injectable network/container
 # operations confined to a synthetic local fixture. Optional in ordinary CI:
 # with a locally available exact wheel it needs no live network.

@@ -22,6 +22,8 @@ MAX_COMPARISONS = 500_000
 MAX_PURL = 512
 PYPI_PURL_PREFIX = re.compile(r"pkg:/*pypi/", re.IGNORECASE | re.ASCII)
 PURL_NAME_BYTES = re.compile(r"(?:[A-Za-z0-9._-]|%[0-9A-Fa-f]{2})+")
+PURL_TYPE_CORE = re.compile(r"pkg:/*([A-Za-z][A-Za-z0-9.-]*)/(.+)", re.IGNORECASE | re.ASCII)
+PURL_COMPONENT = re.compile(r"(?:[A-Za-z0-9._~-]|%[0-9a-fA-F]{2})+")
 HEX = re.compile("[0-9a-f]{64}")
 WHEEL_NAME = "packaging-26.3-py3-none-any.whl"
 WHEEL_SHA = "d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c"
@@ -188,6 +190,22 @@ def pypi_purl_identity(value):
     return report._pypi_name(name), supported, True
 
 
+def contradicts_pypi(name, purl, hint):
+    # Diagnostics only. A different bounded PyPI name contradicts the
+    # declared name; an opaque selector or a malformed locator does not.
+    if hint is not None:
+        return name != hint
+    if not isinstance(purl, str) or len(purl) > MAX_PURL:
+        return False
+    core = re.split(r"[@?#]", purl.strip(), maxsplit=1)[0]
+    match = PURL_TYPE_CORE.fullmatch(core)
+    if match is None or match[1].lower() in ("pypi", "generic"):
+        return False
+    # Establish a bounded foreign package core before claiming a conflict.
+    # This is a conservative syntax check, not a new identity parser.
+    return all(PURL_COMPONENT.fullmatch(part) for part in match[2].split("/"))
+
+
 def compare_archive(db, expected, parse, *, gap_counts=None):
     by_name = defaultdict(dict)
     for name, raw in expected:
@@ -225,7 +243,8 @@ def compare_archive(db, expected, parse, *, gap_counts=None):
             advisory_gaps = set() if gap_counts is not None else None
             for affected in row.get("affected", []):
                 pkg = affected.get("package", {})
-                purl_name, supported_purl, explicit_pypi = pypi_purl_identity(pkg.get("purl"))
+                purl = pkg.get("purl")
+                purl_name, supported_purl, explicit_pypi = pypi_purl_identity(purl)
                 if pkg.get("ecosystem") != "PyPI":
                     if purl_name in by_name or (explicit_pypi and purl_name is None):
                         # The typed PyPI locator conflicts with the declared ecosystem.
@@ -254,10 +273,8 @@ def compare_archive(db, expected, parse, *, gap_counts=None):
                 if "purl" in pkg and (not supported_purl or name != purl_name):
                     unresolved += 1
                     if advisory_gaps is not None:
-                        # An unsupported selector with the same name is opaque;
-                        # it does not contradict the package's declared identity.
-                        opaque = explicit_pypi and (purl_name is None or purl_name == name)
-                        advisory_gaps.add(Gap.IDENTITY_OPAQUE if opaque else Gap.IDENTITY_CONFLICT)
+                        gap = Gap.IDENTITY_CONFLICT if contradicts_pypi(name, purl, purl_name) else Gap.IDENTITY_OPAQUE
+                        advisory_gaps.add(gap)
                     continue
                 operations = len(affected.get("versions", []))
                 operations += sum(len(span["events"]) for span in affected.get("ranges", []))
