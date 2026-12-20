@@ -164,16 +164,18 @@ python -B verification/dashboard-load/check-ci-policy.py
 ```
 
 PASS on the staged workflow: 480 bounded policy cases, six reachable allow
-witnesses, and eleven targeted invalid workflow mutations rejected for their
-intended reasons. The script check requires an executed standalone benchmark
-command that captures `status`, the status propagation line before any other
-exit, and the receipt fence as the last executed command; the negative controls
-include a commented-out benchmark, an early `exit 0`, and a trailing `|| true`
-on the receipt fence. This models the documented event/path contract and checks
-parsed YAML plus Bash syntax; it is not a proof of GitHub scheduling, runner
-software, shell isolation or PostgreSQL performance. The existing independent
-fixture oracle and bounded ownership/measurement controls still run separately
-with `node verification/dashboard-load/check.mjs`.
+witnesses, and fourteen targeted invalid workflow mutations rejected for their
+intended reasons. The script check requires the exact executed sequence: an
+unwrapped standalone benchmark command that captures `status`, the status
+propagation line before any other exit or status reset, and the receipt fence
+as the last executed command. Negative controls include a commented-out
+benchmark, an early `exit 0`, a `status=0` reset, a heredoc or `if false`
+wrapper, and a trailing `|| true` on the receipt fence. This models the
+documented event/path contract and checks parsed YAML plus Bash syntax; it is
+not a proof of GitHub scheduling, runner software, shell isolation or
+PostgreSQL performance. The existing independent fixture oracle and bounded
+ownership/measurement controls still run separately with
+`node verification/dashboard-load/check.mjs`.
 
 Hosted run on 2026-12-20: workflow run `50595500909`, job `156118507174`,
 head `32bab187d123ed24f90b75b1bc4e0e0d6aa05cb2`, evaluated merged tree

@@ -3,7 +3,6 @@ import argparse
 import copy
 import itertools
 from pathlib import Path
-import re
 import subprocess
 import sys
 
@@ -23,32 +22,37 @@ BENCHMARK = ('node --import tsx verification/dashboard-load/benchmark.mjs '
 PROPAGATE = 'if test "$status" -ne 0; then exit "$status"; fi'
 FENCE = ("jq -e '.synthetic == true and .activation_approved == false and "
          ".measurement_valid == true' \"$receipt\" > /dev/null")
+JQ_CE = ("jq -ce '{synthetic,scope,server_version,configuration,probes,measurement_valid,"
+         "activation_approved,pairs:[.pairs[]|{valid,comparison,baseline:.baseline.summary,"
+         "mixed:.mixed.summary}]}' \"$receipt\"")
+PRE_BENCHMARK = (
+    "pg_bin=/usr/lib/postgresql/16/bin",
+    'test "$(id -u)" != 0',
+    'for binary in initdb postgres pg_ctl; do test -x "$pg_bin/$binary"; done',
+    "printf 'Evaluated merged tree: %s\\n' \"$(git rev-parse HEAD)\"",
+    "node --version",
+    '"$pg_bin/postgres" --version',
+    "node verification/dashboard-load/check.mjs",
+    "umask 077",
+    'receipt="$(mktemp "$RUNNER_TEMP/dashboard-load.XXXXXXXX")"',
+    "trap 'rm -f -- \"$receipt\"' EXIT",
+    "status=0",
+)
+BETWEEN = ('if test -s "$receipt"; then', JQ_CE, "fi")
+BENCH_INDEX = len(PRE_BENCHMARK)
+PROP_INDEX = BENCH_INDEX + len(BETWEEN) + 1
 
 
 def check_script(script):
     lines = [line.strip() for line in script.splitlines()]
     executed = [line for line in lines if line and not line.startswith("#")]
-    benchmark = [i for i, line in enumerate(lines)
-                 if line and not line.startswith("#") and "benchmark.mjs" in line]
-    assert len(benchmark) == 1 and lines[benchmark[0]] == BENCHMARK, "single real benchmark"
-    bi = benchmark[0]
-    propagation = [i for i, line in enumerate(lines) if line == PROPAGATE]
-    assert len(propagation) == 1, "benchmark failure propagates"
-    pi = propagation[0]
-    assert bi < pi, "benchmark failure propagates"
-    # Only the checked status propagation may exit. An earlier/later exit would
-    # mask benchmark failures or bypass the receipt fence.
-    for i, line in enumerate(lines):
-        if i == pi or not line or line.startswith("#"):
-            continue
-        assert not re.search(r"(?:^|[;&|]\s*)exit(?:\s|$)", line), "benchmark failure propagates"
-    fence = [i for i, line in enumerate(lines)
-             if line and not line.startswith("#") and line.startswith("jq -e ")]
-    assert len(fence) == 1 and lines[fence[0]] == FENCE, "receipt fence"
-    fi = fence[0]
-    assert pi < fi, "receipt fence"
-    assert all(not line or line.startswith("#") for line in lines[fi + 1:]), "receipt fence"
-    assert executed[-1] == FENCE, "receipt fence"
+    # Require the exact executed sequence. This rejects heredocs, wrapped
+    # compound blocks, duplicate commands, status resets and extra exits.
+    assert len([line for line in executed if "benchmark.mjs" in line]) == 1, "single real benchmark"
+    assert executed[:BENCH_INDEX] == list(PRE_BENCHMARK), "single real benchmark"
+    assert executed[BENCH_INDEX:BENCH_INDEX + 1] == [BENCHMARK], "single real benchmark"
+    assert executed[BENCH_INDEX + 1:PROP_INDEX + 1] == list(BETWEEN) + [PROPAGATE], "benchmark failure propagates"
+    assert executed[PROP_INDEX + 1:] == [FENCE], "receipt fence"
 
 
 def verify(data):
@@ -128,6 +132,9 @@ def main():
         ("single real benchmark", edit_script(lambda s: s.replace(BENCHMARK, "# " + BENCHMARK))),
         ("benchmark failure propagates", edit_script(lambda s: s.replace(PROPAGATE, "exit 0\n" + PROPAGATE))),
         ("receipt fence", edit_script(lambda s: s.replace(FENCE, FENCE + " || true"))),
+        ("benchmark failure propagates", edit_script(lambda s: s.replace(PROPAGATE, "status=0\n" + PROPAGATE))),
+        ("single real benchmark", edit_script(lambda s: s.replace(BENCHMARK, "cat <<'EOF' > \"$receipt\"\n" + BENCHMARK + "\nEOF"))),
+        ("single real benchmark", edit_script(lambda s: s.replace(BENCHMARK, "if false; then\n" + BENCHMARK + "\nfi"))),
     )
     for reason, mutate in mutations:
         mutant = copy.deepcopy(original)
