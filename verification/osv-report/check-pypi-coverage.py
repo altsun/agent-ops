@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Bounded applicability, receipt, and actual workflow checks for PyPI main OSV."""
+from collections import Counter
 from datetime import datetime, timezone
 import email.utils
 import itertools
@@ -349,6 +350,66 @@ class Policy(unittest.TestCase):
         print(f"{len(cases) + len(foreign)} independently labelled PyPI identity controls; three mutants rejected")
 
 
+    def test_sanitized_categories_preserve_verdict_and_counts(self):
+        # Literal independently specified output/order; input markers must
+        # never be interpolated, even on matching or overlapping records.
+        labels = ("identity_wildcard", "identity_opaque", "identity_conflict",
+                  "range_git", "range_semver", "range_limit", "range_timeline",
+                  "range_version_format", "explicit_version_format", "format_no_selectors")
+        keep = advice("INPUT-ID-KEEP", "example-pkg", exact=("1.2",))
+        other = advice("INPUT-ID-OTHER", "ignored-marker", exact=("1.2",))
+        cases = [
+            advice("INPUT-ID-WILD", "*", exact=("1.2",)),
+            advice("INPUT-ID-OPAQUE", "outside", purl="pkg:pypi/%4"),
+            advice("INPUT-ID-CONFLICT", "outside", purl="pkg:pypi/example-pkg"),
+            advice("INPUT-ID-GIT", "example-pkg", events=({"introduced": "0"},)),
+            advice("INPUT-ID-SEMVER", "example-pkg", events=({"introduced": "0"},)),
+            advice("INPUT-ID-LIMIT", "example-pkg", events=({"introduced": "0"}, {"limit": "*"})),
+            advice("INPUT-ID-TIMELINE", "example-pkg", events=({"introduced": "3"}, {"fixed": "2"})),
+            advice("INPUT-ID-RANGE", "example-pkg", events=({"introduced": "not pep marker"},)),
+            advice("INPUT-ID-VERSION", "example-pkg", exact=("not pep marker", "second bad value")),
+            advice("INPUT-ID-NONE", "example-pkg"),
+        ]
+        for i, style in ((3, "GIT"), (4, "SEMVER")):
+            cases[i]["affected"][0]["ranges"][0]["type"] = style
+        overlap = advice("INPUT-ID-OVERLAP", "example-pkg", exact=("1.2", "not pep marker"),
+                         events=({"introduced": "0"}, {"limit": "*"}))
+        stage = report.scanner_manifest("uv.lock", LOCK)
+        digest = lambda value: hashlib.sha256(value).hexdigest()
+
+        def render(values):
+            return "PyPI incomplete categories (rows; may overlap): " + "; ".join(
+                f"{label}={value}" for label, value in zip(labels, values)
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "fixtures.zip"
+            def evaluate(rows, hits):
+                data = zip_bytes(rows)
+                db.write_bytes(data)
+                args = (LOCK, stage, db, scanner(hits), 0, STAMP, int(bool(hits)),
+                        (digest(LOCK), digest(stage), digest(data)), NOW, Version)
+                diagnostics = Counter()
+                result = coverage.verify(*args, gap_counts=diagnostics)
+                self.assertEqual(result, coverage.verify(*args))
+                return result, coverage.diagnostic_line(diagnostics)
+            for index, fixture in enumerate(cases):
+                with self.subTest(category=labels[index]):
+                    (label, stats), diagnostic = evaluate([other, fixture], {})
+                    self.assertEqual((label, stats["unresolved"], stats["missing"], stats["extra"]),
+                                     ("MISMATCH OR UNSUPPORTED", 1, 0, 0))
+                    self.assertEqual(diagnostic, render([int(i == index) for i in range(10)]))
+            hits = {("example-pkg", "1.2.0"): ["INPUT-ID-KEEP", "INPUT-ID-OVERLAP"]}
+            (label, stats), diagnostic = evaluate([keep, other, *cases, overlap], hits)
+            self.assertEqual((label, stats["unresolved"], stats["expected_tuples"], stats["scanner_tuples"],
+                              stats["missing"], stats["extra"]), ("MISMATCH OR UNSUPPORTED", 11, 2, 2, 0, 0))
+            self.assertEqual(diagnostic, render([1, 1, 1, 1, 1, 2, 1, 1, 2, 1]))
+            (label, stats), diagnostic = evaluate([other], {})
+            self.assertEqual((label, stats["unresolved"]), ("TUPLE AGREEMENT FOR SUPPLIED SNAPSHOT", 0))
+            self.assertEqual(diagnostic, render([0] * 10))
+        print("all ten diagnostic categories independently labelled; overlap, dedup and verdict invariance verified")
+
+
 # Real shell/isolated Python entrypoint test, with injectable network/container
 # operations confined to a synthetic local fixture. Optional in ordinary CI:
 # with a locally available exact wheel it needs no live network.
@@ -417,7 +478,9 @@ class Runner(unittest.TestCase):
         self.assertEqual(hashlib.sha256(wheel.read_bytes()).hexdigest(), coverage.WHEEL_SHA)
         clean = advice("TEST-OTHER", "outside", exact=("1.2",))
         found = advice("TEST-FINDING", "example-pkg", exact=("1.2",))
+        opaque = advice("INPUT-ID-RUNNER-NO-LEAK", "example-pkg", exact=("invalid version marker",))
         scenarios = {
+            "opaque": (2, "NO MATCHES (ADVISORY MATCH COVERAGE UNVERIFIED)", [clean, opaque], {}),
             "clean": (0, "NO KNOWN FINDINGS", [clean], {}),
             "findings": (0, "FINDINGS", [found], {("example-pkg", "1.2.0"): ["TEST-FINDING"]}),
             "mismatch": (2, "NO MATCHES (ADVISORY MATCH COVERAGE UNVERIFIED)", [found], {}),
@@ -469,6 +532,11 @@ class Runner(unittest.TestCase):
                     self.assertIn("--network=none", scans[0])
                     self.assertIn("--read-only", scans[0])
                 self.assertNotIn("must-not-leak-fixture", proc.stdout + proc.stderr)
+                self.assertNotIn("INPUT-ID-RUNNER-NO-LEAK", proc.stdout + proc.stderr)
+                self.assertNotIn("invalid version marker", proc.stdout + proc.stderr)
+                if scenario in ("clean", "opaque"):
+                    self.assertIn("PyPI incomplete categories (rows; may overlap): ", proc.stdout)
+                    self.assertIn(f"explicit_version_format={int(scenario == 'opaque')}", proc.stdout)
                 self.assertEqual(proc.stderr, "")
                 self.assertIn("package-lock.json: NOT SCANNED", proc.stdout)
                 self.assertEqual(proc.returncode, want_status, proc.stdout)
@@ -477,7 +545,7 @@ class Runner(unittest.TestCase):
                 invoke(scenario)
             with self.assertRaises(AssertionError):
                 invoke("mismatch", original.replace('exit "$((incomplete * 2))"', "exit 0"))
-            print("actual Bash/isolated-Python entrypoint: 7 synthetic runs; false-clean mutation rejected")
+            print("actual Bash/isolated-Python entrypoint: 8 synthetic runs; false-clean mutation rejected")
 
 
 if __name__ == "__main__":

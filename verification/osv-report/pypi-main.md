@@ -49,6 +49,19 @@ not mapped speculatively to registry artifacts. This verifies coverage only
 for the given archive, not upstream advisory completeness, applicability to
 a deployed environment, or the absence of vulnerabilities.
 
+The PyPI verifier logs a fixed line of aggregate diagnostics whenever it
+verifies an intact archive and receipt, including when all counts are zero.
+The ten categories cover wildcard/opaque/conflicting identity, GIT/SEMVER/
+limit/timeline/range-version handling, explicit-version format and absent
+selectors. These are distinct affected rows per category, not advisory IDs
+or package counts. A row can contribute to multiple categories without
+changing its single unresolved count; repeated instances of the same
+category on one row count once. The diagnostic includes no advisory IDs,
+package names, versions, exception text or other input-derived strings.
+Archive/receipt integrity checks, tuple matching, exit status and coverage
+claims are unchanged; seeing zero matches or a nonzero reason count does not
+imply a clean scan.
+
 ## Reproduce
 
 ```sh
@@ -71,6 +84,12 @@ malformed/oversized locators, foreign ecosystem conflicts and unrelated
 packages. A separate positive scanner match plus three deliberate mutations
 (early name-only filtering, early ecosystem-only filtering, and slicing
 before recognizing a padded type) verify the guard against false agreement.
+Every diagnostic category has a literal known answer independent of the
+verifier, and an overlapping fixture confirms deduplication, unchanged
+receipt/verdict with reporting enabled or disabled, and retention of known
+positive tuples in an incomplete scan. The synthetic shell runner also
+verifies exit 2 and its exact aggregate reason without exposing input
+markers.
 
 To exercise the actual Bash runner plus isolated verifier against inert
 synthetic Git, download, and Docker adapters, provide a local copy of the
