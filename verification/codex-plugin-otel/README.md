@@ -14,9 +14,10 @@ not requiring permission. Hook errors/missing hook trust might permit actions.
 Require external GitHub protections/least privilege for real boundaries.
 
 `otlp_preview.py` only parses supplied offline OTLP JSON. It rejects ambiguous
-metadata and accepts chargeable events only when session, turn, attempt ID,
-provider, model and attempt-delta token usage have independently corroborated
-values. The existing capture currently sets `native_attempt_id=None`, so native
+metadata and accepts preview observations with complete session, turn,
+attempt ID, provider, model and attempt-delta token usage, even if only one
+source supplies the observation. Stable provider identity is an assumption of
+the synthetic fixture; this preview does not attest it or authorize billing. The existing capture currently sets `native_attempt_id=None`, so native
 production traffic remains excluded from cross-source reconciliation until a
 stable provider attempt ID is proven. Missing IDs MUST NOT be inferred from
 identical token counts, nearby timestamps, request text or trace IDs alone.
@@ -85,3 +86,30 @@ With inherited proxy variables removed, `uv run --locked --offline pytest -m
 An inherited SOCKS proxy caused an unrelated CLI test to fail before cleanup.
 The two bounded verification commands above passed all 216 traces and detected
 all five deliberately weakened variants. Native Codex/Windows remain unverified.
+
+### Bounded merge-candidate acceptance
+
+Risk: L3 (telemetry attribution and privacy). The offline verifier tests the
+reconciler against a separate fixture truth table: known identity keys must
+be preserved exactly, disagreement quarantines that exact key, incomplete
+identity is never used to infer a charge, agreeing known duplicates do not
+add a charge, input/output totals follow the eligible key set, and synthetic
+prompt/response sentinels are not echoed by the result.
+
+```sh
+PYTHONPATH=src python -B verification/codex-plugin-otel/check_acceptance.py
+```
+
+The eight fixture states model absent, hook-only, OTLP-only, agreeing sources,
+conflicting sources, missing hook identity, missing OTLP identity, and a known
+hook with an unidentified OTLP span. The checker exhausts 8^3 = 512 traces
+over three attempts, rerunning each with both source lists reversed and with
+complete observations duplicated: 1,536 comparisons. The independent truth
+table comes from the fixture contract, not observed output. One reachable
+trace contains one attributable hook, one quarantined conflict, and one
+excluded OTLP span; all six deliberately falsified outputs are rejected by the
+actual acceptance checker for the intended reasons. These controls do not
+mutate production code. Complete duplicates share a fixture identity. A
+repeated incomplete observation legitimately increases the exclusion count.
+The checker does not assert unbounded behavior, native hook gating or native
+identity provenance; the project must remain fixture-only.
