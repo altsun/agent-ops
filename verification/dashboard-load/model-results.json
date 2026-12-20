@@ -1,0 +1,128 @@
+{
+  "synthetic": true,
+  "rank_vectors": 5461,
+  "accounting_cases": 63,
+  "model": {
+    "counterexample": null,
+    "states": 430,
+    "edges": 1452,
+    "exhaustion": true
+  },
+  "metric_controls": [
+    "drop timeout",
+    "count attempts as accepted",
+    "milliseconds as seconds",
+    "idle count as headroom",
+    "hide rejected events"
+  ],
+  "model_controls": [
+    {
+      "name": "third-slot",
+      "trace": [
+        [
+          0,
+          "new",
+          "checked"
+        ],
+        [
+          0,
+          "checked",
+          "running"
+        ],
+        [
+          1,
+          "new",
+          "checked"
+        ],
+        [
+          1,
+          "checked",
+          "running"
+        ],
+        [
+          2,
+          "new",
+          "checked"
+        ],
+        [
+          2,
+          "checked",
+          "running"
+        ]
+      ]
+    },
+    {
+      "name": "release-on-disconnect",
+      "trace": [
+        [
+          0,
+          "new",
+          "checked"
+        ],
+        [
+          0,
+          "checked",
+          "running"
+        ],
+        [
+          0,
+          "running",
+          "detached"
+        ]
+      ]
+    },
+    {
+      "name": "leak-connection",
+      "trace": [
+        [
+          0,
+          "new",
+          "checked"
+        ],
+        [
+          0,
+          "checked",
+          "running"
+        ],
+        [
+          0,
+          "running",
+          "done"
+        ]
+      ]
+    },
+    {
+      "name": "leak-slot",
+      "trace": [
+        [
+          0,
+          "new",
+          "checked"
+        ],
+        [
+          0,
+          "checked",
+          "running"
+        ],
+        [
+          0,
+          "running",
+          "done"
+        ]
+      ]
+    }
+  ],
+  "scope": "bounded abstract ownership and metric arithmetic; not PostgreSQL or Neon timing",
+  "fixture_oracle_controls": [
+    "duplicate ACK",
+    "foreign ACK",
+    "missing ACK",
+    "missing ledger row",
+    "wrong ledger identity",
+    "wrong exact cost",
+    "wrong usage totals",
+    "wrong report amount",
+    "stale report count"
+  ],
+  "fixture_oracle_positive_cases": 5
+}

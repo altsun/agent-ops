@@ -230,3 +230,13 @@ rollback and legacy isolation with a mock pool. The migrated PostgreSQL
 integration lane still runs separately; PGlite does not measure Neon or
 production database scheduling. Cloudflare Access and native phone login
 were not exercised.
+
+### Opt-in dashboard/ingestion load benchmark
+
+See [`verification/dashboard-load/README.md`](../verification/dashboard-load/README.md)
+for the synthetic, disposable PostgreSQL TCP benchmark, independent fixture
+oracle, bounded connection/slot model, and negative controls. It compares
+ingestion-only and overlapping dashboard report workloads with shared-pool
+and server headroom samples and timeout/recovery probes. The formal and
+arithmetic checks do not establish real PostgreSQL or Neon HTTP timing.
+Native TCP results must be collected before a separate activation decision.
