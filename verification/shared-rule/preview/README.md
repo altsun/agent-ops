@@ -58,3 +58,5 @@ Run with an existing Python environment. The harness copies the pinned renderer 
 ```
 
 Without `--powershell`, the harness checks the Python helper and real resolver but records PowerShell native acceptance as NOT RUN. See `VERIFICATION.md` and `verification-results.txt` for executed evidence and limits.
+
+Supplemental independent audit of PR #71: see [review follow-up](REVIEW-FOLLOWUP-71.md) and run `test_review_followup.py` with the same two catalog reference arguments.

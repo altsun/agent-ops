@@ -1,0 +1,87 @@
+Exact HEAD 20bf0e283f2f8dd8858d0676d8d8f7b9f496db08, integration exit 0
+PASS: five reference blobs match pinned GitHub blob IDs
+PASS fixture pinned: rule_update_preview
+PASS fixture unpinned: rule_update_preview
+PASS fixture symbolic: rule_update_preview
+PASS fixture explicit-include: rule_update_preview
+PASS fixture optout: opted_out
+PASS fixture drift: blocked (drift)
+PASS fixture missing-owned: blocked (drift)
+PASS fixture adoption: blocked (explicit_adoption_required)
+PASS fixture verifier-conflict: blocked (unowned_verifier_conflict)
+PASS fixture unrelated-skill: blocked (unrelated_managed_changes)
+PASS fixture recovery: blocked (recovery_required)
+PASS fixture missing-snapshot: blocked (prior_snapshot_missing)
+PASS fixture bad-pin: blocked (pin_unresolved_locally)
+PASS fixture initial: blocked (initial_sync_requires_separate_approval)
+PASS fixture corrupt-lock: blocked (invalid_lock_entry)
+PASS fixture no-manifest: no_manifest
+PASS fixture invalid-manifest: blocked (duplicate_or_invalid_yaml_key)
+PASS fixture manual-duplicate: blocked (duplicate_rule_in_manual_content)
+PASS fixture current: already_current
+PASS fixture revision-only: revision_only_preview
+PASS independent diff oracle: rule-only additions, no deletions; pin proposal exact
+PASS byte-for-byte inventory: all project files, catalog files and recovery journal unchanged
+PASS negative control: wrong catalog HEAD rejected
+PASS negative control: dirty catalog rejected
+PASS proposed lock: unchanged non-AGENTS ownership and hashes
+NOT RUN PowerShell entrypoint: no --powershell supplied
+PASS #70 to #72 native-render fixture: two eligible previews, five controls blocked, no writes
+PASS history oracle: absent path, exact prior blob, target blob, and unavailable commit
+PASS manual rule oracle: 24 exact-text, line-ending and trust cases
+PASS direct CLI without -B preserved the catalog tree, including ignored files
+PASS bounded model: 64 gate vectors, agreement with independent known-answer oracle
+PASS negative control: ignore_lock rejected (1 counterexample)
+PASS negative control: ignore_adoption rejected (1 counterexample)
+PASS negative control: ignore_unrelated rejected (1 counterexample)
+PASS negative control: ignore_snapshot rejected (1 counterexample)
+PASS negative control: ignore_manual_duplicate rejected (1 counterexample)
+PASS negative control: ignore_ownership rejected (1 counterexample)
+PASS bounded upgrade gate: 24 cases, 1 positive witness, mutants detected: {'ignore_frame': 3, 'ignore_provenance': 1, 'ignore_uniqueness': 1}
+PASS all executed synthetic fixture checks; no real-project acceptance implied
+
+Supplemental latest, exit 0
+line model: 87380 cases, 76898 no-duplicate witnesses, 10482 duplicate witnesses, 0 mismatches
+PASS history readable_without_rule: None
+PASS history exact_prior: exact prior text
+PASS history exact_target: None
+PASS history missing_commit: 'locked_catalog_history_unavailable'
+PASS history missing_root_tree: 'locked_catalog_history_unavailable'
+PASS history missing_nested_tree: 'locked_catalog_history_unavailable'
+PASS history missing_rule_blob: 'locked_catalog_history_unavailable'
+RESULT line mismatches=0; history mismatches=0
+
+Supplemental old, exit 1
+line model: 87380 cases, 76898 no-duplicate witnesses, 10482 duplicate witnesses, 4763 mismatches
+first line counterexample: ('a\rb', 'a\nb', False, True, False)
+PASS history readable_without_rule: None
+PASS history exact_prior: exact prior text
+PASS history exact_target: None
+FAIL history missing_commit: None
+FAIL history missing_root_tree: None
+FAIL history missing_nested_tree: None
+FAIL history missing_rule_blob: None
+RESULT line mismatches=4763; history mismatches=4
+
+Supplemental skip-bare-cr, exit 1
+line model: 87380 cases, 76898 no-duplicate witnesses, 10482 duplicate witnesses, 4763 mismatches
+first line counterexample: ('a\rb', 'a\nb', False, True, False)
+PASS history readable_without_rule: None
+PASS history exact_prior: exact prior text
+PASS history exact_target: None
+PASS history missing_commit: 'locked_catalog_history_unavailable'
+PASS history missing_root_tree: 'locked_catalog_history_unavailable'
+PASS history missing_nested_tree: 'locked_catalog_history_unavailable'
+PASS history missing_rule_blob: 'locked_catalog_history_unavailable'
+RESULT line mismatches=4763; history mismatches=0
+
+Supplemental collapse-unavailable, exit 1
+line model: 87380 cases, 76898 no-duplicate witnesses, 10482 duplicate witnesses, 0 mismatches
+PASS history readable_without_rule: None
+PASS history exact_prior: exact prior text
+PASS history exact_target: None
+FAIL history missing_commit: None
+FAIL history missing_root_tree: None
+FAIL history missing_nested_tree: None
+FAIL history missing_rule_blob: None
+RESULT line mismatches=0; history mismatches=4
