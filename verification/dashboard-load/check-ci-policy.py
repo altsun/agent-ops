@@ -45,6 +45,68 @@ BENCH_INDEX = len(PRE_BENCHMARK)
 PROP_INDEX = BENCH_INDEX + len(BETWEEN) + 1
 
 
+
+class WorkflowLoader(yaml.SafeLoader):
+    """Accept one literal string key per workflow mapping; no merge keys."""
+
+    def construct_mapping(self, node, deep=False):
+        seen = set()
+        for key, _ in node.value:
+            if not isinstance(key, yaml.ScalarNode) or key.tag != "tag:yaml.org,2002:str":
+                raise yaml.constructor.ConstructorError(
+                    "while reading a workflow mapping", node.start_mark,
+                    "expected a literal string key", key.start_mark,
+                )
+            if key.value in seen:
+                raise yaml.constructor.ConstructorError(
+                    "while reading a workflow mapping", node.start_mark,
+                    "duplicate workflow mapping key", key.start_mark,
+                )
+            seen.add(key.value)
+        return super().construct_mapping(node, deep=deep)
+
+
+def load_workflow(source):
+    return yaml.load(source, Loader=WorkflowLoader)
+
+
+def verify_mapping_keys():
+    """Bounded raw YAML cases with inert names, including nested mappings."""
+    cases = 0
+    for keys in itertools.product(("first", "second", "third"), repeat=3):
+        entries = "".join(f"{key}: {index}\n" for index, key in enumerate(keys))
+        expected_unique = all(keys.count(key) == 1 for key in keys)
+        frames = (entries, "parent:\n" + "".join("  " + line + "\n" for line in entries.splitlines()))
+        for frame in frames:
+            try:
+                result = load_workflow(frame)
+            except yaml.constructor.ConstructorError as error:
+                assert error.problem == "duplicate workflow mapping key"
+                assert not expected_unique
+            else:
+                assert expected_unique
+                observed = result.get("parent", result)
+                assert list(observed.items()) == list(zip(keys, range(len(keys))))
+            cases += 1
+    for frame in ("same: one\n'same': two\n", "parent:\n  same: one\n  'same': two\n"):
+        try:
+            load_workflow(frame)
+        except yaml.constructor.ConstructorError as error:
+            assert error.problem == "duplicate workflow mapping key"
+        else:
+            raise AssertionError("quoted alias accepted as a distinct key")
+        cases += 1
+    for frame in ("123: value\n", "root:\n  ? [first, second]\n  : value\n"):
+        try:
+            load_workflow(frame)
+        except yaml.constructor.ConstructorError as error:
+            assert error.problem == "expected a literal string key"
+        else:
+            raise AssertionError("non-string key accepted")
+        cases += 1
+    return cases
+
+
 def wrapper_lines(script):
     # The pinned wrapper needs only printable ASCII, tab, and LF. Apply
     # this boundary to the parsed YAML value before any shell invocation.
@@ -177,7 +239,8 @@ def main():
     if not __debug__:
         raise SystemExit("Assertions must be enabled")
     source = sys.stdin.read() if args.workflow == "-" else Path(args.workflow).read_text(encoding="utf-8")
-    original = yaml.safe_load(source)
+    original = load_workflow(source)
+    mapping_cases = verify_mapping_keys()
     cases, accepted = verify(original)
     character_cases = verify_wrapper_characters()
     status_cases, order_cases = verify_status_fragment(original["jobs"]["disposable-postgres"]["steps"][3]["run"])
@@ -215,6 +278,7 @@ def main():
             assert str(error) == reason, (reason, error)
         else:
             raise AssertionError(f"Unexpectedly accepted policy mutant: {reason}")
+    print(f"PASS: {mapping_cases} inert raw YAML mapping cases")
     print(f"PASS: {character_cases} inert wrapper-character cases")
     print(f"PASS: {status_cases} isolated Bash status witnesses; {order_cases} abstract ordering witnesses")
     print(f"PASS: {cases} bounded event inputs; {accepted} allow witnesses; {len(mutations)}/{len(mutations)} intended mutants rejected")

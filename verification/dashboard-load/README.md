@@ -177,6 +177,10 @@ PostgreSQL performance. The existing independent fixture oracle and bounded
 ownership/measurement controls still run separately with
 `node verification/dashboard-load/check.mjs`.
 
+Before policy evaluation, the workflow loader rejects duplicate or non-string
+keys instead of allowing the last value to hide a malformed mapping. The 58
+inert raw YAML controls cover root and nested scopes, including quoted keys.
+
 Before checking Bash syntax, the verifier rejects characters outside printable
 ASCII, tab and LF in the parsed wrapper. The 768 inert text cases exhaust the
 byte range at the start, interior and end of a token and distinguish LF as the
