@@ -1,0 +1,62 @@
+name: Agent Ops 71 native Windows acceptance (one run)
+on:
+  push:
+    branches: ['ci/agent-ops-71-windows-20bf0e2']
+    paths: ['.github/workflows/agent-ops-71-native-windows-once.yml']
+permissions:
+  contents: read
+jobs:
+  native-preview:
+    if: ${{ github.repository == 'altsun/agent-ops' && github.ref == 'refs/heads/ci/agent-ops-71-windows-20bf0e2' && github.event_name == 'push' }}
+    runs-on: windows-latest
+    timeout-minutes: 12
+    env:
+      GIT_CONFIG_COUNT: '1'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 20bf0e283f2f8dd8858d0676d8d8f7b9f496db08
+          path: candidate
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 8120d42df5ea5e16349d58f809bfcfe329d2da34
+          path: catalog-old
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 4f6957050757cabefcaa8bbd474034783169bade
+          path: catalog-target
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
+        with:
+          python-version: '3.12'
+          enable-cache: false
+      - name: Set up pinned dependencies
+        working-directory: candidate
+        run: uv sync --locked --no-dev
+      - name: Verify exact inputs and run fixture-only PowerShell harness
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Check-Head([string] $Path, [string] $Expected) {
+            $actual = git -C $Path rev-parse HEAD
+            if ($LASTEXITCODE -ne 0 -or $actual -ne $Expected) { throw "Unexpected checkout: $Path" }
+            Write-Output "$Path $actual"
+          }
+          Check-Head candidate '20bf0e283f2f8dd8858d0676d8d8f7b9f496db08'
+          Check-Head catalog-old '8120d42df5ea5e16349d58f809bfcfe329d2da34'
+          Check-Head catalog-target '4f6957050757cabefcaa8bbd474034783169bade'
+          $python = Join-Path $PWD 'candidate/.venv/Scripts/python.exe'
+          $harness = Join-Path $PWD 'candidate/verification/shared-rule/preview/test_preview.py'
+          $pwsh = (Get-Command pwsh -ErrorAction Stop).Source
+          & $pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $python -I -B $harness --reference-catalog (Join-Path $PWD 'catalog-old') --upgrade-reference-catalog (Join-Path $PWD 'catalog-target') --powershell $pwsh
+          exit $LASTEXITCODE
