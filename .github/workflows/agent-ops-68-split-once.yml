@@ -1,0 +1,57 @@
+name: Agent Ops 68 split pool benchmark (one run)
+'on':
+  push:
+    branches: ['ci/agent-ops-68-split-32bab187']
+    paths: ['.github/workflows/agent-ops-68-split-once.yml']
+permissions:
+  contents: read
+jobs:
+  synthetic-postgres:
+    if: ${{ github.repository == 'altsun/agent-ops' && github.ref == 'refs/heads/ci/agent-ops-68-split-32bab187' && github.event_name == 'push' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Run bounded verification and split pool on an isolated cluster
+        shell: bash
+        run: |
+          set -euo pipefail
+          pg_bin=/usr/lib/postgresql/16/bin
+          test "$(id -u)" != 0
+          for binary in initdb postgres pg_ctl; do test -x "$pg_bin/$binary"; done
+          printf 'Evaluated test tree: %s\n' "$(git rev-parse HEAD)"
+          node --version
+          "$pg_bin/postgres" --version
+          node verification/dashboard-load/check.mjs
+          node verification/dashboard-load/check-topology.mjs
+          umask 077
+          receipt="$(mktemp "$RUNNER_TEMP/split-pool.XXXXXXXX")"
+          trap 'rm -f -- "$receipt"' EXIT
+          status=0
+          node --import tsx verification/dashboard-load/benchmark.mjs --compare-split "--pg-bin=$pg_bin" > "$receipt" || status=$?
+          if test -s "$receipt"; then
+            node --input-type=module - "$receipt" <<'NODE'
+          import fs from 'node:fs';
+          const r=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
+          const blocks=r.blocks.map(b=>({
+            order:b.order,valid:b.valid,screen:b.screen,shared:b.shared,split:b.split,
+            arms:Object.fromEntries(Object.entries(b.arms).map(([name,a])=>[name,{
+              ingestion:{attempted:a.summary.ingestion.attempted_events,accepted:a.summary.ingestion.accepted_events,rate:a.summary.ingestion.events_per_second,p95:a.summary.ingestion.success.p95_ms},
+              reports:{attempts:a.summary.reports.attempts,attempt_rate:a.summary.reports.attempts_per_second,success_rate:a.summary.reports.successful_per_second,success_p95:a.summary.reports.by_outcome.ok.p95_ms,all_p95:a.summary.reports.all_attempts.p95_ms,outcomes:a.summary.reports.outcomes},
+              pool:a.summary.pool,server:a.summary.server,
+              routing:a.routing,ledger_ok:a.ledger_ok,report_min_headroom:a.report_min_headroom
+            }]))
+          }));
+          console.log(JSON.stringify({event:'split-benchmark',synthetic:r.synthetic,scope:r.scope,server_version:r.server_version,configuration:r.configuration,probes:r.probes,measurement_valid:r.measurement_valid,activation_approved:r.activation_approved}));
+          for (const [i, block] of blocks.entries()) console.log(JSON.stringify({event:'split-block',index:i+1,...block}));
+          NODE
+          fi
+          if test "$status" -ne 0; then exit "$status"; fi
+          jq -e '.synthetic == true and .activation_approved == false and .measurement_valid == true and (.blocks|length) == 4' "$receipt" > /dev/null

@@ -166,8 +166,57 @@ software, shell isolation or PostgreSQL performance. The existing independent
 fixture oracle and bounded ownership/measurement controls still run separately
 with `node verification/dashboard-load/check.mjs`.
 
-Hosted PostgreSQL: **NOT RUN** until this exact workflow is tested on the
-current merged tree. Hosted PostgreSQL 16 timings are not directly comparable
-to PostgreSQL 17.12, and do not establish Windows, Neon HTTP, production or a
-performance SLO. Zero shared-pool headroom remains a failed isolation claim
-regardless of passing evidence-integrity checks.
+Hosted PostgreSQL 16.16 completed on the earlier shared-only merge tree:
+see the [versioned receipt](../dashboard-load-receipts/2026-12-20-pg16.md).
+Measurement integrity passed but shared-pool headroom reached zero in all
+mixed arms. Do not assume a different revision or later workload is accepted.
+Hosted PostgreSQL 16 timings are not directly comparable to PostgreSQL 17.12
+and do not establish Windows, Neon HTTP, production, or a performance SLO.
+
+## Local-only split-pool comparison (not enabled in CI)
+
+With the same isolated prerequisites above:
+
+```sh
+node verification/dashboard-load/check.mjs
+node verification/dashboard-load/check-topology.mjs
+node --import tsx verification/dashboard-load/benchmark.mjs --compare-split \
+  --pg-bin=/usr/lib/postgresql/16/bin > dashboard-load-topology-local.json
+```
+
+The optional mode compares a shared pool of eight clients to independent
+ingress/report client pools of six and two. It keeps one PostgreSQL server,
+two advisory slots, one separate observer, four ingress workers, six report
+callers, and the same seed and workload for every arm. Each topology gets its
+own ingest-only baseline. Four blocks balance all four positions and all 12
+ordered adjacencies. Each pool is recreated before reseed and warmup;
+the split baseline warms reports on its report pool before timing, not during
+it. The existing real shared-pool denial/cancellation/recovery probes run
+before the timed blocks; this is not a separate forced timeout probe on the split
+lane.
+
+In this mode the driver-boundary oracle reads the observed `pg.Pool` options
+from the object actually invoked by the adapter, independent of the
+routing configuration. It fails on wrong routing, incorrect pool budget, or
+a successful request with no observed pool touch. This verifies the assignment
+and reads the driver's options; it is not proof that the actual driver or
+database enforces those limits or of SQL scheduling. Per-block summaries
+include the original ingestion p95 and throughput ratios relative to each
+topology's baseline, observed report attempts/s, successes/s, report latency
+and outcomes, pool headroom separately, and server overlap/headroom. Report
+arrival is still closed-loop, so dissimilar attempt rates limit the
+comparison; report success fraction alone can hide starvation. Check
+`measurement_valid` and inspect each block, never promote on that flag alone.
+The screening label treats zero ingress headroom as failure; positive
+headroom only records a candidate, not a performance or availability PASS.
+Decide the corresponding budgets before making an isolation claim.
+
+Bounded evidence: `check-topology.mjs` covers 216 route inputs (six legal),
+four reachable valid arms, all 16 order positions and 12 directed
+transitions, and four targeted controls (wrong pool, report capacity drift,
+successful request without a pool touch, no successful report witness).
+The original `check.mjs` independently checks fixture arithmetic, exact ACKs,
+and the two-slot/connection ownership model and its mutants. These checks
+passed during authoring; real split PostgreSQL integration and measurements
+are **NOT RUN**. No activation, performance SLO, Windows, Neon or production
+claim is made.

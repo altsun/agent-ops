@@ -19,14 +19,15 @@ import {tcpDatabase,dashboardQuery} from '../../services/api/src/database.ts';
 import {admittedDashboardSql} from '../../services/api/src/dashboard-admission.mjs';
 import {summarize,compare} from './metrics.mjs';
 import {uuid,verifyAck,checkReport,checkLedgerRows} from './oracle.mjs';
+import {armOrder,armSpec,createRoutingOracle,observePool,screenBlock} from './topology.mjs';
 
 const args=process.argv.slice(2);
 if(args.includes('--help')) {
-  console.log('node --import tsx verification/dashboard-load/benchmark.mjs [--large] [--pg-bin=/absolute/path]');
+  console.log('node --import tsx verification/dashboard-load/benchmark.mjs [--large] [--compare-split] [--pg-bin=/absolute/path]');
   process.exit(0);
 }
-assert.ok(args.every(a=>a==='--large'||a.startsWith('--pg-bin=')) &&
-  args.filter(a=>a==='--large').length<=1 && args.filter(a=>a.startsWith('--pg-bin=')).length<=1,'Unknown/duplicate argument');
+assert.ok(args.every(a=>a==='--large'||a==='--compare-split'||a.startsWith('--pg-bin=')) &&
+  args.filter(a=>a==='--large').length<=1 && args.filter(a=>a==='--compare-split').length<=1 && args.filter(a=>a.startsWith('--pg-bin=')).length<=1,'Unknown/duplicate argument');
 const pgBin=args.find(a=>a.startsWith('--pg-bin='))?.slice(9);
 assert.ok(pgBin!=='' ,'--pg-bin must identify a directory');
 const exe=name=>pgBin?join(resolve(pgBin),name+(process.platform==='win32'?'.exe':'')):name;
@@ -35,12 +36,13 @@ const childEnv=Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^P
 for(const k of Object.keys(process.env)) if(/^PG/i.test(k)||k==='DATABASE_URL') delete process.env[k];
 const POOL=8, INGEST_WORKERS=4, REPORT_WORKERS=6, BATCH=25, BATCHES=50;
 const SEED=args.includes('--large')?100000:10000;
+const compareSplit=args.includes('--compare-split');
 const RUN_EVENTS=INGEST_WORKERS*BATCHES*BATCH;
 const USER='dashboard_bench', DB='agentops_dashboard_perf_test', APP='dashboard-load-bench';
 const dataDir=await mkdtemp(join(tmpdir(),'agentops-pg-'));
 const pgData=join(dataDir,'data'), passwordFile=join(dataDir,'pw');
 const password=randomBytes(24).toString('hex');
-let server, pool, observer, admin, localDbPort, interrupted=false, stage='initdb';
+let server, pool, reportPool, observer, admin, localDbPort, interrupted=false, stage='initdb';
 const stop=()=>{interrupted=true;};
 process.on('SIGINT',stop);process.on('SIGTERM',stop);
 const ensureRunning=()=>assert.ok(!interrupted,'Interrupted');
@@ -81,7 +83,7 @@ async function preload() {
   }
   await pool.query('ANALYZE'); await exactLedger(SEED);
   // Warm both actual report shapes identically before each timed arm.
-  const api=createHandler(tcpDatabase(pool),clock);
+  const api=createHandler(tcpDatabase(reportPool??pool),clock);
   for(const kind of ['usage','costs']) {
     const r=await api(request(kind),env);assert.equal(r.status,200);checkReport(await r.json(),kind,SEED,SEED);
   }
@@ -101,10 +103,12 @@ async function serverSample(ingestInFlight) {
       AND classid=1095713875 AND objid IN (1,2) AND objsubid=2) AS slots`);
   return {connections:s.connections,headroom:s.max-s.reserved-s.connections,slots:s.slots,ingestInFlight:s.active_ingest>0,active_ingest_queries:s.active_ingest,client_ingest_in_flight:!!ingestInFlight};
 }
-function poolSample() {return {total:pool.totalCount,idle:pool.idleCount,waiting:pool.waitingCount};}
+function poolSample(target=pool) {return {total:target.totalCount,idle:target.idleCount,waiting:target.waitingCount};}
 async function clean() {
   assert.equal((await serverSample(false)).slots,0,'Transaction advisory slot leaked');
-  assert.equal(pool.waitingCount,0,'Pool waiter leaked');assert.equal(pool.totalCount,pool.idleCount,'Pool client leaked');
+  for(const p of reportPool?[pool,reportPool]:[pool]) {
+    assert.equal(p.waitingCount,0,'Pool waiter leaked');assert.equal(p.totalCount,p.idleCount,'Pool client leaked');
+  }
 }
 async function probes() {
   await seed(pool);const db=tcpDatabase(pool),api=createHandler(db,clock);const held=[];
@@ -142,21 +146,36 @@ async function probes() {
     for(const c of held) {let broken=false;try {await c.query('ROLLBACK');}catch{broken=true;}finally{c.release(broken);}}
   }
 }
-async function arm(mixed) {
-  // Recreate the shared client pool for each arm; do not inherit mixed-arm connections.
-  await pool.end();pool=new pg.Pool(poolOptions(localDbPort,DB,POOL,APP));pool.on('error',()=>{});
+async function arm(mixed,topology='shared') {
+  // Recreate every pool, including the split baseline, before reseeding/warmup.
+  await pool.end();if(reportPool) {await reportPool.end();reportPool=undefined;}
+  const budget=armSpec(topology);
+  pool=new pg.Pool(poolOptions(localDbPort,DB,budget.ingress,APP));pool.on('error',()=>{});
+  if(budget.report) {
+    reportPool=new pg.Pool(poolOptions(localDbPort,DB,budget.report,APP+'-report'));
+    reportPool.on('error',()=>{});
+  }
   await preload();await clean();
   const sampleStart=performance.now();
-  const ingestions=[],reports=[],poolSamples=[{at_ms:0,...poolSample()}],serverSamples=[{at_ms:0,...await serverSample(false)}];
-  const als=new AsyncLocalStorage(),tcp=tcpDatabase(pool);
-  const instrumented={...tcp,dashboardQuery:async(s,p)=>{
+  const ingestions=[],reports=[],poolSamples=[{at_ms:0,...poolSample()}],reportPoolSamples=reportPool?[{at_ms:0,...poolSample(reportPool)}]:[],serverSamples=[{at_ms:0,...await serverSample(false)}];
+  const als=new AsyncLocalStorage();
+  const routing=compareSplit?createRoutingOracle(topology,mixed):null;
+  const watch=p=>routing?observePool(p,als,routing,APP):p;
+  const tcp=tcpDatabase(watch(pool));
+  const reporter=reportPool?tcpDatabase(watch(reportPool)):tcp;
+  const instrumented={...reporter,dashboardQuery:async(s,p)=>{
     const ctx=als.getStore();assert.ok(ctx);ctx.called=true;
-    try{return await tcp.dashboardQuery(s,p);}catch(e){ctx.failure=e.code==='57014'?'timeout':e.message==='dashboard_capacity'?'capacity':
+    try{return await reporter.dashboardQuery(s,p);}catch(e){ctx.failure=e.code==='57014'?'timeout':e.message==='dashboard_capacity'?'capacity':
       e.message==='timeout exceeded when trying to connect'?'pool_timeout':e.message==='Query read timeout'?'client_timeout':'other';throw e;}
   }};
   const api=createHandler(tcp,clock),instances=[createHandler(instrumented,clock),createHandler(instrumented,clock)];
-  let done=false,inFlight=0;const take=()=>poolSamples.push({at_ms:performance.now()-sampleStart,...poolSample()});
-  for(const name of ['acquire','release','connect','remove']) pool.on(name,take);
+  let done=false,inFlight=0;
+  const take=()=>{
+    const at_ms=performance.now()-sampleStart;poolSamples.push({at_ms,...poolSample()});
+    if(reportPool) reportPoolSamples.push({at_ms,...poolSample(reportPool)});
+  };
+  const sampledPools=reportPool?[pool,reportPool]:[pool];
+  for(const p of sampledPools) for(const name of ['acquire','release','connect','remove']) p.on(name,take);
   const monitor=(async()=>{while(!done){take();serverSamples.push({at_ms:performance.now()-sampleStart,...await serverSample(inFlight>0)});await delay(20);}})();
   // Attach a handler immediately; await below still propagates the failure.
   monitor.catch(()=>{});
@@ -164,12 +183,13 @@ async function arm(mixed) {
   const reportLoops=mixed?Array.from({length:REPORT_WORKERS},(_,i)=>(async()=>{
     let k=0;
     while(!done&&!interrupted) {
-      const kind=(i+k++)%2===0?'usage':'costs';const ctx={called:false,failure:null};const t=performance.now();let outcome='other';
+      const kind=(i+k++)%2===0?'usage':'costs';const ctx={called:false,failure:null,lane:'report',touches:0};const t=performance.now();let outcome='other';
       try {
         const r=await als.run(ctx,()=>instances[i%2](request(kind),env));const body=await r.json();
         if(r.status===200) {assert.equal(ctx.called,true);checkReport(body,kind,SEED,SEED+RUN_EVENTS);outcome='ok';}
         else if(r.status===503) {assert.deepEqual(body,{code:'service_unavailable'});assert.equal(r.headers.get('cache-control'),'private, no-store');outcome=ctx.called?(ctx.failure??'other'):'pre_adapter_503';}
       } catch {outcome='other';}
+      routing?.complete(ctx,outcome==='ok');
       reports.push({at_ms:t-sampleStart,ms:performance.now()-t,outcome,kind});take();
       await delay(15);
     }
@@ -179,28 +199,37 @@ async function arm(mixed) {
     await Promise.all(Array.from({length:INGEST_WORKERS},(_,lane)=>(async()=>{
       for(let i=0;i<BATCHES&&!interrupted;i++) {
         const events=makeEvents(SEED+1+(lane*BATCHES+i)*BATCH,BATCH,lane);const start=performance.now();let accepted=0;
-        inFlight++;try{accepted=await ingest(api,events);}catch{/* Count failed attempt; ledger will fail closed. */}
-        finally{inFlight--;ingestions.push({at_ms:start-sampleStart,ms:performance.now()-start,attempted:BATCH,accepted});take();}
+        const ctx={lane:'ingress',touches:0};
+        inFlight++;try{accepted=await (routing?als.run(ctx,()=>ingest(api,events)):ingest(api,events));}catch{/* Count failed attempt; ledger will fail closed. */}
+        finally{routing?.complete(ctx,accepted===events.length);inFlight--;ingestions.push({at_ms:start-sampleStart,ms:performance.now()-start,attempted:BATCH,accepted});take();}
       }
     })()));
     elapsedMs=performance.now()-begin;
   } finally {
     done=true;await Promise.allSettled(reportLoops);reportElapsedMs=performance.now()-begin;
     try{await monitor;}finally{
-      for(const name of ['acquire','release','connect','remove']) pool.off(name,take);
+      for(const p of sampledPools) for(const name of ['acquire','release','connect','remove']) p.off(name,take);
     }
   }
   take();serverSamples.push({at_ms:performance.now()-sampleStart,...await serverSample(false)});ensureRunning();
-  const summary=summarize({ingest:ingestions,reports,elapsedMs,reportElapsedMs,poolSamples,serverSamples,poolMax:POOL});
+  const summary=summarize({ingest:ingestions,reports,elapsedMs,reportElapsedMs,poolSamples,serverSamples,poolMax:budget.ingress});
   // Keep metrics even when a ledger or report oracle fails; such a pair is not valid.
   let ledger_ok=false;
   try {
     assert.equal(summary.ingestion.attempted_events,RUN_EVENTS);assert.equal(summary.ingestion.failed_events,0);
     await exactLedger(SEED+RUN_EVENTS);await clean();
-    for(const kind of ['usage','costs']) {const r=await api(request(kind),env);assert.equal(r.status,200);checkReport(await r.json(),kind,SEED+RUN_EVENTS,SEED+RUN_EVENTS);}
+    const reportApi=reportPool?createHandler(tcpDatabase(reportPool),clock):api;
+    for(const kind of ['usage','costs']) {const r=await reportApi(request(kind),env);assert.equal(r.status,200);checkReport(await r.json(),kind,SEED+RUN_EVENTS,SEED+RUN_EVENTS);}
     ledger_ok=true;
   } catch {/* Result remains explicitly invalid. */}
-  return {summary,ledger_ok,raw:{ingestions,reports,poolSamples,serverSamples}};
+  const shape={summary,ledger_ok,raw:{ingestions,reports,poolSamples,serverSamples}};
+  if(!routing) return shape;
+  const reportMinHeadroom=reportPool?budget.report-Math.max(...reportPoolSamples.map(s=>s.total-s.idle)):null;
+  const evidence=routing.receipt();
+  const counts_match=evidence.successful_routes.ingress===summary.ingestion.requests &&
+    evidence.successful_routes.report===summary.reports.outcomes.ok;
+  return {...shape,routing:{...evidence,counts_match,valid:evidence.valid&&counts_match},
+    report_min_headroom:reportMinHeadroom,raw:{...shape.raw,reportPoolSamples}};
 }
 try {
   // Fresh native cluster per invocation. No externally supplied DSN, no reused data directory.
@@ -230,8 +259,19 @@ try {
   const keys=JSON.parse(env.TOKEN_REGISTRY);keys.push({hash:await digest('synthetic-dashboard-database-token'),device_id:null,scopes:['dashboard:read'],revoked:false});
   env={...env,TOKEN_REGISTRY:JSON.stringify(keys)};
   const version=(await observer.query('SHOW server_version')).rows[0].server_version;
-  stage='admission and timeout probes';const checks=await probes(),pairs=[];
-  for(let i=0;i<3;i++) {
+  stage='admission and timeout probes';const checks=await probes(),pairs=[],blocks=[];
+  if(compareSplit) for(const order of armOrder) {
+    const arms={};
+    for(const name of order) {
+      stage=`comparison block ${blocks.length+1} ${name}`;ensureRunning();
+      const [topology,workload]=name.split('-');arms[name]=await arm(workload==='mixed',topology);
+    }
+    const shared=compare(arms['shared-base'].summary,arms['shared-mixed'].summary);
+    const split=compare(arms['split-base'].summary,arms['split-mixed'].summary);
+    const valid=shared.workload_valid&&split.workload_valid&&Object.values(arms).every(a=>a.ledger_ok&&a.routing.valid);
+    blocks.push({order,arms,shared,split,valid,screen:screenBlock(valid,arms['split-mixed'].summary.pool.min_headroom)});
+  }
+  else for(let i=0;i<3;i++) {
     // Alternate order to reduce warm-cache/order bias. Each arm is reseeded.
     const order=i%2===0?['baseline','mixed']:['mixed','baseline'];const pair={order};
     for(const name of order) {stage=`pair ${i+1} ${name}`;ensureRunning();pair[name]=await arm(name==='mixed');}
@@ -242,15 +282,17 @@ try {
   const result={synthetic:true,scope:'fresh local PostgreSQL TCP only',server_version:version,
     configuration:{seed_events:SEED,ingest_workers:INGEST_WORKERS,report_workers:REPORT_WORKERS,
       handler_instances:2,batch_size:BATCH,batches_per_worker:BATCHES,pool_max:POOL,server_max_connections:24,
-      report_think_ms:15,observer_interval_ms:20},probes:checks,pairs,
-    measurement_valid:pairs.every(p=>p.valid),activation_approved:false};
+      report_think_ms:15,observer_interval_ms:20},probes:checks,
+    ...(compareSplit?{comparison_scope:'TCP pool experiment only; probes use the shared pool',blocks,
+      measurement_valid:blocks.length===4&&blocks.every(block=>block.valid),activation_approved:false}:
+      {pairs,measurement_valid:pairs.every(p=>p.valid),activation_approved:false})};
   console.log(JSON.stringify(result));if(!result.measurement_valid)process.exitCode=2;
 } catch(e) {
   // Do not print driver messages/DSNs or the password. Report the failed stage generically.
   console.error('Local dashboard benchmark failed during '+stage+'; no valid measurement. '+(e?.code==='ERR_ASSERTION'?'Assertion failed.':''));
   process.exitCode=1;
 } finally {
-  await Promise.allSettled([pool?.end(),observer?.end(),admin?.end()]);
+  await Promise.allSettled([pool?.end(),reportPool?.end(),observer?.end(),admin?.end()]);
   let stopped=true;
   if(server&&server.exitCode===null&&server.pid) {
     try{command('pg_ctl',['-D',pgData,'-m','fast','-w','-t','30','stop'],40000);}catch{stopped=false;process.exitCode=1;}

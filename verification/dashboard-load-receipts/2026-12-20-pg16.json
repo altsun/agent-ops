@@ -1,0 +1,359 @@
+{
+  "run_url": "https://github.com/altsun/agent-ops/actions/runs/50595500909/job/156118507174",
+  "observed_at_utc": "2026-12-20T07:17:12.7270805Z",
+  "workflow": "dashboard-load-pr.yml",
+  "pr_head": "32bab187d123ed24f90b75b1bc4e0e0d6aa05cb2",
+  "merged_checkout": "683c85c09bb3451a42139b67b9dc31828da9df78",
+  "base_checkout": "0044c0f1457eaf9113c54bbddd299eb3337e0c14",
+  "runner": "ubuntu-24.04",
+  "node_version": "22.23.5",
+  "synthetic": true,
+  "scope": "fresh local PostgreSQL TCP only",
+  "server_version": "16.16 (Ubuntu 16.16-1.pgdg24.04+1)",
+  "configuration": {
+    "seed_events": 10000,
+    "ingest_workers": 4,
+    "report_workers": 6,
+    "handler_instances": 2,
+    "batch_size": 25,
+    "batches_per_worker": 50,
+    "pool_max": 8,
+    "server_max_connections": 24,
+    "report_think_ms": 15,
+    "observer_interval_ms": 20
+  },
+  "probes": {
+    "held_slots": 2,
+    "rejected_status": 503,
+    "denial_ms": 65.75859100000025,
+    "denied_plan_skipped": true,
+    "ingestion_while_slots_held_ms": 13.732277999999951,
+    "timeout_code": "57014",
+    "timeout_ms": 4001.793841,
+    "both_slots_recovered": true,
+    "post_probe_pool": {
+      "total": 3,
+      "idle": 3,
+      "waiting": 0
+    }
+  },
+  "measurement_valid": true,
+  "activation_approved": false,
+  "pairs": [
+    {
+      "valid": true,
+      "comparison": {
+        "p50_ratio": 1.273506913612774,
+        "p95_ratio": 1.2690105203110897,
+        "throughput_ratio": 0.8228708259536263,
+        "workload_valid": true
+      },
+      "baseline": {
+        "ingestion": {
+          "attempted_events": 5000,
+          "accepted_events": 5000,
+          "failed_events": 0,
+          "requests": 200,
+          "failed_requests": 0,
+          "all_attempts": {
+            "n": 200,
+            "p50_ms": 21.509087000000363,
+            "p95_ms": 37.53567699999985
+          },
+          "success": {
+            "n": 200,
+            "p50_ms": 21.509087000000363,
+            "p95_ms": 37.53567699999985
+          },
+          "events_per_second": 4235.316477327736,
+          "elapsed_ms": 1180.5493229999993
+        },
+        "report_attempts": 0,
+        "report_outcomes": {
+          "ok": 0,
+          "capacity": 0,
+          "timeout": 0,
+          "pre_adapter_503": 0,
+          "pool_timeout": 0,
+          "client_timeout": 0,
+          "other": 0
+        },
+        "successful_reports_per_second": 0,
+        "successful_report_p95_ms": null,
+        "pool": {
+          "max": 8,
+          "peak_total": 4,
+          "peak_busy": 4,
+          "min_headroom": 4,
+          "peak_waiting": 0,
+          "samples": 660
+        },
+        "server": {
+          "peak_connections": 5,
+          "min_nonreserved_headroom": 16,
+          "peak_slots": 0,
+          "two_slots_with_ingest_samples": 0,
+          "samples": 57
+        }
+      },
+      "mixed": {
+        "ingestion": {
+          "attempted_events": 5000,
+          "accepted_events": 5000,
+          "failed_events": 0,
+          "requests": 200,
+          "failed_requests": 0,
+          "all_attempts": {
+            "n": 200,
+            "p50_ms": 27.391970999999103,
+            "p95_ms": 47.633168999998816
+          },
+          "success": {
+            "n": 200,
+            "p50_ms": 27.391970999999103,
+            "p95_ms": 47.633168999998816
+          },
+          "events_per_second": 3485.1183678736766,
+          "elapsed_ms": 1434.6715010000007
+        },
+        "report_attempts": 353,
+        "report_outcomes": {
+          "ok": 185,
+          "capacity": 114,
+          "timeout": 0,
+          "pre_adapter_503": 54,
+          "pool_timeout": 0,
+          "client_timeout": 0,
+          "other": 0
+        },
+        "successful_reports_per_second": 126.4406799729347,
+        "successful_report_p95_ms": 23.37452100000155,
+        "pool": {
+          "max": 8,
+          "peak_total": 8,
+          "peak_busy": 8,
+          "min_headroom": 0,
+          "peak_waiting": 0,
+          "samples": 1624
+        },
+        "server": {
+          "peak_connections": 9,
+          "min_nonreserved_headroom": 12,
+          "peak_slots": 2,
+          "two_slots_with_ingest_samples": 27,
+          "samples": 66
+        }
+      }
+    },
+    {
+      "valid": true,
+      "comparison": {
+        "p50_ratio": 1.3544663833502077,
+        "p95_ratio": 1.5318524654231576,
+        "throughput_ratio": 0.6621129649322889,
+        "workload_valid": true
+      },
+      "baseline": {
+        "ingestion": {
+          "attempted_events": 5000,
+          "accepted_events": 5000,
+          "failed_events": 0,
+          "requests": 200,
+          "failed_requests": 0,
+          "all_attempts": {
+            "n": 200,
+            "p50_ms": 20.44521099999838,
+            "p95_ms": 31.31393400000161
+          },
+          "success": {
+            "n": 200,
+            "p50_ms": 20.44521099999838,
+            "p95_ms": 31.31393400000161
+          },
+          "events_per_second": 4750.018934287979,
+          "elapsed_ms": 1052.627382999999
+        },
+        "report_attempts": 0,
+        "report_outcomes": {
+          "ok": 0,
+          "capacity": 0,
+          "timeout": 0,
+          "pre_adapter_503": 0,
+          "pool_timeout": 0,
+          "client_timeout": 0,
+          "other": 0
+        },
+        "successful_reports_per_second": 0,
+        "successful_report_p95_ms": null,
+        "pool": {
+          "max": 8,
+          "peak_total": 4,
+          "peak_busy": 4,
+          "min_headroom": 4,
+          "peak_waiting": 0,
+          "samples": 655
+        },
+        "server": {
+          "peak_connections": 5,
+          "min_nonreserved_headroom": 16,
+          "peak_slots": 0,
+          "two_slots_with_ingest_samples": 0,
+          "samples": 52
+        }
+      },
+      "mixed": {
+        "ingestion": {
+          "attempted_events": 5000,
+          "accepted_events": 5000,
+          "failed_events": 0,
+          "requests": 200,
+          "failed_requests": 0,
+          "all_attempts": {
+            "n": 200,
+            "p50_ms": 27.69235099999969,
+            "p95_ms": 47.9683270000005
+          },
+          "success": {
+            "n": 200,
+            "p50_ms": 27.69235099999969,
+            "p95_ms": 47.9683270000005
+          },
+          "events_per_second": 3145.0491200659253,
+          "elapsed_ms": 1589.8002889999989
+        },
+        "report_attempts": 390,
+        "report_outcomes": {
+          "ok": 199,
+          "capacity": 128,
+          "timeout": 0,
+          "pre_adapter_503": 63,
+          "pool_timeout": 0,
+          "client_timeout": 0,
+          "other": 0
+        },
+        "successful_reports_per_second": 123.70120479478406,
+        "successful_report_p95_ms": 25.420768999998472,
+        "pool": {
+          "max": 8,
+          "peak_total": 8,
+          "peak_busy": 8,
+          "min_headroom": 0,
+          "peak_waiting": 0,
+          "samples": 1723
+        },
+        "server": {
+          "peak_connections": 9,
+          "min_nonreserved_headroom": 12,
+          "peak_slots": 2,
+          "two_slots_with_ingest_samples": 40,
+          "samples": 72
+        }
+      }
+    },
+    {
+      "valid": true,
+      "comparison": {
+        "p50_ratio": 1.3491956229331499,
+        "p95_ratio": 1.5316906899469922,
+        "throughput_ratio": 0.7099202659271406,
+        "workload_valid": true
+      },
+      "baseline": {
+        "ingestion": {
+          "attempted_events": 5000,
+          "accepted_events": 5000,
+          "failed_events": 0,
+          "requests": 200,
+          "failed_requests": 0,
+          "all_attempts": {
+            "n": 200,
+            "p50_ms": 20.362402999999176,
+            "p95_ms": 34.68531300000177
+          },
+          "success": {
+            "n": 200,
+            "p50_ms": 20.362402999999176,
+            "p95_ms": 34.68531300000177
+          },
+          "events_per_second": 4469.1199613479,
+          "elapsed_ms": 1118.788496000001
+        },
+        "report_attempts": 0,
+        "report_outcomes": {
+          "ok": 0,
+          "capacity": 0,
+          "timeout": 0,
+          "pre_adapter_503": 0,
+          "pool_timeout": 0,
+          "client_timeout": 0,
+          "other": 0
+        },
+        "successful_reports_per_second": 0,
+        "successful_report_p95_ms": null,
+        "pool": {
+          "max": 8,
+          "peak_total": 4,
+          "peak_busy": 4,
+          "min_headroom": 4,
+          "peak_waiting": 0,
+          "samples": 658
+        },
+        "server": {
+          "peak_connections": 5,
+          "min_nonreserved_headroom": 16,
+          "peak_slots": 0,
+          "two_slots_with_ingest_samples": 0,
+          "samples": 55
+        }
+      },
+      "mixed": {
+        "ingestion": {
+          "attempted_events": 5000,
+          "accepted_events": 5000,
+          "failed_events": 0,
+          "requests": 200,
+          "failed_requests": 0,
+          "all_attempts": {
+            "n": 200,
+            "p50_ms": 27.47286499999973,
+            "p95_ms": 53.12717100000009
+          },
+          "success": {
+            "n": 200,
+            "p50_ms": 27.47286499999973,
+            "p95_ms": 53.12717100000009
+          },
+          "events_per_second": 3172.7188314203936,
+          "elapsed_ms": 1575.9354249999997
+        },
+        "report_attempts": 395,
+        "report_outcomes": {
+          "ok": 204,
+          "capacity": 125,
+          "timeout": 0,
+          "pre_adapter_503": 66,
+          "pool_timeout": 0,
+          "client_timeout": 0,
+          "other": 0
+        },
+        "successful_reports_per_second": 127.27460494748738,
+        "successful_report_p95_ms": 24.996542000000773,
+        "pool": {
+          "max": 8,
+          "peak_total": 8,
+          "peak_busy": 8,
+          "min_headroom": 0,
+          "peak_waiting": 0,
+          "samples": 1733
+        },
+        "server": {
+          "peak_connections": 9,
+          "min_nonreserved_headroom": 12,
+          "peak_slots": 2,
+          "two_slots_with_ingest_samples": 38,
+          "samples": 73
+        }
+      }
+    }
+  ]
+}
