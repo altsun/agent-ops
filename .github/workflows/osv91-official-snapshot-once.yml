@@ -1,0 +1,129 @@
+name: 'OSV #91 official snapshot one-shot'
+on:
+  push:
+    branches: [ci/osv91-official-snapshot-2fb2be2d]
+    paths: ['.github/workflows/osv91-official-snapshot-once.yml']
+permissions:
+  contents: read
+jobs:
+  snapshot:
+    if: github.repository == 'altsun/agent-ops' && github.event_name == 'push' && github.ref == 'refs/heads/ci/osv91-official-snapshot-2fb2be2d'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify controls and reconcile official snapshot offline
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY:$GITHUB_EVENT_NAME:$GITHUB_REF" = 'altsun/agent-ops:push:refs/heads/ci/osv91-official-snapshot-2fb2be2d'
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = '2fb2be2d29595fa46f3c08a4952e4d5cdc3f6b87'
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/osv91-official-snapshot-once.yml'
+          d="$(mktemp -d)"
+          trap 'rm -rf -- "$d"' EXIT
+          export SNAPSHOT_DIR="$d"
+          cat > "$d/reconcile.py" <<'PY'
+          from collections import Counter
+          from datetime import datetime, timezone
+          from hashlib import file_digest, sha256
+          from importlib import import_module
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import sys
+
+          HISTORICAL = "a5839883a9b8a8b3fb31da249a4cc41ad863744929e40780c64be4869fc89016"
+          BLOCKED = "ff72288e329d9f6b9a75a7a65811553aa479732ac6b42a5373df49e3870fddaa"
+          LOCK = "c02110a1068790b5cad31e56e4ada0dcdae86081efb2f775b7791389d1008934"
+          STAGED = "53ca7862ef05e0e81d4e949000b235f4404e79c3e3dc08a35c979cffccef4b69"
+          LIMIT = 128 * 1024 * 1024
+          destination = Path(os.environ["SNAPSHOT_DIR"])
+          sys.path.insert(0, str(Path.cwd() / "verification/osv-report"))
+          coverage = import_module("pypi-coverage")
+          report = import_module("report")
+
+          def gate(code, length, digest, gens, fresh):
+              if code != "200" or not 0 < length <= LIMIT or len(gens) != 1 or not re.fullmatch(r"[1-9][0-9]{0,29}", gens[0]) or not fresh:
+                  return "unverified"
+              if digest == BLOCKED:
+                  return "blocked-digest"
+              if digest == HISTORICAL:
+                  return "historical"
+              return "new"
+
+          # Independent known-answer table and sensitized controls: one invalid
+          # field at a time, then positive classification for each digest class.
+          def controls():
+              ok = ["200", 42, "1" * 64, ["1234"], True]
+              cases = [(ok, "new")]
+              for i, value in [(0,"302"), (0,"206"), (1,0), (1,LIMIT+1),
+                               (2,BLOCKED), (2,HISTORICAL), (3,[]),
+                               (3,["1234","5678"]), (3,["0"]), (3,["bad"]), (4,False)]:
+                  xs = ok.copy()
+                  xs[i] = value
+                  wanted = "blocked-digest" if value == BLOCKED else "historical" if value == HISTORICAL else "unverified"
+                  cases.append((xs, wanted))
+              for xs, wanted in cases:
+                  if gate(*xs) != wanted:
+                      raise SystemExit("control failure")
+              print("controls_passed=" + str(len(cases)), flush=True)
+
+          def provenance():
+              raw = destination / "all.zip"
+              headers = (destination / "headers").read_text("iso-8859-1")
+              generations = [line.split(":", 1)[1].strip() for line in headers.splitlines()
+                             if line.lower().startswith("x-goog-generation:")]
+              now = datetime.now(timezone.utc)
+              length = raw.stat().st_size
+              if not 0 < length <= LIMIT:
+                  raise SystemExit("invalid byte count")
+              with raw.open("rb") as stream:
+                  digest = file_digest(stream, "sha256").hexdigest()
+              state = gate((destination / "status").read_text().strip(), length, digest, generations,
+                           report.recent_database(headers, now))
+              print(json.dumps(dict(stage="source", classification=state, sha256=digest, bytes=length,
+                                    generation=generations[0] if state in ("historical", "new", "blocked-digest") else None,
+                                    checked_utc=now.isoformat())), flush=True)
+              if state not in ("historical", "new"):
+                  raise SystemExit(2)
+              return state, digest
+
+          controls()
+          state, digest = provenance()
+          if sys.argv[1:] == ["--source-only"]:
+              raise SystemExit(0)
+          if sys.argv[1:]:
+              raise SystemExit("invalid argument")
+          lock = Path("uv.lock").read_bytes()
+          staged = report.scanner_manifest("uv.lock", lock)
+          pins = report.expected_inventory("uv.lock", lock)
+          if sha256(lock).hexdigest() != LOCK or sha256(staged).hexdigest() != STAGED or len(pins) != 62:
+              raise SystemExit("pinned inputs changed")
+          wheel = destination / "packaging-26.3-py3-none-any.whl"
+          parse = coverage.load_comparator(wheel)
+          gaps = Counter()
+          with (destination / "all.zip").open("rb") as stream:
+              if file_digest(stream, "sha256").hexdigest() != digest:
+                  raise SystemExit("archive changed before use")
+              stream.seek(0)
+              tuples, (total, relevant, comparisons, unresolved) = coverage.compare_archive(stream, pins, parse, gap_counts=gaps)
+          print(json.dumps(dict(stage="offline-diagnostic", classification=state, archive_sha256=digest,
+                                locked_pairs=len(pins), archive_ids=total, relevant_ids=relevant, comparisons=comparisons,
+                                unresolved_affected=unresolved, matched_tuples=len(tuples),
+                                advisory_gap_counts={k.value: v for k, v in sorted(gaps.items())},
+                                scanner_tuple_parity="NOT_RUN", git_build_provenance="NOT_VERIFIED",
+                                coverage_verdict="NOT_ESTABLISHED")), flush=True)
+          PY
+          opts=(--silent --show-error --fail --proto '=https' --tlsv1.2 --max-redirs 0 --connect-timeout 15 --max-time 110)
+          curl -q "${opts[@]}" --max-filesize 134217728 --dump-header "$d/headers" --output "$d/all.zip" --write-out '%{http_code}' 'https://storage.googleapis.com/osv-vulnerabilities/PyPI/all.zip' > "$d/status"
+          python3 -I -B "$d/reconcile.py" --source-only
+          curl -q "${opts[@]}" --max-filesize 131072 --output "$d/packaging-26.3-py3-none-any.whl" --write-out '%{http_code}' 'https://files.pythonhosted.org/packages/63/34/ba1c580383c9eada3711951fef0795c80b829a078d72188184bcab9dd527/packaging-26.3-py3-none-any.whl' > "$d/wheel-status"
+          test "$(cat "$d/wheel-status")" = 200
+          python3 -I -B "$d/reconcile.py"
