@@ -104,10 +104,16 @@ def trusted_prior_rule(source, lock, snapshot, target_blob):
     """Only recognize the exact prior rule from the verified project's lock."""
     if not lock or snapshot != "verified" or target_blob != TARGET_RULE_BLOB:
         return None
+    commit = lock["catalog_commit"]
+    # An empty lookup in a readable tree is legitimate first adoption; do not
+    # confuse it with Git failing to read the locked commit/tree or the blob.
     try:
-        raw = git_bytes(source, "show", f"{lock['catalog_commit']}:{RULE_PATH}")
-    except subprocess.CalledProcessError:
-        return None
+        entry = git_bytes(source, "ls-tree", "--full-tree", "-z", f"{commit}^{{commit}}", "--", RULE_PATH)
+        if not entry:
+            return None
+        raw = git_bytes(source, "show", f"{commit}:{RULE_PATH}")
+    except subprocess.SubprocessError:
+        raise Blocked("locked_catalog_history_unavailable") from None
     return raw.decode("utf-8").rstrip() if blob_id(raw) == PRIOR_RULE_BLOB else None
 
 
@@ -122,7 +128,7 @@ def managed_upgrade_matches(current, target, previous_rule, target_rule):
 
 def contains_manual_rule(manual, *verified_rules):
     """Compare exact text except for platform line endings; never rewrite it."""
-    manual_lf = (manual or "").replace("\r\n", "\n")
+    manual_lf = (manual or "").replace("\r\n", "\n").replace("\r", "\n")
     return any(rule and rule in manual_lf for rule in verified_rules)
 
 

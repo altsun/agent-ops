@@ -177,6 +177,19 @@ def main():
         pinned = create("pinned", old, "backend-python")
         unpinned = create("unpinned", profile="backend-typescript", cr=False)
         symbolic = create("symbolic", "old-catalog")
+        first_adoption_upgrade = create("upgrade-existing-history-without-rule")
+        unavailable_history = create("upgrade-unavailable-history")
+        unknown_commit = "f" * 40
+        lockpath = unavailable_history / catalog.LOCK
+        lock = json.loads(lockpath.read_text(encoding="utf-8"))
+        snap_rel = ".agentops/snapshots/" + lock["config_revision"].removeprefix("sha256:") + ".json"
+        snapshot = json.loads((unavailable_history / snap_rel).read_text(encoding="utf-8"))
+        # Catalog commit is provenance, not an input to the config revision hash.
+        # Keep both records aligned so this only fails the offline history check.
+        for rel, record in ((catalog.LOCK, lock), (snap_rel, snapshot)):
+            record["catalog_commit"] = unknown_commit
+            put(unavailable_history, rel, json.dumps(record))
+
         optout = create("optout")
         manifest(optout, extra={"rules": {"include": ["extra/project", preview.RULE], "exclude": [preview.RULE]}})
         duplicate = create("explicit-include")
@@ -228,7 +241,7 @@ def main():
         target2 = commit(source)
         # Move current to the exact target, leaving revision-only on its prior lock.
         catalog.distribute(current, catalog.resolve(source, current, update=True), dry_run=False)
-        paths = sorted(projects.iterdir())
+        paths = sorted(set(projects.iterdir()) - {first_adoption_upgrade, unavailable_history})
         before = {p.name: tree(p) for p in paths}
         journal_before = tree(data)
         catalog_before = tree(source)
@@ -360,13 +373,18 @@ def main():
                            dry_run=False, adopt=True)
         manifest(upgrade_baseline, pin=before_upgrade)
         with (upgrade_baseline / "AGENTS.md").open("ab") as f:
-            f.write(rule.replace("\n", "\r\n").encode())
+            f.write(rule.replace("\n", "\r").encode())
         put(source, "catalog/rules/extra/unrelated.md", "# An unrelated selected rule\n")
         new_rule = (args.upgrade_reference_catalog / preview.RULE_PATH).read_bytes()
         assert preview.blob_id(new_rule) == "602d23439274c945c731b8397d90ca74af8e62cf"
         put(source, preview.RULE_PATH, new_rule.decode("utf-8"))
         upgraded_catalog = commit(source)
-        upgrade_paths = [upgrade, upgrade_local_drift, upgrade_other_rule, upgrade_manual, upgrade_baseline]
+        missing = subprocess.run(["git", "-C", str(source), "cat-file", "-e",
+                                  unknown_commit + "^{commit}"], capture_output=True, timeout=20)
+        assert missing.returncode != 0
+        assert git(source, "ls-tree", old, "--", preview.RULE_PATH) == ""
+        upgrade_paths = [upgrade, upgrade_local_drift, upgrade_other_rule, upgrade_manual, upgrade_baseline,
+                         first_adoption_upgrade, unavailable_history]
         upgrade_before = [tree(p) for p in upgrade_paths]
         source_before = tree(source)
         data_before = tree(data)
@@ -375,7 +393,8 @@ def main():
                 "--include-diff", "--", *map(str, upgrade_paths)]
         run = subprocess.run(cmd2, capture_output=True, text=True, timeout=90)
         assert run.returncode == 2, (run.returncode, run.stdout, run.stderr)
-        r_clean, r_drift, r_other, r_manual, r_baseline = json.loads(run.stdout)["projects"]
+        reports = json.loads(run.stdout)["projects"]
+        r_clean, r_drift, r_other, r_manual, r_baseline, r_first, r_missing = reports
         assert r_clean["status"] == "rule_update_preview" and r_clean["prior_rule_verified"]
         assert r_clean["changed_outputs"] == ["AGENTS.md"] and r_clean["unrelated_changes"] == []
         assert r_drift["status"] == "blocked" and "drift" in r_drift["blockers"]
@@ -383,8 +402,13 @@ def main():
         assert r_manual["status"] == "blocked" and "duplicate_rule_in_manual_content" in r_manual["blockers"]
         assert r_baseline["status"] == "blocked" and "duplicate_rule_in_manual_content" in r_baseline["blockers"]
         assert r_baseline["unrelated_changes"] == []
-        assert all(not r["applied"] and r["approval_required"]
-                   for r in (r_clean, r_drift, r_other, r_manual, r_baseline))
+        assert r_first["pin_kind"] == r_missing["pin_kind"] == "unpinned"
+        assert r_first["snapshot"] == r_missing["snapshot"] == "verified"
+        assert r_first["changed_outputs"] == r_missing["changed_outputs"] == ["AGENTS.md"]
+        assert r_first["status"] == "rule_update_preview" and r_first["blockers"] == []
+        assert r_missing["status"] == "blocked"
+        assert r_missing["blockers"] == ["locked_catalog_history_unavailable"]
+        assert all(not r["applied"] and r["approval_required"] for r in reports)
         assert [tree(p) for p in upgrade_paths] == upgrade_before
         assert tree(source) == source_before and tree(data) == data_before
         upgraded_manifest = create("independent-target-render", sync=False)
@@ -399,12 +423,26 @@ def main():
         old_parts = historical_section.split("\n" + rule.rstrip() + "\n")
         new_parts = natural_target.split("\n" + new_rule.decode("utf-8").rstrip() + "\n")
         assert len(old_parts) == len(new_parts) == 2 and old_parts == new_parts
-        print("PASS #70 to #72 native-render fixture: clean preview, four controls blocked, no writes")
+        print("PASS #70 to #72 native-render fixture: two eligible previews, five controls blocked, no writes")
+        # Exact-history oracle based on fixture construction: commits created
+        # before, during, and after the prior rule, plus one absent object ID.
+        histories = ((old, None), (before_upgrade, rule.rstrip()),
+                     (upgraded_catalog, None), (unknown_commit, "blocked"))
+        for revision, expected in histories:
+            try:
+                actual = preview.trusted_prior_rule(
+                    source, {"catalog_commit": revision}, "verified", preview.TARGET_RULE_BLOB
+                )
+            except preview.Blocked as error:
+                assert str(error) == "locked_catalog_history_unavailable"
+                actual = "blocked"
+            assert actual == expected, (revision, actual)
+        print("PASS history oracle: absent path, exact prior blob, target blob, and unavailable commit")
         target_snippet = "target\nline"
         prior_snippet = "prior\nline"
         cases = 0
         for newline, text_case, trusted in itertools.product(
-            ("\n", "\r\n"),
+            ("\n", "\r\n", "\r"),
             ("target", "prior", "near_miss", "empty"),
             (False, True),
         ):

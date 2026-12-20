@@ -4,7 +4,7 @@
 
 ## Exact reference
 
-GitHub catalog references read: `8120d42df5ea5e16349d58f809bfcfe329d2da34` (prior) and `4f6957050757cabefcaa8bbd474034783169bade` (upgrade target). Local test uses the exact draft #71 files plus this patch, not a hosted CI run.
+GitHub catalog references read: `8120d42df5ea5e16349d58f809bfcfe329d2da34` (prior) and `4f6957050757cabefcaa8bbd474034783169bade` (upgrade target). The current offline test starts from exact PR #71 HEAD `e52e7082140b1e485a4c70c5f4d43d2cdb242dea` plus this patch, not a hosted CI run. Current main `0044c0f1457eaf9113c54bbddd299eb3337e0c14` uses the exact pinned target-rule blob and unchanged renderer, contract and defaults.
 The test reference files were reconstructed from the connected GitHub file reads and checked against their Git blob IDs. Synthetic catalog commit IDs differ from the actual catalog commit by design. Catalog rules/skills other than `core/verification` are synthetic.
 
 | Source | Git blob SHA-1 |
@@ -26,7 +26,7 @@ The test reference files were reconstructed from the connected GitHub file reads
 | E4 | Fail closed on drift, recovery, corrupt/missing lock or snapshot, adoption, local verifier conflict, extra changes and duplicates. | Known-answer fixture cases PASS, including native status and native preview conflict paths. |
 | E5 | No eligible candidate may bypass any scope gate. | Exhaustive bounded Boolean model of actual `scope_blockers`, independent singleton-vector oracle, six targeted mutations rejected. PASS. |
 | E7 | Clean installed prior section can upgrade, but unrelated managed drift and a prior manual duplicate cannot. | Exact prior/target native rule fixture, three negative cases, independent render-parts oracle and unchanged fixture trees: PASS. |
-| E6 | PowerShell invocation and Windows-native filesystem behavior. | PASS on Windows with PowerShell 7.7.0: preview-only fixture invocation, unchanged SDDL for six fixture paths, and a synthetic project junction rejected with `reparse_or_symlink`. |
+| E6 | PowerShell invocation and Windows-native filesystem behavior. | Historical PASS on Windows with PowerShell 7.7.0 for baseline `e52e7082140b1e485a4c70c5f4d43d2cdb242dea`: preview fixtures, unchanged SDDL, and a synthetic junction rejected. Native Windows for this follow-up: NOT RUN. |
 
 ## Executed commands
 
@@ -37,7 +37,7 @@ python -B test_preview.py --reference-catalog /path/to/pr70-catalog --upgrade-re
 exit 0
 ```
 
-The harness deliberately runs a mixed-result preview process and requires exit 2; wrong HEAD and dirty catalog controls must return exit 1. All 20 original project classifications and all four upgrade classifications matched. `verification-results.txt` is the actual stdout of the final test invocation, not a prediction. SHA256SUMS.txt identifies the delivered artifacts.
+The harness deliberately runs a mixed-result preview process and requires exit 2; wrong HEAD and dirty catalog controls must return exit 1. All 20 original project classifications and seven target-upgrade classifications matched. `verification-results.txt` preserves the earlier Windows output and appends the current Linux output. SHA256SUMS.txt identifies the delivered artifacts.
 
 ## Formal specification and bound
 
@@ -54,10 +54,11 @@ For the upgrade comparator, assume a validated renderer, verified prior snapshot
 - Detection of manual duplication is exact-text only, not a semantic assessment of policy conflicts. Native hosted CodeRabbit settings and manual-only behavior are not independently verified; the wrapper never modifies or invokes them.
 - Temporary shadow manifests omit project identity, telemetry and agent labels; rules, skills and project reference paths necessary for rendering remain local and are removed with the temporary directory on normal exit. A hard process termination may leave temporary files. Keep optional diff output private.
 
-**Gate:** Windows native synthetic verification passed. Real-project inventory remains NOT RUN. No real synchronization, adoption, rollout, or deployment is authorized.
+**Gate:** Linux synthetic verification passed on this patch. Native PowerShell/Windows passed on the previous patch only; current native acceptance is NOT RUN (runtime not available in the Linux test environment). Real-project inventory remains NOT RUN. No real synchronization, adoption, rollout, or deployment is authorized.
 
 ## Review follow-up
 
-- A manual copy of either pinned rule, outside the managed section, is compared exactly after CRLF-to-LF normalization. The prior rule must come from the hash-verified snapshot and locked catalog even when the current managed section matches the excluded baseline. A 16-state independent fixture oracle crosses rule text, trust, and line ending; a synthetic integration control removes an exclusion while leaving the prior manual copy intact.
-- The direct Python CLI is exercised with `-I` and deliberately **without** `-B`. Its own bytecode suppression is required to preserve the full fixture catalog file tree, including Git-ignored files. The PowerShell wrapper and native resolver are also exercised.
-- No real user project, ACL change, adoption, application, or production state is part of this evidence.
+- Exact text compares LF, CRLF and bare CR separators equally, without rewriting manual text. The finite oracle crosses three separators, four text classes and two trust states (24 total); only exact target text or trusted exact prior text is a duplicate. A real preview-entrypoint fixture blocks a bare-CR manual duplicate.
+- Verified locked history is modeled in four classes: readable pre-rule tree without the path, exact prior rule blob, different/target rule blob, and unavailable commit. The local Git fixture answers respectively no prior rule, prior text, no prior rule, and a provenance blocker. An unavailable commit with a verified snapshot blocks even when the managed section already equals the baseline; a readable pre-rule tree remains eligible. No Git fetching or application is permitted. This is bounded synthetic evidence for those history classes, not proof of Git integrity or all host/filesystem states.
+- Removing bare-CR normalization or collapsing unavailable history into absent rule independently fails the intended fixture assertion. Existing bounded scope and upgrade model controls still pass. The actual Python CLI is exercised with `-I` and without `-B` in the original first-adoption suite, so unchanged fixture trees cover ignored bytecode too.
+- Native PowerShell was not rerun on this revision, and no real projects, hosted CI, reviewer calls, rollout or deployment were involved.
