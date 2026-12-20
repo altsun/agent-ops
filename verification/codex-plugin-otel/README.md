@@ -113,3 +113,19 @@ mutate production code. Complete duplicates share a fixture identity. A
 repeated incomplete observation legitimately increases the exclusion count.
 The checker does not assert unbounded behavior, native hook gating or native
 identity provenance; the project must remain fixture-only.
+
+### Explicit token breakdown admission
+
+For this pricing preview, a missing cache-read, cache-write or reasoning
+counter is unknown, not zero. Exclude incomplete observations from comparison
+and totals and count them separately as `excluded_with_incomplete_breakdown`.
+A complete peer for the same identified attempt remains eligible; explicitly
+reported zero still participates and can conflict with an explicit non-zero.
+
+Run `PYTHONPATH=src python3.12 -B verification/codex-plugin-otel/check_breakdown.py`.
+The independent truth table derives admission from all eight presence masks
+per source, three cache-read values and two OTLP attribute orders (384 traces).
+The malformed-result controls inject a wrong incomplete count, ignore known zero
+or fabricate conflict, each rejected. Existing bounded and acceptance checks
+also remain green (216 plus 512 × 3 comparisons). This is fixture-only; no
+native hook, exporter, billing or production behavior is attested.

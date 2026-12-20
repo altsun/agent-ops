@@ -40,6 +40,10 @@ class Observation:
                 self.reasoning_output_tokens)
 
 
+class _IncompleteBreakdown(ValueError):
+    """An otherwise attributable source did not report every breakdown."""
+
+
 def strict_count(value: object) -> int:
     if type(value) is not int or not 0 <= value <= MAX_TOKENS:
         raise ValueError("invalid_token_count")
@@ -55,9 +59,10 @@ def _make(key: tuple[str, str, str], source: str, provider: object,
     required = {"input_tokens", "output_tokens"}
     if any(counts.get(name) is None for name in required):
         raise ValueError("unknown_total_tokens")
-    number = {name: strict_count(counts.get(name, 0)) for name in
-              ("input_tokens", "output_tokens", "cached_input_tokens",
-               "cache_write_input_tokens", "reasoning_output_tokens")}
+    number = {name: strict_count(counts[name]) for name in COUNT_KEYS.values()
+              if name in counts}
+    if len(number) != len(COUNT_KEYS):
+        raise _IncompleteBreakdown("unknown_token_breakdown")
     if (number["cached_input_tokens"] + number["cache_write_input_tokens"]
             > number["input_tokens"]
             or number["reasoning_output_tokens"] > number["output_tokens"]):
@@ -65,7 +70,7 @@ def _make(key: tuple[str, str, str], source: str, provider: object,
     return Observation(key, source, provider, model, **number)
 
 
-def hook_observation(event: dict[str, Any]) -> Observation | None:
+def _hook_observation(event: dict[str, Any]) -> Observation | None:
     """Existing native capture has attempt_id=None; do not fabricate one."""
     if event.get("event_kind") != "model.request.finished":
         return None
@@ -78,6 +83,14 @@ def hook_observation(event: dict[str, Any]) -> Observation | None:
         return None
     return _make(cast(tuple[str, str, str], key), "hook",
                  event.get("model_provider"), event.get("model"), usage)
+
+
+def hook_observation(event: dict[str, Any]) -> Observation | None:
+    """An incomplete token breakdown cannot participate in preview pricing."""
+    try:
+        return _hook_observation(event)
+    except _IncompleteBreakdown:
+        return None
 
 
 def _attributes(attributes: object) -> dict[str, object]:
@@ -109,8 +122,8 @@ def _attributes(attributes: object) -> dict[str, object]:
     return result
 
 
-def otlp_observations(payload: dict[str, Any]) -> tuple[list[Observation], int]:
-    """Return attributable spans and count of excluded spans with incomplete identity.
+def _collect_otlp(payload: dict[str, Any]) -> tuple[list[Observation], int, int]:
+    """Return complete spans and distinct incomplete-identity and breakdown counts.
 
     OTLP content may include sensitive prompt attributes. They are discarded.
     Caller must provide a trusted, bounded offline fixture and never log payloads.
@@ -118,7 +131,7 @@ def otlp_observations(payload: dict[str, Any]) -> tuple[list[Observation], int]:
     if not isinstance(payload, dict) or not isinstance(payload.get("resourceSpans"), list):
         raise ValueError("invalid_otlp_json")
     accepted: list[Observation] = []
-    skipped = 0
+    skipped = incomplete = 0
     for resource in payload["resourceSpans"]:
         if not isinstance(resource, dict):
             raise ValueError("invalid_resource")
@@ -138,18 +151,32 @@ def otlp_observations(payload: dict[str, Any]) -> tuple[list[Observation], int]:
                 if any(not isinstance(v, str) or not v for v in key):
                     skipped += 1
                     continue
-                counts = {name: attrs.get(attr, 0) for attr, name in COUNT_KEYS.items()}
-                accepted.append(_make(cast(tuple[str, str, str], key), "otlp",
-                                      attrs.get("gen_ai.provider.name"),
-                                      attrs.get("gen_ai.response.model"), counts))
-    return accepted, skipped
+                counts = {name: attrs[attr] for attr, name in COUNT_KEYS.items()
+                          if attr in attrs}
+                try:
+                    accepted.append(_make(cast(tuple[str, str, str], key), "otlp",
+                                          attrs.get("gen_ai.provider.name"),
+                                          attrs.get("gen_ai.response.model"), counts))
+                except _IncompleteBreakdown:
+                    incomplete += 1
+    return accepted, skipped, incomplete
+
+
+def otlp_observations(payload: dict[str, Any]) -> tuple[list[Observation], int]:
+    """Return complete spans and the sum of attributable-candidate exclusions."""
+    accepted, unidentified, incomplete = _collect_otlp(payload)
+    return accepted, unidentified + incomplete
 
 
 def reconcile(hooks: Iterable[dict[str, Any]], otlp: dict[str, Any]) -> dict[str, Any]:
     """At most one attributed usage charge per attempt; disagreement is quarantined."""
-    observations, excluded = otlp_observations(otlp)
+    observations, excluded, incomplete = _collect_otlp(otlp)
     for event in hooks:
-        one = hook_observation(event)
+        try:
+            one = _hook_observation(event)
+        except _IncompleteBreakdown:
+            incomplete += 1
+            continue
         if one is None:
             excluded += 1
         else:
@@ -166,5 +193,6 @@ def reconcile(hooks: Iterable[dict[str, Any]], otlp: dict[str, Any]) -> dict[str
             accepted.append(next((item for item in items if item.source == "hook"), items[0]))
     return {"observations": accepted, "conflicts": conflicts,
             "excluded_without_proven_identity": excluded,
+            "excluded_with_incomplete_breakdown": incomplete,
             "eligible_total_input_tokens": sum(v.input_tokens for v in accepted),
             "eligible_total_output_tokens": sum(v.output_tokens for v in accepted)}

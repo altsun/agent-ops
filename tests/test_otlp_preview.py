@@ -104,3 +104,21 @@ def test_bounded_traces_against_independent_keyset_oracle():
         assert not result["conflicts"]
         assert result["eligible_total_input_tokens"] == 100 * len(set(ids))
         assert result["eligible_total_output_tokens"] == 20 * len(set(ids))
+
+
+def test_missing_breakdown_does_not_contradict_reported_cache_read():
+    item = span()
+    item["attributes"] = [a for a in item["attributes"]
+                          if a["key"] != "gen_ai.usage.input_tokens.cache_read"]
+    result = reconcile([hook()], otlp(item))
+    assert result["conflicts"] == []
+    assert result["eligible_total_input_tokens"] == 100
+    assert result["excluded_without_proven_identity"] == 0
+    assert result["excluded_with_incomplete_breakdown"] == 1
+
+
+def test_reported_zero_can_contradict_an_explicit_nonzero():
+    result = reconcile([hook()], otlp(span(cache=0)))
+    assert result["conflicts"] == [("session", "turn", "a1")]
+    assert result["eligible_total_input_tokens"] == 0
+    assert result["excluded_with_incomplete_breakdown"] == 0
