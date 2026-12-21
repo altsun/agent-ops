@@ -1,0 +1,64 @@
+#!/bin/sh
+# Reject destructive ref replacements before objects are sent.
+set -eu
+LC_ALL=C
+GIT_NO_REPLACE_OBJECTS=1
+GIT_GRAFT_FILE=/dev/null
+GIT_NO_LAZY_FETCH=1
+export LC_ALL GIT_NO_REPLACE_OBJECTS GIT_GRAFT_FILE GIT_NO_LAZY_FETCH
+
+deny() {
+    printf 'agent-ops pre-push: %s\n' "$1" >&2
+    exit 1
+}
+
+format=$(git rev-parse --show-object-format) || deny "cannot determine repository object format"
+case "$format" in
+    sha1) length=40 ;;
+    sha256) length=64 ;;
+    *) deny "unsupported repository object format" ;;
+esac
+zero=$(printf "%0${length}d" 0)
+
+oid() {
+    [ "${#1}" -eq "$length" ] || return 1
+    case "$1" in *[!0-9a-f]*) return 1 ;; esac
+}
+
+commit() {
+    kind=$(git cat-file -t "$1" 2>/dev/null) && [ "$kind" = commit ]
+}
+
+# Standard Git tuples: local ref, local OID, destination ref, remote OID.
+# No-op and empty pushes do not change a remote reference.
+while IFS=' ' read -r local_ref new remote_ref old extra ||
+      [ -n "$local_ref$new$remote_ref$old$extra" ]; do
+    [ -n "$local_ref" ] && [ -z "$extra" ] && oid "$new" && oid "$old" ||
+        deny "invalid pre-push update record"
+    case "$remote_ref" in refs/*) ;; *) deny "invalid destination reference" ;; esac
+    git check-ref-format "$remote_ref" >/dev/null 2>&1 ||
+        deny "invalid destination reference"
+
+    if [ "$new" = "$zero" ]; then
+        # Ordinary, separately authorized branch/tag deletion is not an update.
+        [ "$local_ref" = '(delete)' ] && [ "$old" != "$zero" ] ||
+            deny "invalid deletion record"
+        continue
+    fi
+    [ "$local_ref" != '(delete)' ] || deny "invalid deletion record"
+    [ "$new" != "$old" ] || continue
+
+    case "$remote_ref" in
+        refs/heads/*)
+            commit "$new" || deny "cannot verify candidate branch commit for $remote_ref"
+            [ "$old" != "$zero" ] || continue
+            commit "$old" || deny "remote tip unavailable locally for $remote_ref; fetch and integrate first"
+            git merge-base --is-ancestor "$old" "$new" >/dev/null 2>&1 ||
+                deny "non-fast-forward or unverifiable update to $remote_ref; fetch and integrate first"
+            ;;
+        *)
+            [ "$old" = "$zero" ] ||
+                deny "replacement of existing non-branch ref $remote_ref is forbidden"
+            ;;
+    esac
+done

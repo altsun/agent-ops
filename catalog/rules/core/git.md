@@ -1,6 +1,24 @@
 Preserve unrelated user changes. Stage only reviewed files. Commit and push when
 requested; production deployment and global installation require explicit scope.
 
+## No force-push
+
+Never force-push any ref, including an agent-owned or PR branch. This is a
+hard stop, not an approval-dependent default. Do not use forced push flags,
+forced refspecs, mirror pushes, GitHub API force updates, or other mechanisms
+to replace published history. Do not skip or disable a hook to get an update
+through, or delete and recreate a ref as a substitute for a forced update.
+
+If the remote branch moved, fetch and integrate its current tip before a
+normal fast-forward push. If integration is inappropriate, preserve the
+existing branch and propose a separate branch or report the blocker. Keep
+ordinary authorized deletions separate from replacing published history.
+
+The repository-local [pre-push hook](../../../.githooks/pre-push) blocks
+non-fast-forward branch updates and replacement of existing non-branch refs
+after installation. See [setup and limits](../../../verification/no-force-push/README.md).
+This policy also applies when a push tool does not run local Git hooks.
+
 ## Source code provenance
 
 - Preserve author, co-author, license and copyright records. Never backdate,
