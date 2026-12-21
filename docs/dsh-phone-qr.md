@@ -50,6 +50,16 @@ skills and caches under `$DSH_HOME`. Its mutable session logs and storage still
 live separately in `$DSH_HOME/agentops-phone/sessions` and
 `$DSH_HOME/agentops-phone/storages`.
 
+Only one `agentops dsh-qr` instance can use a phone store at a time. It claims
+that local store before preparing the overlay or mirroring workspaces, and
+holds the reservation through Host teardown. Stop phone Hosts started with
+older versions before upgrading; they do not recognize this reservation.
+After an abrupt exit or unconfirmed shutdown, the empty `.host-active`
+directory may remain. Do not remove it until you have confirmed that no phone
+Host is running against that store. Remove only that empty reservation
+directory, never the workspace or session data. The reservation coordinates
+this launcher, not unrelated processes writing the same files.
+
 Each `dsh-qr` start reads the Desktop workspace registry at
 `$DSH_HOME/storages/workspace.json` and mirrors its workspaces into the phone
 registry: each Desktop project's path, title and timestamps are copied, in

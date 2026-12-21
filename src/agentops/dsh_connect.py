@@ -369,6 +369,35 @@ def mirror_desktop_workspaces(root: Path | None = None) -> WorkspaceMirrorResult
     return WorkspaceMirrorResult(total=total, added=added)
 
 
+@dataclass
+class _PhoneStateClaim:
+    retain: bool = False
+
+
+@contextmanager
+def _claim_phone_state(root: Path) -> Iterator[_PhoneStateClaim]:
+    """Hold exclusive ownership across setup, mirroring and supervised Host lifetime."""
+    marker = root / ".host-active"
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+        marker.mkdir()  # Exclusive on a local filesystem; never steal a prior claim.
+    except FileExistsError as exc:
+        raise DshConnectError(
+            "Phone state is already in use or a prior Host did not shut down cleanly."
+        ) from exc
+    except OSError as exc:
+        raise DshConnectError("Phone state could not be reserved.") from exc
+    claim = _PhoneStateClaim()
+    try:
+        yield claim
+    finally:
+        if not claim.retain:
+            try:
+                marker.rmdir()
+            except OSError as exc:
+                raise DshConnectError("Phone state reservation could not be released.") from exc
+
+
 def prepare_phone_overlay(root: Path | None = None) -> Path:
     """Create ``cordis.patch.yml`` giving the phone Host its own mutable roots.
 
@@ -784,33 +813,42 @@ def run_dsh_qr(
     emit = out if out is not None else (lambda text: print(text, flush=True))
     selected_host = validate_connect_host(host if host is not None else default_lan_ipv4())
     command = find_dsh(dsh)
-    phone_overlay = prepare_phone_overlay()
-    mirrored = mirror_desktop_workspaces(phone_overlay.parent)
-    launch = build_launch(command, selected_host, port, patch=phone_overlay)
-    with DshWebHost(launch, startup_timeout=startup_timeout) as server:
-        assert server.base_url is not None
-        emit(f"DeepSeek Harness web is running at {server.base_url}")
-        emit(
-            "Phone Sessions use their own store: "
-            f"{phone_overlay.parent}. Desktop Sessions are not attached to this Host."
-        )
-        if mirrored.problem is not None:
-            emit(f"Desktop workspaces were not synced: {mirrored.problem}.")
-        elif mirrored.total:
-            emit(
-                f"Phone lists {mirrored.total} Desktop workspace(s). "
-                "Phone conversations stay separate from Desktop."
-            )
-        with _open_owner_client(server.token_url()) as client:
-            _offer_phone_login(
-                client,
-                server.base_url,
-                emit=emit,
-                sleep=sleep,
-                qr_style=resolved_style,
-                show_link=show_link,
-                server_running=lambda: server.poll() is None,
-            )
-        while server.poll() is None:
-            sleep(0.5)
-        raise DshConnectError(f"DSH web stopped (code {server.poll()}).")
+    root = phone_state_root().expanduser().resolve()
+    with _claim_phone_state(root) as claim:
+        phone_overlay = prepare_phone_overlay(root)
+        mirrored = mirror_desktop_workspaces(root)
+        launch = build_launch(command, selected_host, port, patch=phone_overlay)
+        server = DshWebHost(launch, startup_timeout=startup_timeout)
+        claim.retain = True
+        try:
+            with server:
+                assert server.base_url is not None
+                emit(f"DeepSeek Harness web is running at {server.base_url}")
+                emit(
+                    "Phone Sessions use their own store: "
+                    f"{phone_overlay.parent}. Desktop Sessions are not attached to this Host."
+                )
+                if mirrored.problem is not None:
+                    emit(f"Desktop workspaces were not synced: {mirrored.problem}.")
+                elif mirrored.total:
+                    emit(
+                        f"Phone lists {mirrored.total} Desktop workspace(s). "
+                        "Phone conversations stay separate from Desktop."
+                    )
+                with _open_owner_client(server.token_url()) as client:
+                    _offer_phone_login(
+                        client,
+                        server.base_url,
+                        emit=emit,
+                        sleep=sleep,
+                        qr_style=resolved_style,
+                        show_link=show_link,
+                        server_running=lambda: server.poll() is None,
+                    )
+                while server.poll() is None:
+                    sleep(0.5)
+                raise DshConnectError(f"DSH web stopped (code {server.poll()}).")
+        finally:
+            # Do not open a second writer if startup/teardown left the child alive.
+            if server.proc is None or server.poll() is not None:
+                claim.retain = False

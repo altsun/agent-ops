@@ -614,10 +614,19 @@ def test_cli_dsh_qr_forwards_options(monkeypatch):
     }
 
 
+def _help_has_qr_options(output: str) -> bool:
+    # Rich may color the "--" prefix separately when GITHUB_ACTIONS forces color.
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", output)
+    return all(
+        re.search(rf"(?<![\w-]){re.escape(option)}(?![\w-])", plain) is not None
+        for option in ("--qr-style", "--show-link")
+    )
+
+
 def test_cli_dsh_qr_help_and_error_handling(monkeypatch):
     help_result = runner.invoke(cli.app, ["dsh-qr", "--help"])
     assert help_result.exit_code == 0
-    assert "--qr-style" in help_result.output and "--show-link" in help_result.output
+    assert _help_has_qr_options(help_result.output), help_result.output
 
     def fail(**kwargs: Any) -> None:
         raise DshConnectError("synthetic failure")
@@ -643,6 +652,7 @@ def test_run_dsh_qr_launches_the_isolated_phone_host(tmp_path, monkeypatch):
         def __init__(self, launch: LaunchCommand, startup_timeout: float) -> None:
             captured["launch"] = launch
             self.base_url = BASE
+            self.proc = None
 
         def __enter__(self) -> "FakeHost":
             return self
@@ -679,6 +689,70 @@ def test_run_dsh_qr_launches_the_isolated_phone_host(tmp_path, monkeypatch):
     assert phone["global"]["workspaceIds"] == ["desk-alpha"]
     assert phone["tables"]["workspaces"]["desk-alpha"]["sessionIds"] == []
     assert any("Phone lists 1 Desktop workspace(s)." in line for line in emitted)
+    assert not (overlay.parent / ".host-active").exists()
+
+
+def test_run_dsh_qr_refuses_occupied_phone_state_before_writes(tmp_path, monkeypatch):
+    root = tmp_path / "phone"
+    root.mkdir()
+    (root / ".host-active").mkdir()
+    workspace = root / "workspace.fixture"
+    workspace.write_bytes(b"synthetic owner state")
+    monkeypatch.setattr(dsh_connect, "phone_state_root", lambda: root)
+    monkeypatch.setattr(dsh_connect, "find_dsh", lambda _: tmp_path / "synthetic-dsh")
+
+    def unexpected(*_args, **_kwargs):
+        pytest.fail("busy phone state must not be prepared, mirrored, or started")
+
+    monkeypatch.setattr(dsh_connect, "prepare_phone_overlay", unexpected)
+    monkeypatch.setattr(dsh_connect, "mirror_desktop_workspaces", unexpected)
+    monkeypatch.setattr(dsh_connect, "DshWebHost", unexpected)
+    with pytest.raises(DshConnectError, match="already in use"):
+        dsh_connect.run_dsh_qr(host="192.168.1.20", qr_style="plain")
+    assert workspace.read_bytes() == b"synthetic owner state"
+    assert (root / ".host-active").is_dir()
+
+
+@pytest.mark.parametrize("still_alive", [False, True])
+def test_run_dsh_qr_holds_claim_through_teardown(tmp_path, monkeypatch, still_alive):
+    root = tmp_path / "phone"
+    marker = root / ".host-active"
+    monkeypatch.setattr(dsh_connect, "phone_state_root", lambda: root)
+    monkeypatch.setattr(dsh_connect, "find_dsh", lambda _: tmp_path / "synthetic-dsh")
+
+    class FakeHost:
+        proc = object()
+        base_url = BASE
+
+        def __init__(self, *_args, **_kwargs):
+            assert marker.is_dir()
+
+        def __enter__(self):
+            assert marker.is_dir()
+            return self
+
+        def __exit__(self, *_exc):
+            assert marker.is_dir()
+            with pytest.raises(DshConnectError, match="already in use"):
+                with dsh_connect._claim_phone_state(root):
+                    pytest.fail("second owner entered during teardown")
+
+        def token_url(self):
+            return BASE + "?token=synthetic"
+
+        def poll(self):
+            return None if still_alive else 0
+
+    def interrupt(*_args, **_kwargs):
+        assert marker.is_dir()
+        raise KeyboardInterrupt()
+
+    monkeypatch.setattr(dsh_connect, "DshWebHost", FakeHost)
+    monkeypatch.setattr(dsh_connect, "_open_owner_client", lambda _url: nullcontext(object()))
+    monkeypatch.setattr(dsh_connect, "_offer_phone_login", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        dsh_connect.run_dsh_qr(host="192.168.1.20", qr_style="plain", out=lambda _: None)
+    assert marker.exists() is still_alive
 
 
 def test_web_host_parses_url_privately_and_stops_child():
