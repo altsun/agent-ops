@@ -7,28 +7,37 @@ tuples, not the original flags. A forced command that would produce a
 fast-forward or unchanged tip is prohibited by policy but indistinguishable
 from a normal push by this hook.
 
-## Install per checkout
+## Install without replacing other hooks
 
-From the repository root:
+From a **standalone clone** root, inspect the effective configuration and path:
 
 ```sh
 git config --show-origin --get-all core.hooksPath
+git rev-parse --path-format=absolute --git-path hooks/pre-push
 ```
 
-If no hook path is configured **and** the checkout has no existing
-`pre-push` hook (check the path reported by
-`git rev-parse --git-path hooks/pre-push`), enable the supplied hook directory:
+If the first command reports any value or configuration error, stop and
+inspect it instead of switching directories. A configured path can be
+shared by multiple repositories. If the repo uses linked worktrees, the
+default hook directory may be shared too: resolve the path in each worktree
+and decide whether the change should apply to all users of that directory.
+
+If the first command reports no configured value (exit 1), this is a
+standalone clone, and the default destination does not exist, install only
+the new file. These commands leave all other hooks and Git settings intact:
 
 ```sh
-git config --local core.hooksPath .githooks
+hook=$(git rev-parse --path-format=absolute --git-path hooks/pre-push)
+if [ ! -e "$hook" ] && [ ! -L "$hook" ]; then
+    (set -C; cat .githooks/pre-push > "$hook") && chmod +x "$hook"
+fi
 ```
 
-Check the effective path with `git config --show-origin --get core.hooksPath`.
-If you already have hooks, keep them: chain this executable into the existing
-`pre-push` and pass it the original arguments and full ref stream. Every
-chained check must see its own copy of the stream and a refusal from any check
-must abort the push. Do not overwrite other hooks, alter global settings,
-or use a different write path to work around a refusal.
+If a `pre-push` already exists, retain it and compose the checks rather than
+overwriting it. Each chained check must receive the original arguments and
+its own copy of the entire ref stream; a refusal from any check must abort
+the push. Do not change `core.hooksPath` to add this one hook, alter global
+settings, or use a different write path to work around a refusal.
 
 The hook checks the tip Git was offered by the remote, not a tracking branch
 that might be stale. If it cannot prove ancestry, fetch the branch and
@@ -81,5 +90,8 @@ Local Linux Git 2.56.1: PASS, 1,024 model cases, 3 model mutants rejected,
 Windows runner, uninstalled/bypassing clients, and GitHub enforcement are
 not covered by that local result. The test is included in the normal
 Ubuntu/Windows Python matrix; no workflow permissions or deploy triggers are
-changed. No repository, remote service, or machine-wide Git configuration
-was modified by the verifier.
+changed. A separate disposable-clone check confirmed that switching the whole hook
+directory suppressed an existing pre-commit sentinel, while installing only
+the new file preserved the sentinel and refused to overwrite pre-push.
+No user repository, remote service, or machine-wide Git configuration was
+modified by verification.
