@@ -92,8 +92,9 @@ export function createHandler(database?: Database, clock: () => Date = () => new
           }
           const usage = permit.kind === 'usage';
           const {from,to,group,page} = permit;
-          const report = await dashboardReport(reportDb,permit.kind,{from,to,group,page,timezone:DASHBOARD_TIMEZONE});
-          return dashboardJson({schema_version:1,metric:usage?'usage':'api_equivalent',from,to,timezone:DASHBOARD_TIMEZONE,
+          const report = await dashboardReport(reportDb,permit.kind,{from,to,group,page,
+            timezone:DASHBOARD_TIMEZONE,metric:permit.metric});
+          return dashboardJson({schema_version:1,metric:usage?'usage':permit.metric,from,to,timezone:DASHBOARD_TIMEZONE,
             coverage:'received_events_only',...report});
         });
       }

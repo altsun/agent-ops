@@ -77,7 +77,8 @@ export function projectSnapshot(month,capturedAt,usage,costs) {
       [...costCounts.keys()].some(m=>!usageFamilies.has(m))) throw Error('snapshot_inconsistent_totals');
   const usageFields=r=>({usage_events:bounded(r.usage_events),input_tokens:outCount(r.input_tokens),output_tokens:outCount(r.output_tokens)});
   const usageRows=[...usageFamilies.values()].sort(byModel).map(r=>({model:r.model,...usageFields(r)}));
-  const costRows=[...costFamilies.values()].sort((a,b)=>byModel(a,b)||cmp(a.currency??'',b.currency??'')).map(r=>
+  const costRows=[...costFamilies.values()].sort((a,b)=>byModel(a,b)||
+    (a.currency===null?1:b.currency===null?-1:cmp(a.currency,b.currency))).map(r=>
     ({model:r.model,known_amount:outAmount(r.known_amount),currency:r.currency,
       priced_events:bounded(r.priced_events),unpriced_events:bounded(r.unpriced_events)}));
   return {schema_version:1,month,captured_at:capturedAt,

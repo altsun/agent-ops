@@ -32,10 +32,13 @@ for(const [kind,payload] of fixtures) {
     ["unknown input",p=>({...p,rows:[{...p.rows[0],input_tokens:null}]}),true],
     ["numeric input instead of exact string",p=>({...p,rows:[{...p.rows[0],input_tokens:32}]}),false],
     ["cost metric with usage rows",p=>({...p,metric:"api_equivalent"}),false],
+    ["cost estimate metric with usage rows",p=>({...p,metric:"api_estimate"}),false],
   ]:[
     ["unknown amount and currency",p=>({...p,rows:[{...p.rows[0],known_amount:null,currency:null}]}),true],
     ["float amount",p=>({...p,rows:[{...p.rows[0],known_amount:0.1}]}),false],
     ["usage metric with cost rows",p=>({...p,metric:"usage"}),false],
+    ["API estimate cost metric",p=>({...p,metric:"api_estimate"}),true],
+    ["unknown cost metric",p=>({...p,metric:"actual"}),false],
   ]);
   for (const [name,make,expected] of mutations) {
     const p=make(structuredClone(payload));

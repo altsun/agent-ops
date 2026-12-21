@@ -92,8 +92,10 @@ paths. An operator attestation wins for billing time; otherwise a provider
 stamped event time is a labelled proxy. Activation never backfills and
 revocation appends unpriced revisions atomically. The checked-in production
 catalog and evidence snapshot are not seeded automatically; import, activation
-and bounded reprice remain explicit admin actions. The private dashboard stays
-API-equivalent-only; DeepSeek cost is read with `metric=api_estimate`.
+and bounded reprice remain explicit admin actions. The current-month snapshot
+dashboard reads its cost section with `metric=api_estimate`; the separate live
+API-equivalent dashboards stay on `api_equivalent`, and the two metrics are
+never combined.
 Migration 007 also permits append-only project billing-mode declarations for
 already-captured `unknown` DeepSeek usage, and migration 008 adds the runtime
 INSERT grant on `reprice_operations` needed by the existing reprice endpoint.
@@ -101,3 +103,12 @@ Production rollout on 2026-12-21 (after owner confirmation of token billing)
 changed the workspace manifest to `api_metered`, applied migrations 006-008,
 imported and activated the catalog, declared both legacy project IDs, and
 repriced; details and snapshot totals are in docs/validation.md.
+
+2026-12-21 snapshot dashboard estimate: the private current-month snapshot now
+requests its cost section with `metric=api_estimate` and renders "Chi phí API
+ước tính"; the live Worker/Cloudflare dashboards stay on `api_equivalent`, and
+the two metrics are never combined. The dashboard cost route accepts either
+metric, while usage keeps the `api_equivalent` selector. The Vercel snapshot
+package was redeployed, the local API/listener were restarted, and both
+snapshot scheduled tasks were pointed at this checkout. Production showed
+DeepSeek's USD estimate in the rendered page; details are in docs/validation.md.

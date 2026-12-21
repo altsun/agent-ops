@@ -71,20 +71,23 @@ export async function publishOnce({hostname,dryRun,isolatedSource=false,acquire,
     release=await acquire();if(!release)return state('busy');
     const sourceToken=checkToken(await vault(SOURCE_KEY));
     const start=new Date(now().getTime()); const capturedAt=start.toISOString(), window=monthOptions(start)[0];
-    const params=new URLSearchParams({from:window.from,to:window.to,metric:'api_equivalent',
-      group_by:'model',timezone:DASHBOARD_TIMEZONE,page:'1'});
     const baseHeaders={Accept:'application/json','Accept-Encoding':'identity','Cache-Control':'no-store'};
-    const read=async kind=>withDeadline(SOURCE_TIMEOUT,async signal=>{
+    const read=async(kind,metric,responseMetric)=>withDeadline(SOURCE_TIMEOUT,async signal=>{
+      const params=new URLSearchParams({from:window.from,to:window.to,metric,
+        group_by:'model',timezone:DASHBOARD_TIMEZONE,page:'1'});
       const expected=(isolatedSource?ISOLATED_SOURCE:EXISTING_SOURCE)+DASHBOARD_ROUTES[kind]+'?'+params;
       const headers={...baseHeaders,Authorization:`Bearer ${sourceToken}`};
       const result=await boundedJson(await transport(expected,{method:'GET',redirect:'error',
         cache:'no-store',credentials:'omit',signal,headers}),expected,signal);
       if(!validateDashboard(result)||result.from!==window.from||result.to!==window.to||
-         result.timezone!==DASHBOARD_TIMEZONE||result.metric!==(kind==='usage'?'usage':'api_equivalent')||
+         result.timezone!==DASHBOARD_TIMEZONE||result.metric!==responseMetric||
          result.coverage!=='received_events_only'||result.page!==1||result.has_more!==false)missing();
       return result;
     });
-    const usage=await read('usage'), costs=await read('costs');
+    // The snapshot shows token-billed API estimates. Usage still requires the
+    // dashboard's explicit api_equivalent selector; cost rows select the
+    // separate api_estimate metric and never mix the two.
+    const usage=await read('usage','api_equivalent','usage'), costs=await read('costs','api_estimate','api_estimate');
     const draft=projectSnapshot(window.key,capturedAt,usage,costs);
     const prepare=()=>{
       const publish=new Date(now().getTime());
