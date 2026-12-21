@@ -17,6 +17,7 @@ from agentops.dsh_connect import (
     DshWebHost,
     LaunchCommand,
     QrTicket,
+    WorkspaceMirrorResult,
     _create_ticket,
     _deployment_interval,
     _desktop_launch,
@@ -26,6 +27,7 @@ from agentops.dsh_connect import (
     _ticket_state,
     build_launch,
     find_dsh,
+    mirror_desktop_workspaces,
     phone_state_root,
     prepare_phone_overlay,
     render_qr_terminal,
@@ -52,6 +54,39 @@ def _status(state: str | None, *, availability: str = "available",
             poll_ms: int = 1000) -> dict[str, Any]:
     return {"url": BASE.rstrip("/"), "availability": availability, "loginUrlAllowed": True,
             "ticket": state or "none", "pollIntervalMs": poll_ms}
+
+
+def _workspace_record(path: str, title: str, session_ids: list[str]) -> dict[str, Any]:
+    return {
+        "path": path, "title": title, "sessionIds": session_ids,
+        "createdAt": "2026-12-20T00:00:00.000Z", "updatedAt": "2026-12-20T00:00:00.000Z",
+    }
+
+
+def _workspace_store(
+    workspaces: dict[str, dict[str, Any]],
+    *,
+    order: list[str] | None = None,
+    default: str | None = None,
+    archived: list[str] | None = None,
+    pinned: list[str] | None = None,
+    pending: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    state: dict[str, Any] = {
+        "initialized": True,
+        "workspaceIds": list(workspaces) if order is None else order,
+        "archivedSessionIds": list(archived or []),
+        "pinnedSessionIds": list(pinned or []),
+    }
+    if default is not None:
+        state["defaultWorkspaceId"] = default
+    if pending is not None:
+        state["pendingMutation"] = pending
+    return {
+        "unit": {"name": "workspace", "version": 2},
+        "global": state,
+        "tables": {"workspaces": workspaces},
+    }
 
 
 # Golden matrices were checked with zxing-cpp 3.2.2 as an independent decoder.
@@ -200,6 +235,131 @@ def test_phone_overlay_defaults_to_user_dsh_home(tmp_path, monkeypatch):
     monkeypatch.delenv("DSH_HOME", raising=False)
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     assert phone_state_root() == tmp_path / ".dsh" / "agentops-phone"
+
+
+def test_mirror_desktop_workspaces_seeds_empty_phone_store(tmp_path, monkeypatch):
+    home = tmp_path / "dsh"
+    monkeypatch.setenv("DSH_HOME", str(home))
+    desktop_path = home / "storages" / "workspace.json"
+    desktop_path.parent.mkdir(parents=True)
+    desktop = _workspace_store({
+        "desk-alpha": _workspace_record(r"C:\Work\alpha", "Alpha", ["session-desk-alpha"]),
+        "desk-beta": _workspace_record(r"C:\Work\beta", "Beta", ["session-desk-beta"]),
+    }, default="desk-beta", archived=["session-desk-alpha"], pinned=["session-desk-beta"])
+    desktop_path.write_text(json.dumps(desktop), encoding="utf-8")
+    before = desktop_path.read_bytes()
+
+    overlay = prepare_phone_overlay()
+    result = mirror_desktop_workspaces()
+
+    assert result == WorkspaceMirrorResult(total=2, added=2, problem=None)
+    phone_path = overlay.parent / "storages" / "workspace.json"
+    phone = json.loads(phone_path.read_text(encoding="utf-8"))
+    assert phone["unit"] == {"name": "workspace", "version": 2}
+    assert phone["global"]["initialized"] is True
+    assert phone["global"]["workspaceIds"] == ["desk-alpha", "desk-beta"]
+    assert phone["global"]["defaultWorkspaceId"] == "desk-beta"
+    assert phone["global"]["archivedSessionIds"] == []
+    assert phone["global"]["pinnedSessionIds"] == []
+    for workspace_id in ("desk-alpha", "desk-beta"):
+        record = phone["tables"]["workspaces"][workspace_id]
+        original = desktop["tables"]["workspaces"][workspace_id]
+        assert record["path"] == original["path"]
+        assert record["title"] == original["title"]
+        assert record["createdAt"] == original["createdAt"]
+        assert record["updatedAt"] == original["updatedAt"]
+        assert record["sessionIds"] == []
+    phone_text = phone_path.read_text(encoding="utf-8")
+    assert "session-desk-alpha" not in phone_text
+    assert "session-desk-beta" not in phone_text
+    assert desktop_path.read_bytes() == before
+
+
+def test_mirror_desktop_workspaces_merges_and_preserves_phone_sessions(tmp_path, monkeypatch):
+    home = tmp_path / "dsh"
+    monkeypatch.setenv("DSH_HOME", str(home))
+    desktop_path = home / "storages" / "workspace.json"
+    desktop_path.parent.mkdir(parents=True)
+    desktop_path.write_text(json.dumps(_workspace_store({
+        "desk-alpha": _workspace_record(r"C:\Work\alpha", "Alpha Desktop", ["session-desk-alpha"]),
+        "desk-default": _workspace_record(
+            r"C:\Work\default", "Default Desktop", ["session-desk-default"]),
+        "desk-beta": _workspace_record(r"C:\Work\beta", "Beta Desktop", ["session-desk-beta"]),
+    }, default="desk-default")), encoding="utf-8")
+    overlay = prepare_phone_overlay()
+    phone_path = overlay.parent / "storages" / "workspace.json"
+    phone = _workspace_store({
+        "phone-default": {
+            "path": r"C:\Work\default", "title": "My phone name",
+            "sessionIds": ["session-phone-default"],
+            "createdAt": "2026-12-21T00:00:00.000Z", "updatedAt": "2026-12-21T01:00:00.000Z",
+        },
+        "phone-extra": {
+            "path": r"C:\Work\phone-only", "title": "Phone only",
+            "sessionIds": ["session-phone-extra"],
+            "createdAt": "2026-12-21T02:00:00.000Z", "updatedAt": "2026-12-21T03:00:00.000Z",
+        },
+    }, order=["phone-extra", "phone-default"], default="phone-default",
+        archived=["session-phone-extra"], pinned=["session-phone-default"])
+    phone_path.write_text(json.dumps(phone), encoding="utf-8")
+
+    result = mirror_desktop_workspaces()
+
+    assert result == WorkspaceMirrorResult(total=3, added=2, problem=None)
+    merged = json.loads(phone_path.read_text(encoding="utf-8"))
+    assert merged["global"]["workspaceIds"] == [
+        "desk-alpha", "phone-default", "desk-beta", "phone-extra",
+    ]
+    assert merged["global"]["defaultWorkspaceId"] == "phone-default"
+    assert merged["global"]["archivedSessionIds"] == ["session-phone-extra"]
+    assert merged["global"]["pinnedSessionIds"] == ["session-phone-default"]
+    records = merged["tables"]["workspaces"]
+    assert records["phone-default"] == {
+        "path": r"C:\Work\default", "title": "Default Desktop",
+        "sessionIds": ["session-phone-default"],
+        "createdAt": "2026-12-21T00:00:00.000Z", "updatedAt": "2026-12-21T01:00:00.000Z",
+    }
+    assert records["phone-extra"] == phone["tables"]["workspaces"]["phone-extra"]
+    assert records["desk-alpha"]["sessionIds"] == []
+    assert records["desk-beta"]["sessionIds"] == []
+    assert "session-desk-alpha" not in json.dumps(merged)
+    assert "session-desk-default" not in json.dumps(merged)
+    assert "session-desk-beta" not in json.dumps(merged)
+
+    first = phone_path.read_bytes()
+    again = mirror_desktop_workspaces()
+    assert again == WorkspaceMirrorResult(total=3, added=0, problem=None)
+    assert phone_path.read_bytes() == first
+
+
+@pytest.mark.parametrize(("desktop_text", "phone_text"), [
+    ("not json", json.dumps(_workspace_store({}))),
+    (json.dumps(_workspace_store(
+        {"desk-alpha": _workspace_record(r"C:\Work\alpha", "Alpha", [])},
+        pending={"operation": "delete", "workspaceId": "desk-alpha"},
+    )), json.dumps(_workspace_store({}))),
+    (json.dumps(_workspace_store(
+        {"desk-alpha": _workspace_record(r"C:\Work\alpha", "Alpha", [])},
+    )), "not json"),
+])
+def test_mirror_desktop_workspaces_skips_unusable_stores(
+    tmp_path, monkeypatch, desktop_text, phone_text,
+):
+    home = tmp_path / "dsh"
+    monkeypatch.setenv("DSH_HOME", str(home))
+    desktop_path = home / "storages" / "workspace.json"
+    desktop_path.parent.mkdir(parents=True)
+    desktop_path.write_text(desktop_text, encoding="utf-8")
+    overlay = prepare_phone_overlay()
+    phone_path = overlay.parent / "storages" / "workspace.json"
+    phone_path.write_text(phone_text, encoding="utf-8")
+    before = phone_path.read_bytes()
+
+    result = mirror_desktop_workspaces()
+
+    assert result.problem is not None
+    assert result.total == 0 and result.added == 0
+    assert phone_path.read_bytes() == before
 
 
 def test_find_dsh_explicit_path_and_windows_install_fallback(tmp_path, monkeypatch):
@@ -472,6 +632,11 @@ def test_run_dsh_qr_launches_the_isolated_phone_host(tmp_path, monkeypatch):
     monkeypatch.setenv("DSH_HOME", str(tmp_path / "dsh"))
     executable = tmp_path / "synthetic-dsh"
     executable.write_text("", encoding="ascii")
+    desktop_path = tmp_path / "dsh" / "storages" / "workspace.json"
+    desktop_path.parent.mkdir(parents=True)
+    desktop_path.write_text(json.dumps(_workspace_store({
+        "desk-alpha": _workspace_record(r"C:\Work\alpha", "Alpha", ["session-desk-alpha"]),
+    })), encoding="utf-8")
     captured: dict[str, Any] = {}
 
     class FakeHost:
@@ -510,6 +675,10 @@ def test_run_dsh_qr_launches_the_isolated_phone_host(tmp_path, monkeypatch):
     rows = yaml.safe_load(overlay.read_text(encoding="utf-8"))
     assert [row["id"] for row in rows] == ["session-persistence-jsonl", "storage-json"]
     assert any(str(overlay.parent) in line for line in emitted)
+    phone = json.loads((overlay.parent / "storages" / "workspace.json").read_text(encoding="utf-8"))
+    assert phone["global"]["workspaceIds"] == ["desk-alpha"]
+    assert phone["tables"]["workspaces"]["desk-alpha"]["sessionIds"] == []
+    assert any("Phone lists 1 Desktop workspace(s)." in line for line in emitted)
 
 
 def test_web_host_parses_url_privately_and_stops_child():

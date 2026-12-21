@@ -34,7 +34,8 @@ See the
 [DeepSeek Harness import guide](docs/deepseek-harness.md).
 To start DSH Web and get a one-use login QR for a phone on the same Wi-Fi, run
 `uv run agentops dsh-qr`; keep the window open and press Ctrl+C to stop the
-host. See the [DSH phone QR guide](docs/dsh-phone-qr.md).
+host. The phone lists the Desktop workspaces; Desktop conversations stay
+separate. See the [DSH phone QR guide](docs/dsh-phone-qr.md).
 
 Requires Python 3.12+, uv, Node 22.12+, npm and Docker (local PostgreSQL tests).
 
