@@ -71,7 +71,16 @@ L3 because identity/dedup, incomplete evidence and duration accounting are key
 invariants. Run `python -B verification/engineering-metrics/verify.py` (Python 3.12,
 stdlib only). Invoke `collector.py` separately with a JSON receipt via stdin.
 Fixtures and negative controls are constructed synthetically in the verifier.
-No raw GitHub receipt is included in source.
+`fixtures.metadata.json` marks the generated fixture and all derived controls as
+synthetic outside the production receipt. The CLI test harness validates this
+sidecar before serialization and sends only receipt data to the collector. No
+raw GitHub receipt is included in source.
+
+The provenance check has one accepted combination in 24 bounded states varying
+marker value, fixture identity and field placement. Three more negative controls
+reject missing or extra sidecar fields. The accepted witness round-trips to the
+unchanged fixture envelope. This verifies the test boundary, not source identity
+for live receipts.
 
 - Coverage oracle treats each bounded half-open integer interval as a set of
   seconds. Exhaustively enumerate all subsets of the 15 intervals on domain

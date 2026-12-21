@@ -11,6 +11,7 @@ from pathlib import Path
 import collector as c
 
 SOURCE = Path(__file__).with_name("collector.py")
+FIXTURE_METADATA = json.loads(Path(__file__).with_name("fixtures.metadata.json").read_text(encoding="utf-8"))
 SHA = "a" * 40
 OTHER = "b" * 40
 
@@ -79,8 +80,47 @@ def check_model():
     return 2**len(intervals)
 
 
+def fixture_input(receipt, metadata):
+    """Validate test-only provenance, and never serialize it to the collector."""
+    if (type(metadata) is not dict
+            or set(metadata) != {"fixture_id", "synthetic"}
+            or metadata["fixture_id"] != "engineering-metrics-receipt"
+            or metadata["synthetic"] is not True):
+        raise ValueError("missing or invalid synthetic fixture metadata")
+    if "synthetic" in receipt or "fixture_id" in receipt:
+        raise ValueError("fixture metadata is not part of the receipt")
+    return json.dumps(receipt)
+
+
+def check_fixture_provenance():
+    """Exhaust the small marker/identity/boundary domain against a literal oracle."""
+    base = fixture()
+    cases = 0
+    for marker, identity, misplaced in itertools.product(
+        (True, False, 1, "true"), ("engineering-metrics-receipt", "other"),
+        (None, "synthetic", "fixture_id"),
+    ):
+        data = base if misplaced is None else {**base, misplaced: True}
+        valid = marker is True and identity == "engineering-metrics-receipt" and misplaced is None
+        try:
+            serialized = fixture_input(data, {"synthetic": marker, "fixture_id": identity})
+        except ValueError:
+            assert not valid, (marker, identity, misplaced)
+        else:
+            assert valid and json.loads(serialized) == base
+        cases += 1
+    for missing_or_extra in ({}, {"synthetic": True}, {**FIXTURE_METADATA, "extra": True}):
+        try:
+            fixture_input(base, missing_or_extra)
+        except ValueError:
+            continue
+        raise AssertionError("invalid fixture metadata accepted")
+    assert json.loads(fixture_input(base, FIXTURE_METADATA)) == base
+    return cases
+
+
 def check_cli(f):
-    return subprocess.run([sys.executable, "-B", str(SOURCE)], input=json.dumps(f), text=True,
+    return subprocess.run([sys.executable, "-B", str(SOURCE)], input=fixture_input(f, FIXTURE_METADATA), text=True,
                           capture_output=True, check=False)
 
 
@@ -160,8 +200,10 @@ def check_controls():
 
 
 if __name__ == "__main__":
+    provenance = check_fixture_provenance()
     model = check_model()
     check_conformance()
     controls = check_controls()
     print(f"PASS: {model:,} interval sets + duplicate/reversal; "
-          f"CLI positive (2 runs/3 attempts); {controls} CLI negatives; 2 arithmetic mutants")
+          f"CLI positive (2 runs/3 attempts); {controls} CLI negatives; 2 arithmetic mutants; "
+          f"{provenance} provenance states + 3 shape controls")
