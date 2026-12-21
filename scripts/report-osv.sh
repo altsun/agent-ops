@@ -94,6 +94,18 @@ stage_pypi_coverage() {
   printf '%s %s %s %s\n' "${a%% *}" "${b%% *}" "${c%% *}" "$commit"
 }
 
+# This receipt is supplemental; it cannot change the existing exit gate.
+emit_pypi_status() {
+  local scan="$1" agreement="$2" observed="$3" state
+  case "$scan:$agreement:$observed" in
+    usable:yes:yes) state=MATCH ;;
+    usable:yes:no) state=VERIFIED_NO_MATCH ;;
+    usable:no:yes|usable:no:no|missing:no:unknown) state=UNVERIFIED ;;
+    *) state=SCANNER_ERROR; observed=unknown ;;
+  esac
+  printf 'uv.lock status: %s; observed_findings=%s\n' "$state" "$observed"
+}
+
 incomplete=0
 for lock in "${manifests[@]}"; do
   if [[ "$lock" == uv.lock ]]; then ecosystem=PyPI; else ecosystem=npm; fi
@@ -102,6 +114,12 @@ for lock in "${manifests[@]}"; do
     incomplete=1
     if [[ "$ecosystem" == npm ]]; then
       printf '%s coverage: NOT VERIFIED (scan inputs unavailable)\n' "$lock"
+    elif [[ "$pypi_only" == 1 ]]; then
+      if [[ "$pull_ok" == 1 ]]; then
+        emit_pypi_status missing no unknown
+      else
+        emit_pypi_status failed no unknown
+      fi
     fi
     continue
   fi
@@ -201,6 +219,16 @@ for lock in "${manifests[@]}"; do
       fi
     fi
     printf '%s: %s\n%s coverage: %s\n' "$lock" "$verdict" "$lock" "$coverage"
+    case "$verdict_status:$code:$verdict" in
+      '0:1:FINDINGS') emit_pypi_status usable yes yes ;;
+      '2:0:NO KNOWN FINDINGS (same-run PyPI advisory tuple agreement)')
+        emit_pypi_status usable yes no ;;
+      '0:1:FINDINGS (advisory match coverage unverified)')
+        emit_pypi_status usable no yes ;;
+      '2:0:NO MATCHES (ADVISORY MATCH COVERAGE UNVERIFIED)')
+        emit_pypi_status usable no no ;;
+      *) emit_pypi_status failed no unknown ;;
+    esac
   fi
 done
 # Neither report is a required check. Operational failure stays visibly
