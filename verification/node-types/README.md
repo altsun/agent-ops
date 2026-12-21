@@ -129,3 +129,38 @@ tree require fresh CI; the older successful run is not evidence for this tree.
 
 `python verification/shared-rule/check.py` also exited zero on the merged
 checkout (64 membership states, 12 profile cases, four negative controls).
+
+## Agent Ops #95: setup-node action provenance and workflow gate
+
+Risk L3 (supply-chain CI integrity). The two normal CI jobs must reference the
+same full lowercase commit ID with a stable v7.x.y release comment. This pins
+what Actions runs instead of trusting a mutable tag. Do not change the Node 22
+runtime, cache, or installed checks. The already-pinned dashboard benchmark
+workflow remains unchanged. Verify the label-to-commit mapping upstream for
+every future update; the comment and syntax verifier alone cannot prove it.
+
+For v7.2.0 the official [Git tag](https://api.github.com/repos/actions/setup-node/git/ref/tags/v7.2.0)
+points to `8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce`, the same commit used by the existing
+[dashboard benchmark](https://github.com/altsun/agent-ops/actions/runs/50706053018).
+[The original failing run](https://github.com/altsun/agent-ops/actions/runs/50706052963)
+showed both normal jobs reject the Dependabot mutable version tag at
+`verify:node-types`, after the action itself had succeeded. That run predates
+this change and is not acceptance evidence.
+
+`node verification/node-types/check.mjs` checks both real job blocks and exhausts
+18 labeled reference classes independently in each job over LF, CRLF and
+mixed line endings: 972 cases, 12 accept and 960 reject for the intended pin
+assertions. Manually assigned equivalence labels are the oracle; crossed pins
+and labels, mutable tags, malformed hashes and labels, and the genuine approved
+pin provide reachable acceptance and rejection witnesses. This is a bounded
+workflow-gate model, not a general YAML proof, source-commit attestation, or
+native runner execution. Original runtime, step-order and installed-evidence
+assertions still apply; use both fresh Linux API and Windows checks for acceptance.
+
+The existing benchmark workflow already adopted the v7.2.0 commit in #95, but
+its separate offline policy checker still expected the v7.0.0 commit. It failed
+at `Node pin/cache` before the policy update despite the earlier green native
+benchmark. Keep that check exact: `python3 verification/dashboard-load/check-ci-policy.py`
+now also tests rejection of the retired commit, a mutable tag, Node 24, and
+enabled package-manager caching. It still checks the existing runner and
+workload restrictions unchanged.
