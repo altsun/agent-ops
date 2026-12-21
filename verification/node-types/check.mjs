@@ -73,6 +73,7 @@ function jobLines(text, name) {
   return (end < 0 ? rest : rest.slice(0, end)).filter(l => l.trim());
 }
 function checkWorkflow(text) {
+  let firstSetupNode;
   for (const [job, os, tail] of [
     ['api-database', 'ubuntu-latest', [
       '      - uses: astral-sh/setup-uv@v7', '        with:', "          python-version: '3.12'",
@@ -90,7 +91,10 @@ function checkWorkflow(text) {
     assert.deepEqual(keys, job === 'api-database' ? [`    runs-on: ${os}`, '    services:', '    env:'] : [`    runs-on: ${os}`]);
     const steps = lines.slice(i + 1);
     assert.match(steps[0], /^      - uses: actions\/checkout@v[1-9]\d*$/);
-    assert.match(steps[1], /^      - uses: actions\/setup-node@v[1-9]\d*$/);
+    const setupNode = steps[1];
+    assert.match(setupNode, /^      - uses: actions\/setup-node@[a-f0-9]{40} # v7\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/, 'setup-node must use a full commit pin with a stable v7 release label');
+    if (firstSetupNode === undefined) firstSetupNode = setupNode;
+    else assert.equal(setupNode, firstSetupNode, 'setup-node pins and release labels must agree');
     assert.deepEqual(steps.slice(2).map(l => l.replace(/astral-sh\/setup-uv@v[1-9]\d*$/, 'astral-sh/setup-uv@v7')),
       ['        with:', "          node-version: '22'", '          cache: npm', ...tail]);
   }
@@ -204,6 +208,64 @@ function policyModel(rules) {
   for (const m of mutants) assert.throws(() => verify(m), assert.AssertionError);
   return [states.length,mutants.length];
 }
+function setupNodePinModel(workflow) {
+  const liveRefs = ['api-database', 'node-windows'].map(job => {
+    const lines = jobLines(workflow, job);
+    return lines[lines.indexOf('    steps:') + 2];
+  });
+  const synthetic = 'a'.repeat(40);
+  const prefix = '      - uses: actions/setup-node@';
+  // Oracle: manually labeled reference classes; valid pairs share the same
+  // symbolic identity. It does not parse the workflow or execute the pin rule.
+  const cases = [
+    ['actual upstream release', liveRefs[0], 'live'],
+    ['distinct stable v7 release', prefix + synthetic + ' # v7.3.0', 'next'],
+    ['same SHA, different valid label', prefix + synthetic + ' # v7.3.1', 'relabeled'],
+    ['same label, different valid SHA', prefix + 'b'.repeat(40) + ' # v7.3.0', 'repinned'],
+    ['floating major', prefix + 'v7', null],
+    ['floating patch', prefix + 'v7.2.0', null],
+    ['short SHA', prefix + synthetic.slice(1) + ' # v7.2.0', null],
+    ['long SHA', prefix + synthetic + 'a # v7.2.0', null],
+    ['uppercase SHA', prefix + synthetic.toUpperCase() + ' # v7.2.0', null],
+    ['non-hex SHA', prefix + 'g' + synthetic.slice(1) + ' # v7.2.0', null],
+    ['missing label', prefix + synthetic, null],
+    ['different major', prefix + synthetic + ' # v8.2.0', null],
+    ['floating label', prefix + synthetic + ' # v7', null],
+    ['leading zero', prefix + synthetic + ' # v7.02.0', null],
+    ['pre-release label', prefix + synthetic + ' # v7.2.0-rc.1', null],
+    ['build metadata label', prefix + synthetic + ' # v7.2.0+build', null],
+    ['wrong action', '      - uses: actions/checkout@' + synthetic + ' # v7.2.0', null],
+    ['trailing content', prefix + synthetic + ' # v7.2.0 extra', null],
+  ];
+  assert.equal(new Set(cases.map(([, line]) => line)).size, cases.length, 'duplicate model control');
+  const canonical = normalize(workflow);
+  const first = canonical.indexOf(liveRefs[0]);
+  const second = canonical.indexOf(liveRefs[1], first + liveRefs[0].length);
+  assert.ok(first >= 0 && second > first, 'cannot locate the two action steps');
+  const withRefs = (a, b) => canonical.slice(0, first) + a
+    + canonical.slice(first + liveRefs[0].length, second) + b
+    + canonical.slice(second + liveRefs[1].length);
+  let accepted = 0, rejected = 0;
+  for (const encode of [s => s, s => s.replaceAll('\n', '\r\n'),
+    s => s.split('\n').map((l, i) => i % 2 ? '\r\n' + l : i ? '\n' + l : l).join('')]) {
+    for (const [a, aLine, aIdentity] of cases) for (const [b, bLine, bIdentity] of cases) {
+      const expected = aIdentity !== null && aIdentity === bIdentity;
+      const fixture = encode(withRefs(aLine, bLine));
+      if (expected) {
+        checkWorkflow(fixture);
+        accepted++;
+      } else {
+        assert.throws(() => checkWorkflow(fixture), {
+          name: 'AssertionError',
+          message: /setup-node must use a full commit pin|setup-node pins and release labels must agree/,
+        }, `${a} / ${b}`);
+        rejected++;
+      }
+    }
+  }
+  assert.deepEqual([accepted, rejected], [12, 960], 'pin acceptance/rejection witnesses');
+  return [accepted, rejected];
+}
 function regressions(data) {
   const mutations = [
     d => { d.manifest.devDependencies[name] = '26.6.12'; d.lock.packages[''].devDependencies[name] = '26.6.12';
@@ -257,4 +319,5 @@ const data = {manifest:JSON.parse(read('package.json')),lock:JSON.parse(read('pa
 const version = validate(data,args.length ? installedEvidence() : undefined);
 const [tuples,tupleMutants] = tupleModel();
 const [policies,policyMutants] = policyModel(checkConfig(data.config));
-console.log(`Node types ${version}: ${tuples} tuple states, ${tupleMutants} weakened-invariant mutants; ${policies} policy states, ${policyMutants} policy mutants; ${regressions(data)} input controls rejected (LF, CRLF, mixed). ${args.length ? 'Installed evidence checked.' : 'Static metadata only.'}`);
+const [pinsAccepted, pinsRejected] = setupNodePinModel(data.workflow);
+console.log(`Node types ${version}: ${tuples} tuple states, ${tupleMutants} weakened-invariant mutants; ${policies} policy states, ${policyMutants} policy mutants; ${regressions(data)} input controls rejected (LF, CRLF, mixed); ${pinsAccepted} setup-node pin pairs accepted and ${pinsRejected} rejected. ${args.length ? 'Installed evidence checked.' : 'Static metadata only.'}`);
