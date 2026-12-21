@@ -1,0 +1,62 @@
+{
+  "as_of": "2026-12-21",
+  "format": "agent-ops/lifecycle-model-fixture-v2",
+  "receipts": [
+    {
+      "effective_date": "2026-12-21",
+      "notice_date": null,
+      "precision": "exact",
+      "provenance": {
+        "lineage": "fixture-primary",
+        "observed": "2026-12-21",
+        "published": "2026-12-20",
+        "role": "primary",
+        "snapshot_b64": "c3ludGhldGljIHByaW1hcnkgd2l0bmVzczogZXhhY3Qgc2NvcGVkIGFjdGl2ZSBmYWN0IG9uIDIwMjYtMTItMjE=",
+        "source_sha256": "59bdc437691c3329921c56f8ddfb826e99ed45a17de2b4f1c818cafc406a6953",
+        "source_url": "https://primary.example/note/active"
+      },
+      "replacement": null,
+      "shutdown_date": null,
+      "status": "active",
+      "subject": {
+        "channel": "api",
+        "model_id": "Lab/Model-r1:8b",
+        "provider": "fixture-labs",
+        "region": "global",
+        "surface": "text"
+      }
+    },
+    {
+      "effective_date": "2026-12-21",
+      "notice_date": null,
+      "precision": "exact",
+      "provenance": {
+        "lineage": "fixture-independent",
+        "observed": "2026-12-21",
+        "published": "2026-12-20",
+        "role": "independent",
+        "snapshot_b64": "c3ludGhldGljIGluZGVwZW5kZW50IHdpdG5lc3M6IGV4YWN0IHNjb3BlZCBhY3RpdmUgZmFjdCBvbiAyMDI2LTEyLTIx",
+        "source_sha256": "6514ae2ff6bc377a6abd1f7836ae20d7e2c118e8e190da971f33c2b579437cf6",
+        "source_url": "https://independent.example/note/active"
+      },
+      "replacement": null,
+      "shutdown_date": null,
+      "status": "active",
+      "subject": {
+        "channel": "api",
+        "model_id": "Lab/Model-r1:8b",
+        "provider": "fixture-labs",
+        "region": "global",
+        "surface": "text"
+      }
+    }
+  ],
+  "subject": {
+    "channel": "api",
+    "model_id": "Lab/Model-r1:8b",
+    "provider": "fixture-labs",
+    "region": "global",
+    "surface": "text"
+  },
+  "synthetic": true
+}
