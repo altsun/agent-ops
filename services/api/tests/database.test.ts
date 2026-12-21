@@ -65,6 +65,44 @@ describe.skipIf(!enabled)('real PostgreSQL migrations, ingestion and NUMERIC cos
       {project_label:null,group_key:'synthetic-model',currency:null,known_amount:null,priced_events:'0',unpriced_events:'1'},
     ]);
   });
+  it('dashboard cost summaries join only the requested metric',async()=>{
+    const keys=JSON.parse(env.TOKEN_REGISTRY);
+    keys.push({hash:await digest('synthetic-dashboard-metric-token'),device_id:null,scopes:['dashboard:read'],revoked:false});
+    const scopedEnv={...env,TOKEN_REGISTRY:JSON.stringify(keys)};
+    const effective=()=>new Date('2026-11-09T00:00:00Z');
+    const api=createHandler(tcpDatabase(pool),effective);
+    const first=event(), second=event();
+    expect((await ingest([first,second])).map((r:{status:string})=>r.status)).toEqual(['accepted','accepted']);
+    // The newest evaluation is the current one. Make one event's current cost
+    // API-estimated and leave the other's current cost API-equivalent.
+    await pool.query(`INSERT INTO cost_evaluations(event_id,revision,calculation_run_id,metric,status,
+      amount,currency,calculator_version,assumptions)
+      VALUES($1,2,gen_random_uuid(),'api_estimate','priced',1.234,'USD','synthetic-test','{}'::jsonb)`,
+      [first.event_id]);
+    const base={from:'2026-10-31T17:00:00.000Z',to:'2026-11-30T17:00:00.000Z',
+      timezone:'Asia/Ho_Chi_Minh',group_by:'model'};
+    const get=async(metric:string,kind='costs')=>{
+      const query=new URLSearchParams({...base,metric});
+      const response=await api(new Request(`http://localhost/v1/dashboard/${kind}?${query}`,{
+        headers:{authorization:'Bearer synthetic-dashboard-metric-token'}}),scopedEnv);
+      return {status:response.status,body:await response.json()};
+    };
+    const estimate=await get('api_estimate');
+    expect(estimate.status).toBe(200);
+    expect(estimate.body).toMatchObject({metric:'api_estimate',totals:{unpriced_events:'1'}});
+    expect(estimate.body.rows).toEqual([
+      {project_label:null,group_key:'synthetic-model',currency:'USD',known_amount:'1.234000000000',priced_events:'1',unpriced_events:'0'},
+      {project_label:null,group_key:'synthetic-model',currency:null,known_amount:null,priced_events:'0',unpriced_events:'1'},
+    ]);
+    const equivalent=await get('api_equivalent');
+    expect(equivalent.status).toBe(200);
+    expect(equivalent.body).toMatchObject({metric:'api_equivalent',totals:{unpriced_events:'1'}});
+    expect(equivalent.body.rows).toEqual([
+      {project_label:null,group_key:'synthetic-model',currency:'USD',known_amount:'0.029600000000',priced_events:'1',unpriced_events:'0'},
+      {project_label:null,group_key:'synthetic-model',currency:null,known_amount:null,priced_events:'0',unpriced_events:'1'},
+    ]);
+    expect((await get('api_estimate','usage')).status).toBe(403);
+  });
   it('bounds dashboard work across separate transactions and leaves ingestion available',async()=>{
     const holders: pg.PoolClient[] = [];
     try {

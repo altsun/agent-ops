@@ -91,6 +91,8 @@ try {
   assert.match(html,/90,071,992,547,409,931/);
   assert.match(html,/1\.000000000000000000000001 USD/);
   assert.match(html,/Bản tổng hợp gần nhất/);
+  assert.match(html,/Chi phí API ước tính/);
+  assert.doesNotMatch(html,/Chi phí API quy đổi/);
   assert.match(html,/Khác/);
   assert.doesNotMatch(html,/sensitive-source|unknown-private|Dữ liệu giả lập/);
   now=new Date("2026-12-15T07:30:00.000Z");

@@ -2,11 +2,13 @@ import hashlib
 import json
 import re
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
+import yaml
 from typer.testing import CliRunner
 
 from agentops import cli, dsh_connect
@@ -24,6 +26,8 @@ from agentops.dsh_connect import (
     _ticket_state,
     build_launch,
     find_dsh,
+    phone_state_root,
+    prepare_phone_overlay,
     render_qr_terminal,
     validate_connect_host,
 )
@@ -158,6 +162,44 @@ def test_build_launch_uses_concrete_host_and_no_open(tmp_path):
         str(executable), "--profile", "web", "--host", "192.168.1.20",
         "--port", "3123", "--no-open",
     )
+
+
+def test_build_launch_passes_phone_overlay_before_web_app_args(tmp_path):
+    executable = tmp_path / "synthetic-dsh"
+    executable.write_text("", encoding="ascii")
+    overlay = tmp_path / "state with spaces" / "cordis.patch.yml"
+    launch = build_launch(executable, "192.168.1.20", 3123, patch=overlay)
+    assert launch.argv == (
+        str(executable), "--profile", "web", "--patch", str(overlay.resolve()),
+        "--host", "192.168.1.20", "--port", "3123", "--no-open",
+    )
+
+
+def test_phone_overlay_isolates_sessions_and_workspaces(tmp_path, monkeypatch):
+    home = tmp_path / "dsh home's dir"
+    monkeypatch.setenv("DSH_HOME", str(home))
+
+    assert phone_state_root() == home / "agentops-phone"
+    overlay = prepare_phone_overlay()
+    state = phone_state_root()
+
+    assert overlay == state / "cordis.patch.yml"
+    rows = yaml.safe_load(overlay.read_text(encoding="utf-8"))
+    assert rows == [
+        {"id": "session-persistence-jsonl", "config": {"root": str(state / "sessions")}},
+        {"id": "storage-json", "config": {"root": str(state / "storages")}},
+    ]
+    assert (state / "sessions").is_dir()
+    assert (state / "storages").is_dir()
+    # The shared DSH roots stay untouched; only the two mutable roots move.
+    assert not (home / "sessions").exists()
+    assert not (home / "storages").exists()
+
+
+def test_phone_overlay_defaults_to_user_dsh_home(tmp_path, monkeypatch):
+    monkeypatch.delenv("DSH_HOME", raising=False)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    assert phone_state_root() == tmp_path / ".dsh" / "agentops-phone"
 
 
 def test_find_dsh_explicit_path_and_windows_install_fallback(tmp_path, monkeypatch):
@@ -433,6 +475,50 @@ def test_cli_dsh_qr_help_and_error_handling(monkeypatch):
     result = runner.invoke(cli.app, ["dsh-qr"])
     assert result.exit_code == 1
     assert "synthetic failure" in result.output
+
+
+def test_run_dsh_qr_launches_the_isolated_phone_host(tmp_path, monkeypatch):
+    monkeypatch.setenv("DSH_HOME", str(tmp_path / "dsh"))
+    executable = tmp_path / "synthetic-dsh"
+    executable.write_text("", encoding="ascii")
+    captured: dict[str, Any] = {}
+
+    class FakeHost:
+        def __init__(self, launch: LaunchCommand, startup_timeout: float) -> None:
+            captured["launch"] = launch
+            self.base_url = BASE
+
+        def __enter__(self) -> "FakeHost":
+            return self
+
+        def __exit__(self, *_exc: object) -> None:
+            return None
+
+        def token_url(self) -> str:
+            return BASE + "?token=synthetic"
+
+        def poll(self) -> int:
+            return 0
+
+    monkeypatch.setattr(dsh_connect, "DshWebHost", FakeHost)
+    monkeypatch.setattr(dsh_connect, "_open_owner_client",
+                        lambda _url: nullcontext(object()))
+    monkeypatch.setattr(dsh_connect, "_offer_phone_login",
+                        lambda *_args, **_kwargs: None)
+    emitted: list[str] = []
+
+    with pytest.raises(DshConnectError, match="stopped"):
+        dsh_connect.run_dsh_qr(
+            host="192.168.1.20", port=3123, dsh=executable,
+            out=emitted.append, sleep=lambda _seconds: None,
+        )
+
+    launch = captured["launch"]
+    overlay = tmp_path / "dsh" / "agentops-phone" / "cordis.patch.yml"
+    assert launch.argv[3:6] == ("--patch", str(overlay), "--host")
+    rows = yaml.safe_load(overlay.read_text(encoding="utf-8"))
+    assert [row["id"] for row in rows] == ["session-persistence-jsonl", "storage-json"]
+    assert any(str(overlay.parent) in line for line in emitted)
 
 
 def test_web_host_parses_url_privately_and_stops_child():

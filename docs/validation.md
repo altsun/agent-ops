@@ -1,5 +1,58 @@
 # Validation evidence
 
+## DeepSeek API estimate in the private snapshot dashboard (2026-12-21, L3)
+
+Risk: L3 financial-display invariants. The private current-month snapshot
+dashboard now reads its cost summary with `metric=api_estimate` and renders it
+under "Chi phí API ước tính"; usage simply keeps `metric=api_equivalent` as its
+required selector. The reporting API allows `api_estimate` only on
+`/v1/dashboard/costs`; the usage route still rejects it. Cost rows are joined
+only to the selected metric's current evaluations, so `api_estimate` and
+`api_equivalent` amounts are never added together. The separate Cloudflare/live
+dashboards continue to request `api_equivalent`.
+
+Targeted checks on the final tree (Node 26.13.0, npm 11; separate test
+PostgreSQL 17.4 container):
+
+| Check | Result |
+|---|---|
+| `npx vitest run services/api/tests/database.test.ts` with `ENVIRONMENT=test` and the dedicated `_test` database | 17 passed; includes a two-event case where the newest evaluation of one event is `api_estimate` and the other's is `api_equivalent`; each dashboard metric selects only its own row |
+| `npx vitest run services/api/tests/dashboard-scope.test.ts` | 6 passed; cost route accepts `api_estimate`, usage route rejects it, SQL parameter is the selected metric |
+| `npm test` with the dedicated test database | 62 passed across 6 files; `schemas:build`, `verify:neon-query` and `test:dashboard` passed |
+| `npm run build` | validators, strict TypeScript and Worker bundle passed |
+| `npm run test:dashboard` | passed; report policy 72,240 states/8 rejected mutants, wire 40 cases, listener 3,744 states/6 rejected mutants, publisher 5,184 cases/6 rejected controls, snapshot schema/projection/store/integration/reader checks passed |
+
+No Python source changed. No paid provider request or provider invoice was
+used or claimed. The `usage-sql-check.mjs` PGlite lane was not run because
+that optional module is not installed; the real PostgreSQL Vitest lane above
+covers the metric join, and the verifier source was updated for the new
+parameter and a sixth negative control.
+
+### Production rollout applied 2026-12-21
+
+The snapshot dashboard was the missing path after the scheduled-pricing
+rollout: it still queried `api_equivalent`, so every DeepSeek event appeared
+unpriced even though `api_estimate` already held priced evaluations.
+
+1. The nine-file snapshot package was staged from the updated tree and
+   deployed to the existing Vercel project with `--prod`, replacing its
+   production deployment while keeping the existing protected alias.
+2. The local production API process and the loopback snapshot source listener
+   were restarted from this checkout so both loaded the new dashboard policy
+   and metric parameter. `--dry-run-source --isolated-source` returned
+   `source_validated_no_write`.
+3. The two existing `agent-ops-private-snapshot-*` scheduled tasks still had
+   their working directory on an older checkout. Their working directories
+   were repointed to this checkout (triggers and command lines were kept). A
+   manual task trigger then returned `LastTaskResult: 0`.
+4. The stored snapshot captured at `2026-12-21T15:47:23.354Z` contained total
+   unpriced events `509`; DeepSeek `USD 3.2983344` for 1,823 priced events
+   plus 195 unpriced events, and GPT 314 unpriced. Priced rows now sort before
+   unknown currency rows for the same model. The actual protected page was
+   fetched with `vercel curl`; it showed "Chi phí API ước tính", the DeepSeek
+   USD amount and the 195 unpriced row, and no "Chi phí API quy đổi" section.
+   The figures are API estimates, not a provider invoice.
+
 ## DeepSeek scheduled API pricing (2026-12-21, L3)
 
 Risk: L3 financial-estimate invariants. Intended behavior: only
@@ -74,9 +127,10 @@ to `api_metered`. New DSH imports immediately carried `api_metered`.
    `billing_mode_basis=project_declaration` in assumptions. No provider
    invoice is claimed: the UI/API values are `api_estimate` numbers.
 
-The private web dashboard's API-equivalent section remains on the
-`api_equivalent` metric and therefore does not display these DeepSeek
-estimates; the production API/CLI `metric=api_estimate` report does.
+At the time of the initial rollout the private snapshot dashboard was still on
+`api_equivalent` and did not display these DeepSeek estimates. The follow-up
+above switched its cost section to `api_estimate`; the separate live
+API-equivalent dashboards remain on `api_equivalent`.
 
 ## Opt-in Codex callback probe
 

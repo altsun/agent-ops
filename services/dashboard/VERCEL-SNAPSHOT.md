@@ -26,6 +26,13 @@ aggregation only. Example is entirely synthetic:
 {"schema_version":1,"month":"2026-12","captured_at":"2026-12-15T07:45:00.000Z","published_at":"2026-12-15T07:49:00.000Z","usage":{"totals":{"usage_events":"5","input_tokens":"1200","output_tokens":null},"rows":[{"model":"GPT","usage_events":"5","input_tokens":"1200","output_tokens":null}]},"costs":{"totals":{"unpriced_events":"2"},"rows":[{"model":"GPT","known_amount":"0.005","currency":"USD","priced_events":"3","unpriced_events":"2"}]}}
 ```
 
+The snapshot's `costs` object is the **`api_estimate`** cost summary for the
+token-billed API usage; its rendered heading is "Chi phí API ước tính". Usage
+still covers all received model requests. The separate API-equivalent live
+dashboards use `api_equivalent` and are never mixed into this snapshot. A
+snapshot stored before the metric switch can remain visible until the next
+successful publication, when the same freshness and layout rules apply.
+
 `captured_at` is the oldest read's start, `published_at` is when the
 complete object is prepared to publish. Both are UTC, canonical ISO 8601 with
 milliseconds. Publication must end within ten minutes of capture; the whole

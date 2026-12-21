@@ -15,8 +15,10 @@ export function snapshotSourceRequest(method, target, headers, address, now) {
   const url=new URL("http://"+SOURCE_AUTHORITY+target);
   const permission=dashboardReadPolicy(method,url,{scopes:[DASHBOARD_SCOPE],device_id:null},now);
   const current=monthOptions(now)[0];
+  const expectedMetric=rawPath===DASHBOARD_ROUTES.usage?"api_equivalent":"api_estimate";
   if (!permission || permission.group!=="model" || permission.from!==current.from ||
-      permission.to!==current.to || permission.page!==1 || url.searchParams.get("page")!=="1") return 400;
+      permission.to!==current.to || permission.page!==1 || permission.metric!==expectedMetric ||
+      url.searchParams.get("page")!=="1") return 400;
   return url;
 }
 

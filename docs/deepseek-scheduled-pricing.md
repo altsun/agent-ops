@@ -3,9 +3,10 @@
 Migration `007_deepseek_scheduled_pricing.sql` prices DeepSeek API usage from
 versioned, administrator-imported rate catalogs. It seeds no prices and makes
 no provider calls. The result is a token-only **`api_estimate`** in USD, not
-a provider invoice. The private web dashboard's "API-equivalent" cost section
-still shows only the `api_equivalent` metric; DeepSeek's `api_estimate` rows
-are read through the existing cost reports with `metric=api_estimate`.
+a provider invoice. The current-month private snapshot dashboard reads its
+costs with `metric=api_estimate` and labels them "Chi phí API ước tính"; live
+API-equivalent dashboards remain on `api_equivalent`. The two metrics are never
+combined in one amount.
 
 ## Deployed state (2026-12-21)
 
@@ -16,8 +17,10 @@ catalog is imported and both versions are active, and the workspace manifest
 is `api_metered`. Append-only project declarations cover the two project IDs
 that held legacy `unknown` DeepSeek events; an explicit bounded reprice was
 run. See [validation evidence](validation.md#production-rollout-applied-2026-12-21).
-The web dashboard remains API-equivalent-only; the production API/CLI
-`metric=api_estimate` report shows the DeepSeek estimates.
+The current-month snapshot dashboard now requests `metric=api_estimate` for its
+cost section, so the activated DeepSeek rates are displayed as an API estimate.
+The Cloudflare/live worker dashboards remain API-equivalent-only, and the
+production API/CLI can still read either metric separately.
 
 ## What is priced
 

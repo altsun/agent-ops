@@ -21,13 +21,13 @@ const expectedUsage={
 };
 const expectedCosts={
   totals:{unpriced_events:'5'},rows:[
-    {model:'GPT',known_amount:null,currency:null,priced_events:'0',unpriced_events:'2'},
     {model:'GPT',known_amount:'0.03',currency:'EUR',priced_events:'1',unpriced_events:'0'},
     {model:'GPT',known_amount:'1.12',currency:'USD',priced_events:'1',unpriced_events:'0'},
-    {model:'Claude',known_amount:null,currency:null,priced_events:'0',unpriced_events:'1'},
+    {model:'GPT',known_amount:null,currency:null,priced_events:'0',unpriced_events:'2'},
     {model:'Claude',known_amount:'0.03',currency:'USD',priced_events:'1',unpriced_events:'0'},
-    {model:'Khác',known_amount:null,currency:null,priced_events:'0',unpriced_events:'2'},
+    {model:'Claude',known_amount:null,currency:null,priced_events:'0',unpriced_events:'1'},
     {model:'Khác',known_amount:'0.06',currency:'USD',priced_events:'2',unpriced_events:'0'},
+    {model:'Khác',known_amount:null,currency:null,priced_events:'0',unpriced_events:'2'},
   ],
 };
 const expected={schema_version:1,month:'2026-12',captured_at:fixed.toISOString(),usage:expectedUsage,costs:expectedCosts};
@@ -69,7 +69,7 @@ for(let mask=0;mask<4096;mask++){
   };
   const u={page:1,has_more:false,totals:aggregate(events),rows:keys.map(group_key=>({
     group_key,project_label:null,...aggregate(events.filter(e=>e.group_key===group_key))}))};
-  const unpriced_events=String(events.filter(e=>e.amountCents===null).length), ids=[null,'EUR','USD'];
+  const unpriced_events=String(events.filter(e=>e.amountCents===null).length), ids=['EUR','USD',null];
   const c={page:1,has_more:false,totals:{unpriced_events},rows:keys.flatMap(group_key=>{
     const evs=events.filter(e=>e.group_key===group_key);
     return ids.filter(id=>evs.some(e=>e.currency===id)).map(id=>({group_key,project_label:null,...costRows(evs,id)}));

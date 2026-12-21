@@ -174,7 +174,10 @@
           "const": "received_events_only"
         },
         "metric": {
-          "const": "api_equivalent"
+          "enum": [
+            "api_equivalent",
+            "api_estimate"
+          ]
         },
         "rows": {
           "type": "array",

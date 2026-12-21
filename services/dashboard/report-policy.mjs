@@ -15,7 +15,7 @@ export const DASHBOARD_ROUTES = Object.freeze({
  * @param {URL} url
  * @param {{scopes: string[], device_id: string|null}} key
  * @param {Date} now
- * @returns {{kind:"projects"} | {kind:"usage"|"costs", group:"model"|"project"|"day", from:string, to:string, page:number} | null}
+ * @returns {{kind:"projects"} | {kind:"usage"|"costs", group:"model"|"project"|"day", from:string, to:string, page:number, metric:"api_equivalent"|"api_estimate"} | null}
  */
 export function dashboardReadPolicy(method, url, key, now) {
   // Mixed scopes are a configuration error, not a privilege union.
@@ -29,10 +29,16 @@ export function dashboardReadPolicy(method, url, key, now) {
   const allowed = ["from", "to", "metric", "group_by", "timezone"];
   if ([...params.keys()].some(k => k !== "page" && !allowed.includes(k)) || params.getAll("page").length > 1 ||
       allowed.some(k => params.getAll(k).length !== 1) ||
-      params.get("metric") !== "api_equivalent" || params.get("timezone") !== DASHBOARD_TIMEZONE) return null;
+      params.get("timezone") !== DASHBOARD_TIMEZONE) return null;
+  // Usage has no cost metric. Cost summaries may select the API-equivalent
+  // reference or the token-billed API estimate; the two are never combined.
+  const metric = params.get("metric");
+  const allowedMetric = kind === "costs" ? metric === "api_equivalent" || metric === "api_estimate" :
+    metric === "api_equivalent";
+  if (!allowedMetric) return null;
   const group = params.get("group_by");
   if (group !== "model" && group !== "project" && group !== "day") return null;
   const window = monthOptions(now).find(w => params.get("from") === w.from && params.get("to") === w.to);
   const page = dashboardPage(params.get("page"));
-  return window && page !== null ? {kind,group,from:window.from,to:window.to,page} : null;
+  return window && page !== null ? {kind,group,from:window.from,to:window.to,page,metric} : null;
 }

@@ -25,21 +25,28 @@ const query = ([from,to],group="model",metric="api_equivalent",timezone=hcm) =>
 function scenario(fn, ctx, method, path, queryCase, key) {
   const url = new URL(path+(queryCase.value?`?${queryCase.value}`:""),base);
   const namespaceRead=path==="/v1/dashboard/usage"||path==="/v1/dashboard/costs";
+  const kind=path.endsWith("usage")?"usage":"costs";
+  const admitted=typeof queryCase.admitted==="boolean"?queryCase.admitted:!!queryCase.admitted?.[kind];
   const expected=method==="GET"&&key.scopes.join("|")==="dashboard:read"&&key.device_id===null&&(
-    (namespaceRead&&queryCase.admitted)|| (path==="/v1/dashboard/projects"&&!queryCase.value));
+    (namespaceRead&&admitted)|| (path==="/v1/dashboard/projects"&&!queryCase.value));
   const result=fn(method,url,key,new Date(ctx.now));
   assert.equal(!!result,expected);
   if(expected&&namespaceRead) assert.deepEqual(result,{
-    kind:path.endsWith("usage")?"usage":"costs",group:queryCase.group,from:queryCase.from,to:queryCase.to,page:queryCase.page??1});
+    kind,group:queryCase.group,from:queryCase.from,to:queryCase.to,page:queryCase.page??1,metric:queryCase.metric??"api_equivalent"});
   else if(expected) assert.deepEqual(result,{kind:"projects"});
 }
 function cases(ctx) {
   const valid = ctx.locals.map(windowFor);
   const first = valid[0];
   return [
-    ...valid.flatMap(w=>["model","project","day"].map(group=>({value:query(w,group),admitted:true,group,from:w[0],to:w[1]}))),
-    ...[1,2,9999999999].map(page=>({value:query(first)+"&page="+page,admitted:true,page,group:"model",from:first[0],to:first[1]})),
-    ...["",query(first,"device"),query(first,"config_revision"),query(first,"model","api_estimate"),
+    ...valid.flatMap(w=>["model","project","day"].flatMap(group=>[
+      {value:query(w,group),admitted:{usage:true,costs:true},group,from:w[0],to:w[1],metric:"api_equivalent"},
+      {value:query(w,group,"api_estimate"),admitted:{usage:false,costs:true},group,from:w[0],to:w[1],metric:"api_estimate"},
+    ])),
+    ...[1,2,9999999999].map(page=>({value:query(first)+"&page="+page,admitted:{usage:true,costs:true},page,group:"model",from:first[0],to:first[1],metric:"api_equivalent"})),
+    {value:query(first,"model","api_estimate")+"&page=2",admitted:{usage:false,costs:true},page:2,group:"model",from:first[0],to:first[1],metric:"api_estimate"},
+    ...["",query(first,"device"),query(first,"config_revision"),query(first,"model","actual"),
+      query(first,"model","usage"),
       query(first,"model","api_equivalent","UTC"),query(first)+"&device_id=synthetic",
       query(first)+"&project_id=synthetic",query(first)+"&group_by=model",
       ...["0","01","-1","1.2","1e2","10000000000","1%0A","1&page=2",""].map(page=>query(first)+"&page="+page),
@@ -70,6 +77,8 @@ for(const [old,bad,method,path,queryCase,key] of [
   ['w => params.get("from") === w.from && params.get("to") === w.to','() => true',"GET","/v1/dashboard/costs",{value:query(windowFor("2024-01"))},dashboard],
   ['if (value === null) return 1;', 'if (value === null || value === "0") return 1;',"GET","/v1/dashboard/usage",{value:query(windowFor(ctx.locals[0]))+"&page=0"},dashboard],
   ['return url.search ? null : {kind:"projects"}','return {kind:"projects"}',"GET","/v1/dashboard/projects",{value:"device_id=test"},dashboard],
+  ['metric === "api_equivalent";\n  if (!allowedMetric)', 'metric === "api_equivalent" || metric === "api_estimate";\n  if (!allowedMetric)',
+    "GET","/v1/dashboard/usage",{value:query(windowFor(ctx.locals[0]),"model","api_estimate"),group:"model",from:windowFor(ctx.locals[0])[0],to:windowFor(ctx.locals[0])[1],metric:"api_estimate"},dashboard],
 ]) {
   const dataURL = code => "data:text/javascript;base64,"+Buffer.from(code).toString("base64");
   const mutant = old.startsWith("if (value") ?
@@ -80,4 +89,4 @@ for(const [old,bad,method,path,queryCase,key] of [
   const badPolicy=(await import("data:text/javascript;base64,"+Buffer.from(mutant).toString("base64"))).dashboardReadPolicy;
   assert.throws(()=>scenario(badPolicy,ctx,method,path,queryCase,key),assert.AssertionError);
 }
-console.log(`Dashboard API scope: ${checked} bounded states and seven rejected mutants; Vietnam calendar oracle passed.`);
+console.log(`Dashboard API scope: ${checked} bounded states and eight rejected mutants; Vietnam calendar oracle passed.`);

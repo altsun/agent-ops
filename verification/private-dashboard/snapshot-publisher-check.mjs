@@ -17,19 +17,20 @@ const usage={schema_version:1,from:'2026-11-30T17:00:00.000Z',to:'2026-12-31T17:
   timezone:'Asia/Ho_Chi_Minh',coverage:'received_events_only',metric:'usage',page:1,has_more:false,
   rows:[{group_key:'gpt-local-secret-model',project_label:null,usage_events:'5',input_tokens:'20',output_tokens:null}],
   totals:{usage_events:'5',input_tokens:'20',output_tokens:null}};
-const costs={...usage,metric:'api_equivalent',rows:[
+const costs={...usage,metric:'api_estimate',rows:[
   {group_key:'gpt-local-secret-model',project_label:null,currency:'USD',priced_events:'3',unpriced_events:'0',known_amount:'0.005'},
   {group_key:'gpt-local-secret-model',project_label:null,currency:null,priced_events:'0',unpriced_events:'2',known_amount:null}],
   totals:{unpriced_events:'2'}};
 const reports={usage,costs};
-function route(kind,u=usage,port=8787) {
+function route(kind,port=8787) {
   const query=new URLSearchParams({
-    from:u.from,to:u.to,metric:'api_equivalent',group_by:'model',timezone:'Asia/Ho_Chi_Minh',page:'1',
+    from:usage.from,to:usage.to,metric:kind==='usage'?'api_equivalent':'api_estimate',
+    group_by:'model',timezone:'Asia/Ho_Chi_Minh',page:'1',
   });
   return `http://127.0.0.1:${port}/v1/dashboard/${kind}?${query}`;
 }
 const matchMap=Object.fromEntries([8787,8789].flatMap(port=>['usage','costs'].map(kind=>
-  [route(kind,usage,port),kind])));
+  [route(kind,port),kind])));
 function options(overrides={}) {
   const {host=HOST,dry=false,lock=true,source='good',first='ok',second='ok',writer='good',sink='ok',time='valid',isolatedSource=false}=overrides;
   const trace=[],captured=[], reportParts={usage:first,costs:second};let nowCalls=0;
@@ -146,7 +147,7 @@ for(const first of ['ok','busy']) {
   const fixture=options({dry:true,isolatedSource:true,first});
   assert.deepEqual(await publishOnce(fixture.input),{status:first==='ok'?'source_validated_no_write':'source_unavailable'});
   const urls=fixture.captured.map(([url])=>url);
-  assert.deepEqual(urls,first==='ok'?[route('usage',usage,8789),route('costs',usage,8789)]:[route('usage',usage,8789)]);
+  assert.deepEqual(urls,first==='ok'?[route('usage',8789),route('costs',8789)]:[route('usage',8789)]);
 }
 for(const isolatedSource of ['8789',8789,null]) {
   const fixture=options({dry:true,isolatedSource});
@@ -206,8 +207,8 @@ let controls=0;
 for(const [from,to,scenario] of [
   ["if(!release)return state('busy');",'', {lock:false}],
   ["if(dryRun){prepare();return state('source_validated_no_write');}",'',{dry:true}],
-  ["const usage=await read('usage'), costs=await read('costs');",
-    "const [usage,costs]=await Promise.all([read('usage'),read('costs')]);",{first:'busy'}],
+  ["const usage=await read('usage','api_equivalent','usage'), costs=await read('costs','api_estimate','api_estimate');",
+    "const [usage,costs]=await Promise.all([read('usage','api_equivalent','usage'),read('costs','api_estimate','api_estimate')]);",{first:'busy'}],
   ["response.status!==200||response.redirected||response.url!==url",
     "response.status!==200||response.url!==url",{first:'redirect'}],
   ['if(writerToken===sourceToken)missing();','',{writer:'same'}],
