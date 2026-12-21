@@ -1,5 +1,10 @@
 # DeepSeek pricing evidence storage (stage 2)
 
+> 2026-12-21: the scheduled tables are now consulted by the production
+> evaluator added in migration 007. See
+> [DeepSeek scheduled pricing](deepseek-scheduled-pricing.md). This document
+> remains the stage-2 storage-only design record.
+
 This is the storage-only follow-up to [the scheduled pricing preview](deepseek-pricing-prototype.md),
 PR #16, base `dec2954e03e518bb1ec418b3ae49ab7362dda20c`.
 No API/CLI integration or scheduled cost evaluation is activated. Migration 006

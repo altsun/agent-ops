@@ -49,9 +49,10 @@ Published examples use synthetic usage; see docs/compatibility.md.
 
 2026-12-04 provider update: exact model/provider pairs from bounded local Codex
 config can now attribute `openai` or `deepseek`; unmatched pairs stay unknown.
-Synthetic outbox, PostgreSQL ingestion and full E2E tests pass. DeepSeek usage is
-collected but remains unpriced until peak/off-peak and holiday pricing can be
-represented exactly. Live DeepSeek callback capture remains unverified.
+Synthetic outbox, PostgreSQL ingestion and full E2E tests pass. At that point
+DeepSeek usage was collected but remained unpriced until peak/off-peak and
+holiday pricing could be represented; the 2026-12-21 entry below implements it.
+Live DeepSeek callback capture remains unverified.
 
 2026-12-19 DeepSeek Harness import: added explicit offline import of committed
 token usage from local DSH 0.3.0-rc.4 v4 session logs into the local outbox,
@@ -82,3 +83,21 @@ normalization (123,532 inputs against an independent set-based oracle), a
 plus non-vacuity witnesses and targeted mutation controls with no surviving
 mutants. These are bounded models, not an unbounded implementation proof;
 tests/test_dsh_verification.py runs the checker in the Python suite.
+
+2026-12-21 DeepSeek scheduled API pricing: migration 007 adds
+`api_estimate` pricing for `api_metered` DeepSeek requests using versioned
+imported rate catalogs, a Beijing peak/weekend/holiday calendar, explicit
+append-only activation/revocation actions, and unchanged ingest/reprice/report
+paths. An operator attestation wins for billing time; otherwise a provider
+stamped event time is a labelled proxy. Activation never backfills and
+revocation appends unpriced revisions atomically. The checked-in production
+catalog and evidence snapshot are not seeded automatically; import, activation
+and bounded reprice remain explicit admin actions. The private dashboard stays
+API-equivalent-only; DeepSeek cost is read with `metric=api_estimate`.
+Migration 007 also permits append-only project billing-mode declarations for
+already-captured `unknown` DeepSeek usage, and migration 008 adds the runtime
+INSERT grant on `reprice_operations` needed by the existing reprice endpoint.
+Production rollout on 2026-12-21 (after owner confirmation of token billing)
+changed the workspace manifest to `api_metered`, applied migrations 006-008,
+imported and activated the catalog, declared both legacy project IDs, and
+repriced; details and snapshot totals are in docs/validation.md.

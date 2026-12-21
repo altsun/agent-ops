@@ -1,5 +1,83 @@
 # Validation evidence
 
+## DeepSeek scheduled API pricing (2026-12-21, L3)
+
+Risk: L3 financial-estimate invariants. Intended behavior: only
+`api_metered` DeepSeek requests receive token-only USD `api_estimate` amounts
+from an explicitly activated, non-overlapping rate version; billing time,
+calendar/holiday band and token formula are exact; activation never backfills;
+revocation atomically makes affected current costs unknown; OpenAI/GPT-6.2
+paths and unknown usage are unchanged. Positive controls use the checked-in
+production catalog; negative controls cover malformed catalog/contract,
+unactivated versions, missing/unsupported usage, out-of-validity timestamps,
+capture-clock events without attestation, invalid transitions, and stale
+revoke. An independent `Decimal` hand formula (not derived from SQL output)
+gives Flash peak `0.004248`, Flash off-peak `0.002124`, and Pro peak
+`0.015532` for the synthetic token vectors.
+
+Executed on a clean checkout with a disposable PostgreSQL 17.12 Linux
+container (`agentops-ds-test:local`, source mounted at `/work`) for the
+test suites below, plus the separately recorded production rollout:
+
+| Check | Result |
+|---|---|
+| `python -m pytest -q tests/test_deepseek_scheduled_pricing.py` | 15 passed; 11 contract/schema tests plus 4 real-PostgreSQL lifecycle/boundary/declaration/runtime-role tests |
+| `python -m pytest -q tests/test_deepseek_pricing_storage.py tests/test_deepseek_pricing_evaluator.py tests/test_deepseek_stage4b.py` | 47 passed; existing offline prototypes remain on their 001-006 base |
+| `npx vitest run` with `ENVIRONMENT=test`, a dedicated `_test` PostgreSQL database, and migrations applied | 60 passed across 6 files; includes DeepSeek import/activation route validation |
+| `npm run build` | schema validators (including the three new contracts), strict TypeScript and Worker bundle passed |
+| `npm run test:dashboard` | passed |
+| `python -m ruff check` on modified Python sources/tests; `python -m mypy src/agentops` | passed; mypy clean for 25 source files |
+| Full `python -m pytest -q` (PYTHONPATH=/work/src) | 673 passed, 16 skipped, 59 subtests passed; one environment-only failure: the container's git lacks `git hook run --to-stdin` for `test_no_force_push.py`, unrelated to this change |
+
+The new PostgreSQL tests exercise actual migrations 001-008, real
+`ingest_events`, `reprice_events`, `current_cost_evaluations`, the cost report
+SQL extracted from `services/api/src/database.ts`, and the admin SQL
+functions. They cover production rule version, exact import/idempotency,
+provider-timestamp vs operator-attested billing basis, activation,
+reprice/retry, revocation/re-activation history, the actual USD cost report,
+holiday/weekend/boundary vectors, aliases, invalid usage, and server
+time-zone independence. They also cover the project billing-mode declaration
+for already-captured `unknown` DeepSeek usage (original envelope unchanged),
+project isolation, and the restricted `agentops_api` runtime role importing,
+activating, declaring, ingesting and repricing. The catalog evidence snapshot's SHA-256 matches the
+checked-in import request. No formal proof was attempted: the invariants are
+finite-decimal arithmetic, validated catalog constraints, status transitions
+and atomic SQL statements, covered by the independent oracle and negative
+controls above. No paid API request or provider invoice was used or claimed.
+
+### Production rollout applied 2026-12-21
+
+After the owner confirmed the workspace uses token-billed DeepSeek API usage
+and asked to deploy, `.agentops.yaml` was changed from `billing_mode: unknown`
+to `api_metered`. New DSH imports immediately carried `api_metered`.
+
+1. A pre-migration JSONL backup was written outside the source tree to
+   `.local/prod-backups/agentops-pre-007-20261221.jsonl` (5110 rows, SHA-256
+   `fd165e0da3b822c89f5bc410cc0618b97f7d05aece4d8bc28b87fe5ee8499e1e`) using
+   the schema-compatible pre-006 backup routine and the stored migration
+   credential. The live production database had migrations 001-005 only.
+2. `npm run db:migrate:prod` applied 006 and 007; later 008 was applied after
+   a live reprice surfaced that the restricted runtime role lacked INSERT on
+   `reprice_operations`. A rolled-back reprice as `agentops_api` then
+   succeeded, confirming the grant before any further committed reprice.
+3. Through the restarted local production API and admin CLI: the checked-in
+   catalog imported (`imported: 2`), both versions activated (`affected: 0`),
+   and durable project declarations were recorded for both project IDs that
+   held legacy `unknown` DeepSeek usage (2026-12-01 through 2026-12-21
+   16:00Z). The explicit reprice operation covered 1961 events.
+4. Verification through the production API cost report (`metric=api_estimate`)
+   at the first post-reprice snapshot showed `deepseek-flash`: 1452 priced
+   events, USD `2.717638980000` known amount; 91 old-project events remained
+   unpriced because they are capture-clock events without billing-time
+   attestation; 6 remained `insufficient_usage`. The original telemetry
+   envelopes stayed unchanged; funded legacy events show
+   `billing_mode_basis=project_declaration` in assumptions. No provider
+   invoice is claimed: the UI/API values are `api_estimate` numbers.
+
+The private web dashboard's API-equivalent section remains on the
+`api_equivalent` metric and therefore does not display these DeepSeek
+estimates; the production API/CLI `metric=api_estimate` report does.
+
 ## Opt-in Codex callback probe
 
 The [live probe guide](codex-callback-probe.md) documents one fixed turn and a

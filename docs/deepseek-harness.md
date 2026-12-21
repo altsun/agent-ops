@@ -13,6 +13,10 @@ catalog, the session log reader, and the token-meter turn-usage normalization.
 A future DSH format or usage shape needs a new version-pinned review; unknown
 shapes stay skipped instead of being guessed.
 
+For the one-command local Web host and one-use phone login QR, see the
+[DSH phone QR guide](dsh-phone-qr.md). That command is separate from usage
+import and does not install a DSH plugin or hook.
+
 ## Prerequisites and commands
 
 1. Initialize the local installation once with `agentops setup --api-url ...`.
@@ -87,8 +91,14 @@ uses the same rules as the DSH token meter:
 
 A known prompt with an unreported cache bucket keeps the bucket unknown. Cost is
 not calculated by this importer; central PostgreSQL evaluation still decides
-whether a price applies. DeepSeek time-tiered pricing exists only as reviewed
-prototypes and is not seeded by this import.
+whether a price applies. DeepSeek time-tiered pricing is implemented by
+migration 007 and described in
+[DeepSeek scheduled pricing](deepseek-scheduled-pricing.md); it is not seeded by
+this import and eligible events keep their captured `billing_mode`. On
+2026-12-21 the operator confirmed token-billed API usage, the workspace
+manifest was changed from `unknown` to `api_metered`, and legacy `unknown`
+DeepSeek events were covered by append-only project declarations before an
+explicit reprice. See the pricing document for the declaration caveats.
 
 ## Privacy boundary
 

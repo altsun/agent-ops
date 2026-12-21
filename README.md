@@ -17,8 +17,12 @@ The native receiver preserves unknown usage instead of guessing fields. This
 version-specific evidence is not a claim of full native support.
 Provider attribution is limited to exact OpenAI/DeepSeek model-provider pairs
 read from the bounded local Codex `config.toml`; unmatched models remain unknown.
-DeepSeek token usage is reported, while its time-tiered API price remains unpriced
-until the cost engine supports those tiers and holiday calendars.
+DeepSeek token usage is reported. Its time-tiered API prices are available
+through an admin-imported, explicitly activated catalog (migration 007, no
+seeded prices). The checked-in snapshot covers 2026-12-05 through 2026-12-31
+(Asia/Shanghai); only `api_metered` usage with a provider timestamp or an
+operator-attested billing time is estimated. See
+[DeepSeek scheduled pricing](docs/deepseek-scheduled-pricing.md).
 There is no automatic Codex `collect` workflow. See [compatibility](docs/compatibility.md)
 and [test evidence](docs/validation.md). To check one installed Codex session on
 demand, see the [opt-in callback probe](docs/codex-callback-probe.md).
@@ -28,6 +32,9 @@ installed, separately owned Windows Task Scheduler task created with
 `agentops scheduler install-dsh`. There is no installed DSH live plugin/hook.
 See the
 [DeepSeek Harness import guide](docs/deepseek-harness.md).
+To start DSH Web and get a one-use login QR for a phone on the same Wi-Fi, run
+`uv run agentops dsh-qr`; keep the window open and press Ctrl+C to stop the
+host. See the [DSH phone QR guide](docs/dsh-phone-qr.md).
 
 Requires Python 3.12+, uv, Node 22.12+, npm and Docker (local PostgreSQL tests).
 

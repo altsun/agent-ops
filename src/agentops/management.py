@@ -19,6 +19,10 @@ from agentops.settings import data_root, load_settings, token
 from agentops.windows_private_export import WindowsPrivateExport
 
 IMPORTS = {"pricing": ("pricing-import", "/v1/pricing/import"),
+           "deepseek-pricing": ("deepseek-scheduled-pricing-import",
+                                "/v1/pricing/deepseek/import"),
+           "deepseek-billing": ("deepseek-billing-mode-declaration",
+                                "/v1/pricing/deepseek/declare-billing"),
            "expenses": ("expense-import", "/v1/expenses/import"),
            "budgets": ("budget-import", "/v1/budgets/import")}
 

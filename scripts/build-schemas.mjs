@@ -7,7 +7,8 @@ addFormats(ajv);
 mkdirSync('services/api/src/validation', {recursive:true});
 for (const name of ['telemetry-event', 'ingest-request', 'ingest-response',
   'expense-import', 'pricing-import', 'budget-import', 'reprice-request', 'pricing-attestation', 'dashboard-response',
-  'dashboard-snapshot']) {
+  'dashboard-snapshot', 'deepseek-scheduled-pricing-import', 'deepseek-price-activation',
+  'deepseek-billing-mode-declaration']) {
   const schema = JSON.parse(readFileSync(`schemas/${name}.v1.schema.json`, 'utf8'));
   const validate = ajv.compile(schema);
   writeFileSync(`services/api/src/validation/${name}.cjs`, standalone(ajv, validate));

@@ -155,7 +155,8 @@ def pg():
                 start_cluster(pg_ctl, data, log, env)
 
             run.restart = restart
-            migrations = sorted((ROOT / 'db/migrations').glob('*.sql'))
+            # Stage 4B is an experiment on the 001-006 base, not production 007.
+            migrations = sorted((ROOT / 'db/migrations').glob('*.sql'))[:6]
             assert [p.name[:3] for p in migrations] == [f'{i:03}' for i in range(1, 7)]
             run('BEGIN;\n' + '\n'.join(p.read_text(encoding='utf-8') for p in migrations)
                 + '\nCOMMIT;')

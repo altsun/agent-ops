@@ -1,5 +1,9 @@
 # DeepSeek shared pricing evaluator (stage 3, offline experiment)
 
+> 2026-12-21: see [DeepSeek scheduled pricing](deepseek-scheduled-pricing.md)
+> for the production implementation in migration 007. This document describes
+> the earlier offline experiment, which remains on migrations 001-006.
+
 Base reviewed: `0ac4fd844a376a7d0a8fada5cb881127aec06f89`, PR #17,
 following PR #16 (`dec2954e03e518bb1ec418b3ae49ab7362dda20c`).
 See [prototype](deepseek-pricing-prototype.md) and

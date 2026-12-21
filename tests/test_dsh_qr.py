@@ -1,0 +1,474 @@
+import hashlib
+import json
+import re
+import sys
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from typer.testing import CliRunner
+
+from agentops import cli, dsh_connect
+from agentops.dsh_connect import (
+    DshConnectError,
+    DshWebHost,
+    LaunchCommand,
+    QrTicket,
+    _create_ticket,
+    _deployment_interval,
+    _desktop_launch,
+    _offer_phone_login,
+    _open_owner_client,
+    _rpc,
+    _ticket_state,
+    build_launch,
+    find_dsh,
+    render_qr_terminal,
+    validate_connect_host,
+)
+from agentops.qr import QrEncodeError, encode_qr
+
+runner = CliRunner()
+BASE = "http://192.168.1.20:3080/"
+TICKET_URL_1 = BASE + "?login=qr#" + "a" * 43
+TICKET_URL_2 = BASE + "?login=qr#" + "b" * 43
+
+
+def _answer(request: httpx.Request, value: Any) -> httpx.Response:
+    body = json.loads(request.content)
+    return httpx.Response(200, json={
+        "type": "server-response",
+        "rpcId": body["rpcId"],
+        "result": {"ok": True, "value": value},
+    })
+
+
+def _status(state: str | None, *, availability: str = "available",
+            poll_ms: int = 1000) -> dict[str, Any]:
+    return {"url": BASE.rstrip("/"), "availability": availability, "loginUrlAllowed": True,
+            "ticket": state or "none", "pollIntervalMs": poll_ms}
+
+
+# Golden matrices were checked with zxing-cpp 3.2.2 as an independent decoder.
+@pytest.mark.parametrize(("payload", "version", "mask", "digest"), [
+    ("https://example.com/", 2, 6,
+     "00ae46a47f1fbd93a97ffe838a1484821f53cd19ea3e6ea0e54eb799e3f5a3d4"),
+    ("http://192.168.1.12:3080/?login=qr#" + "A" * 43, 5, 4,
+     "5a55ff2dbff54cb6fd34ff87c265607979fe7436dc7f8c29d2704026397d051c"),
+    ("x" * 200, 10, 0, "750d745db4aee09b5c9b697460b281158c0082a31e53c4f09d5f822ae023e10f"),
+])
+def test_qr_known_answer_vectors(payload, version, mask, digest):
+    code = encode_qr(payload)
+    flat = "".join("1" if cell else "0" for row in code.modules for cell in row)
+    assert (code.version, code.mask, code.size) == (version, mask, 4 * version + 17)
+    assert hashlib.sha256(flat.encode("ascii")).hexdigest() == digest
+
+
+def test_qr_capacity_boundaries_and_arguments():
+    assert encode_qr(b"x" * 14).version == 1
+    assert encode_qr(b"x" * 15).version == 2
+    largest = encode_qr(b"x" * 2331)
+    assert largest.version == 40 and largest.size == 177
+    with pytest.raises(QrEncodeError):
+        encode_qr(b"x" * 2332)
+    with pytest.raises(QrEncodeError):
+        encode_qr("x", error_correction="Z")
+    with pytest.raises(QrEncodeError):
+        encode_qr("x", mask=8)
+
+
+def test_qr_plain_rendering_has_four_module_quiet_zone():
+    code = encode_qr("https://example.com/")
+    rendered = render_qr_terminal(code, style="plain").splitlines()
+    total = code.size + 8
+    assert len(rendered) == total
+    assert rendered[:4] == ["  " * total] * 4
+    assert rendered[-4:] == ["  " * total] * 4
+    for y, row in enumerate(code.modules):
+        line = rendered[4 + y]
+        assert len(line) == total * 2
+        for x, dark in enumerate(row):
+            assert (line[2 * (4 + x):2 * (4 + x) + 2] == "##") is dark
+
+
+def test_qr_ansi_rendering_uses_explicit_colours_and_half_blocks():
+    code = encode_qr("https://example.com/")
+    rendered = render_qr_terminal(code, style="ansi").splitlines()
+    assert len(rendered) == (code.size + 8 + 1) // 2
+    assert rendered[0].startswith("\x1b[38;2;255;255;255;48;2;255;255;255m")
+    assert rendered[0].endswith("\x1b[0m")
+    assert all(
+        len(re.sub(r"\x1b\[[0-9;]*m", "", line)) == code.size + 8
+        for line in rendered
+    )
+
+
+def test_qr_style_rejects_unknown_value(monkeypatch):
+    with pytest.raises(DshConnectError, match="qr-style"):
+        render_qr_terminal(encode_qr("x"), style="bogus")
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "127.1.2.3", "::1", "0.0.0.0", "224.0.0.1"])
+def test_connect_host_rejects_unreachable_or_wildcard_addresses(host):
+    with pytest.raises(DshConnectError):
+        validate_connect_host(host)
+
+
+@pytest.mark.parametrize("host", ["192.168.1.20", "10.0.0.5", "fd00::20"])
+def test_connect_host_accepts_concrete_non_loopback_ip(host):
+    assert validate_connect_host(host) == host
+
+
+def test_connect_host_rejects_hostname():
+    with pytest.raises(DshConnectError, match="IP"):
+        validate_connect_host("my-pc.local")
+
+
+def test_desktop_launcher_bypasses_cmd_wrapper(tmp_path):
+    app = tmp_path / "DeepSeek Harness"
+    exe = app / "DeepSeek Harness.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"synthetic")
+    archive = app / "resources" / "app.asar"
+    archive.parent.mkdir(parents=True)
+    archive.write_bytes(b"synthetic")
+    cmd = app / "resources" / "runtime" / "cli" / "bin" / "dsh.cmd"
+    cmd.parent.mkdir(parents=True)
+    cmd.write_text("@echo off\n", encoding="ascii")
+    args = ["--profile", "web", "--host", "192.168.1.20", "--port", "3080", "--no-open"]
+    launch = _desktop_launch(cmd, args)
+    assert launch is not None
+    assert Path(launch.argv[0]) == exe
+    assert launch.argv[1] == "--expose-internals"
+    assert Path(launch.argv[2]) == (
+        app / "resources" / "app.asar" / "dsh" / "node_modules" / "@deepseek-ai"
+        / "dsh-desktop-host" / "lib" / "cli.js"
+    )
+    assert launch.argv[3:] == tuple(args)
+    assert launch.env_overrides == (("ELECTRON_RUN_AS_NODE", "1"),)
+    assert launch.tree_kill is False
+
+
+def test_build_launch_uses_concrete_host_and_no_open(tmp_path):
+    executable = tmp_path / "synthetic-dsh"
+    executable.write_text("", encoding="ascii")
+    launch = build_launch(executable, "192.168.1.20", 3123)
+    assert launch.argv == (
+        str(executable), "--profile", "web", "--host", "192.168.1.20",
+        "--port", "3123", "--no-open",
+    )
+
+
+def test_find_dsh_explicit_path_and_windows_install_fallback(tmp_path, monkeypatch):
+    explicit = tmp_path / "my-dsh"
+    explicit.write_text("", encoding="ascii")
+    assert find_dsh(explicit) == explicit.resolve()
+    with pytest.raises(DshConnectError):
+        find_dsh(tmp_path / "missing")
+
+    monkeypatch.setattr(dsh_connect.shutil, "which", lambda _name: None)
+    local = tmp_path / "Local"
+    candidate = (local / "Programs" / "DeepSeek Harness" / "resources" / "runtime"
+                 / "cli" / "bin" / "dsh.cmd")
+    candidate.parent.mkdir(parents=True)
+    candidate.write_text("@echo off\n", encoding="ascii")
+    monkeypatch.setenv("LOCALAPPDATA", str(local))
+    assert find_dsh() == candidate
+
+    candidate.unlink()
+    with pytest.raises(DshConnectError):
+        find_dsh()
+
+
+def test_rpc_posts_envelope_and_reads_value():
+    seen: dict[str, Any] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["method"] = request.method
+        seen["path"] = request.url.path
+        seen["origin"] = request.headers.get("origin")
+        body = json.loads(request.content)
+        seen["body"] = body
+        return _answer(request, _status(None))
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        interval = _deployment_interval(client, BASE)
+    assert interval == 1.0
+    assert seen["method"] == "POST" and seen["path"] == "/api/remoteConnection/status"
+    assert seen["origin"] == "http://192.168.1.20:3080"
+    assert seen["body"]["type"] == "client-request"
+    assert seen["body"]["method"] == "remoteConnection/status"
+    assert seen["body"]["payload"] == {"args": {"id": None}}
+    assert "rpcId" in seen["body"]
+
+
+def test_deployment_reasons_and_interval_clamp():
+    for availability, phrase in [("untrusted-host", "not trusted"),
+                                 ("unreachable-host", "not reachable")]:
+        def handler(request: httpx.Request, availability: str = availability) -> httpx.Response:
+            return _answer(request, _status(None, availability=availability))
+
+        with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+            with pytest.raises(DshConnectError, match=phrase):
+                _deployment_interval(client, BASE)
+
+    def slow_handler(request: httpx.Request) -> httpx.Response:
+        return _answer(request, _status(None, poll_ms=99_999))
+
+    with httpx.Client(transport=httpx.MockTransport(slow_handler)) as client:
+        assert _deployment_interval(client, BASE) == 5.0
+
+
+def test_create_ticket_and_state_validation():
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        if body["method"] == "remoteConnection/create":
+            assert body["payload"] == {"args": {}}
+            return _answer(request, {"id": "t1", "url": TICKET_URL_1, "lifetimeMs": 120000})
+        assert body["payload"] == {"args": {"id": "t1"}}
+        return _answer(request, _status("pending"))
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        ticket = _create_ticket(client, BASE)
+        assert ticket == QrTicket(id="t1", url=TICKET_URL_1, lifetime_ms=120000)
+        assert _ticket_state(client, BASE, "t1") == "pending"
+
+    def broken(request: httpx.Request) -> httpx.Response:
+        return _answer(request, {"id": "t1", "url": TICKET_URL_1})
+
+    with httpx.Client(transport=httpx.MockTransport(broken)) as client:
+        with pytest.raises(DshConnectError, match="invitation"):
+            _create_ticket(client, BASE)
+
+
+def test_rpc_error_envelope_and_http_status_never_include_ticket_url():
+    def refused(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        return httpx.Response(200, json={
+            "type": "server-response", "rpcId": body["rpcId"],
+            "result": {"ok": False, "error": {
+                "code": "remote-connection/unavailable", "message": "synthetic failure",
+                "details": {"url": TICKET_URL_1},
+            }},
+        })
+
+    with httpx.Client(transport=httpx.MockTransport(refused)) as client:
+        with pytest.raises(DshConnectError) as error:
+            _rpc(client, BASE, "remoteConnection/create", {})
+    assert "remote-connection/unavailable" in str(error.value)
+    assert TICKET_URL_1 not in str(error.value)
+
+    def broken_status(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, text="nope")
+
+    with httpx.Client(transport=httpx.MockTransport(broken_status)) as client:
+        with pytest.raises(DshConnectError, match="HTTP 503"):
+            _rpc(client, BASE, "remoteConnection/create", {})
+
+
+def test_owner_login_follows_redirect_and_keeps_cookie(monkeypatch):
+    real_client = httpx.Client
+    seen: list[tuple[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.url.path, request.url.query.decode()))
+        if request.url.params.get("token") == "synthetic-launch":
+            return httpx.Response(303, headers={
+                "Location": "/", "Set-Cookie": "dsh-auth-synthetic=ok; Path=/",
+            })
+        return httpx.Response(200, text="application")
+
+    def factory(*args: Any, **kwargs: Any) -> httpx.Client:
+        kwargs["transport"] = httpx.MockTransport(handler)
+        return real_client(*args, **kwargs)
+
+    monkeypatch.setattr(dsh_connect.httpx, "Client", factory)
+    with _open_owner_client(BASE + "?token=synthetic-launch") as client:
+        assert client.cookies.get("dsh-auth-synthetic") == "ok"
+        assert client.get(BASE).status_code == 200
+    assert seen[0] == ("/", "token=synthetic-launch")
+
+
+def test_owner_login_failure_does_not_echo_token(monkeypatch):
+    real_client = httpx.Client
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.params.get("token") == "synthetic-launch"
+        return httpx.Response(401, text="no")
+
+    def factory(*args: Any, **kwargs: Any) -> httpx.Client:
+        kwargs["transport"] = httpx.MockTransport(handler)
+        return real_client(*args, **kwargs)
+
+    monkeypatch.setattr(dsh_connect.httpx, "Client", factory)
+    with pytest.raises(DshConnectError) as error:
+        with _open_owner_client(BASE + "?token=synthetic-launch"):
+            pass
+    assert "HTTP 401" in str(error.value)
+    assert "synthetic-launch" not in str(error.value)
+
+
+def test_offer_phone_login_polls_pending_then_reports_used():
+    states = {"t1": ["pending", "used"]}
+    creates: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        args = body["payload"]["args"]
+        if body["method"] == "remoteConnection/create":
+            creates.append("t1")
+            return _answer(request, {"id": "t1", "url": TICKET_URL_1, "lifetimeMs": 120000})
+        if args["id"] is None:
+            return _answer(request, _status(None))
+        return _answer(request, _status(states["t1"].pop(0)))
+
+    emits: list[str] = []
+    slept: list[float] = []
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        _offer_phone_login(client, BASE, emit=emits.append, sleep=slept.append,
+                           qr_style="plain", show_link=False, server_running=lambda: True)
+
+    assert creates == ["t1"]
+    assert slept == [1.0]
+    assert emits[0].startswith("Scan this QR code")
+    renders = [line for line in emits if "##" in line]
+    assert len(renders) == 1
+    assert TICKET_URL_1 not in "\n".join(emits)
+    assert "[ok] Phone signed in. Keep this window open to use DSH." in emits
+    assert any("expires in 120 seconds" in line for line in emits)
+
+
+def test_offer_phone_login_replaces_expired_ticket():
+    create_count = 0
+    t1_states = ["expired"]
+    t2_states = ["used"]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal create_count
+        body = json.loads(request.content)
+        args = body["payload"]["args"]
+        if body["method"] == "remoteConnection/create":
+            create_count += 1
+            if create_count == 1:
+                return _answer(request, {"id": "t1", "url": TICKET_URL_1, "lifetimeMs": 120000})
+            return _answer(request, {"id": "t2", "url": TICKET_URL_2, "lifetimeMs": 120000})
+        if args["id"] is None:
+            return _answer(request, _status(None))
+        return _answer(request, _status(t1_states.pop(0) if args["id"] == "t1"
+                                        else t2_states.pop(0)))
+
+    emits: list[str] = []
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        _offer_phone_login(client, BASE, emit=emits.append, sleep=lambda _s: None,
+                           qr_style="plain", show_link=True, server_running=lambda: True)
+
+    assert create_count == 2
+    assert "QR code expired - generating a new one..." in emits
+    assert sum("##" in line for line in emits) == 2
+    assert any(TICKET_URL_1 in line for line in emits)
+    assert any(TICKET_URL_2 in line for line in emits)
+    assert emits[-1] == "Press Ctrl+C to stop the web host."
+
+
+def test_offer_phone_login_reports_host_exit():
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        if body["method"] == "remoteConnection/create":
+            return _answer(request, {"id": "t1", "url": TICKET_URL_1, "lifetimeMs": 120000})
+        return _answer(request, _status("pending"))
+
+    emits: list[str] = []
+    checks = 0
+
+    def running() -> bool:
+        nonlocal checks
+        checks += 1
+        return checks == 1
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(DshConnectError, match="stopped unexpectedly"):
+            _offer_phone_login(client, BASE, emit=emits.append, sleep=lambda _s: None,
+                               qr_style="plain", show_link=False,
+                               server_running=running)
+    assert checks == 2
+
+
+def test_cli_dsh_qr_forwards_options(monkeypatch):
+    captured: dict[str, Any] = {}
+
+    def fake_run(**kwargs: Any) -> None:
+        captured.update(kwargs)
+
+    monkeypatch.setattr(dsh_connect, "run_dsh_qr", fake_run)
+    result = runner.invoke(cli.app, [
+        "dsh-qr", "--host", "192.168.1.20", "--port", "3123",
+        "--show-link", "--qr-style", "plain",
+    ])
+    assert result.exit_code == 0, result.output
+    assert captured == {
+        "host": "192.168.1.20", "port": 3123, "dsh": None, "show_link": True,
+        "qr_style": "plain",
+    }
+
+
+def test_cli_dsh_qr_help_and_error_handling(monkeypatch):
+    help_result = runner.invoke(cli.app, ["dsh-qr", "--help"])
+    assert help_result.exit_code == 0
+    assert "--qr-style" in help_result.output and "--show-link" in help_result.output
+
+    def fail(**kwargs: Any) -> None:
+        raise DshConnectError("synthetic failure")
+
+    monkeypatch.setattr(dsh_connect, "run_dsh_qr", fail)
+    result = runner.invoke(cli.app, ["dsh-qr"])
+    assert result.exit_code == 1
+    assert "synthetic failure" in result.output
+
+
+def test_web_host_parses_url_privately_and_stops_child():
+    script = (
+        "import sys, time\n"
+        "print('dsh web: listening on 192.168.1.50 over plain HTTP', flush=True)\n"
+        "print('\\x1b[36mdsh web: http://192.168.1.50:4321/?token=synthetic-secret"
+        "\\x1b[0m', flush=True)\n"
+        "time.sleep(30)\n"
+    )
+    launch = LaunchCommand(argv=(sys.executable, "-u", "-c", script))
+    host = DshWebHost(launch, startup_timeout=15)
+    with host:
+        assert host.base_url == "http://192.168.1.50:4321/"
+        assert host.token_url().endswith("?token=synthetic-secret")
+        assert host.poll() is None
+    proc = host.proc
+    assert proc is not None and proc.poll() is not None
+
+
+def test_web_host_redacts_launch_token_on_early_exit():
+    script = (
+        "import sys\n"
+        "print('listen EADDRINUSE: synthetic address already in use', flush=True)\n"
+        "sys.exit(3)\n"
+    )
+    host = DshWebHost(LaunchCommand(argv=(sys.executable, "-u", "-c", script)),
+                      startup_timeout=15)
+    with pytest.raises(DshConnectError) as error:
+        with host:
+            pass
+    assert "exited during startup (code 3)" in str(error.value)
+    assert "port is in use" in str(error.value)
+    assert host.proc is not None and host.proc.poll() is not None
+    assert "synthetic-secret" not in dsh_connect._redact(
+        "dsh web: http://192.168.1.50:4321/?token=synthetic-secret&x=1"
+    )
+
+
+def test_web_host_timeout_stops_child():
+    script = "import time; time.sleep(30)"
+    host = DshWebHost(LaunchCommand(argv=(sys.executable, "-u", "-c", script)),
+                      startup_timeout=0.4)
+    with pytest.raises(DshConnectError, match="did not become ready"):
+        with host:
+            pass
+    proc = host.proc
+    assert proc is not None and proc.poll() is not None
