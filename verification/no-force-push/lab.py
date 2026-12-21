@@ -169,8 +169,26 @@ if test -f veto; then echo legacy-veto >&2; exit 37; fi
         else:
             raise AssertionError("missing fault")
     assert p.read_bytes() == old
+    assert c.preview(root) == plan and inventory() == before
+    expected = c._swap(root, plan)
+    c._restore(plan, expected)
+    assert p.read_bytes() == old and inventory() == before
+    print("PASS interrupted swap rolls back staging, preserves original and permits safe retry")
+    def drift_then_fail(source, destination):
+        with p.with_name(c.STAGE).open("ab") as out:
+            out.write(b"# unexpected staging bytes\n")
+        raise OSError("injected drift")
+    with patch("compose.os.replace", side_effect=drift_then_fail):
+        try:
+            c._swap(root, plan)
+        except ValueError as exc:
+            assert "staging cleanup refused: swap cleanup drift" in str(exc), exc
+        else:
+            raise AssertionError("staging drift was not refused")
+    assert p.read_bytes() == old
     blocked(lambda: c.preview(root), "collision")
-    print("PASS interrupted swap leaves original live and blocks retry")
+    assert all(p.with_name(n).exists() for n in (c.OLD, c.NEW, c.STAGE))
+    print("PASS staging drift is not deleted; original stays live and retry remains blocked")
 
 
 if __name__ == "__main__":

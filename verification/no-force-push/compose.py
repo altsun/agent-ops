@@ -108,6 +108,19 @@ def create(p, data):
     p.chmod(0o755)
 
 
+def _discard_staging(root, plan, expected):
+    """Remove only verified staging files after a failed swap, while the original is still active."""
+    p, original, guard = plan
+    backup, new, stage = [p.with_name(n) for n in (OLD, NEW, STAGE)]
+    require(snapshot(p) == original, "swap cleanup requires original active")
+    require(snapshot(backup) == original and snapshot(new) == guard
+            and snapshot(stage) == expected, "swap cleanup drift")
+    stage.unlink()
+    new.unlink()
+    backup.unlink()
+    require(preview(root) == plan, "swap cleanup incomplete")
+
+
 def _swap(root, plan):
     require(preview(root) == plan, "stale preview")
     p, original, guard = plan
@@ -118,7 +131,16 @@ def _swap(root, plan):
     expected = snapshot(stage)
     require(snapshot(backup) == snapshot(p) == original and snapshot(new) == guard,
             "staging drift")
-    os.replace(stage, p)
+    try:
+        os.replace(stage, p)
+    except OSError as replace_error:
+        try:
+            _discard_staging(root, plan, expected)
+        except (OSError, ValueError) as cleanup_error:
+            raise ValueError(
+                f"swap failed: {replace_error}; staging cleanup refused: {cleanup_error}"
+            ) from replace_error
+        raise
     return expected
 
 
