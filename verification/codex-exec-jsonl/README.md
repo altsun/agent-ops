@@ -44,11 +44,15 @@ identity. The latter inputs describe a fixture, not provider attestation.
 
 A diagnostic frame can never add usage to the existing bridge; same identities
 deduplicate, equal-count distinct identities do not, and conflicts quarantine.
+The independent ledger compares observation multiplicity and both eligible
+token totals, not only the set of observed tuples.
 Reachable witnesses include a billing-ineligible diagnostic-only frame, two
 eligible equivalent-count attempts, and a quarantined disagreement. Five
 weakened policies are rejected: turn aggregate as attempt, tool/hook/subagent
 items as attempts, equal-count retry collapse, parent/child flattening, and
-discarding disagreeing OTLP observations. Raw prompts/messages never appear
+discarding disagreeing OTLP observations. A separate duplicate-charge mutant
+doubles every returned observation and both eligible totals; it is rejected.
+Raw prompts/messages never appear
 in the result. Run in a disposable, network-disabled environment if available.
 Native Codex executables, live account usage, and production billing were
 not run or inferred.
@@ -56,7 +60,7 @@ not run or inferred.
 
 The offline replay against exact Agent Ops main
 `52df984df810edd246d29111399494ce147d89ac` reported 392 comparisons and all
-five targeted controls detected. Ruff passed. This is a bounded verification
+six targeted controls detected. Ruff passed. This is a bounded verification
 of scope and accounting behavior with synthetic streams, not native 0.178.0
 or 0.179.0 acceptance; installed local CLI reported 0.172.0-alpha.2 and was
 not used for the replay. The appropriate next step for issue #93 is a pinned,

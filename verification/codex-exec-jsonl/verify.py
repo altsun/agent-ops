@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from itertools import permutations, product
 
 from agentops.otlp_preview import reconcile
@@ -91,19 +92,23 @@ def actual(wire, hooks, spans, mutation=None):
         rows = list({(i, o): (key, i, o) for key, i, o in rows}.values())
     if mutation == "flatten-child-session":
         rows = [((A[0], *key[1:]), i, o) for key, i, o in rows]
-    observations = frozenset(rows)
+    totals = (result["eligible_total_input_tokens"], result["eligible_total_output_tokens"])
+    if mutation == "duplicate-charge":
+        rows = rows + rows
+        totals = (totals[0] * 2, totals[1] * 2)
+    observations = Counter(rows)
     diagnostics = tuple(x["type"] for x in raw)  # structural tags only; never a persisted export
     assert "fixture-sensitive" not in repr((diagnostics, result))
-    return observations, frozenset(result["conflicts"])
+    return observations, frozenset(result["conflicts"]), totals
 
 
 # Oracle is a direct fixture ledger, not the implementation or its outputs.
 LEDGER = {
-    "none": (frozenset(), frozenset()),
-    "agree": (frozenset({(A, 19, 7)}), frozenset()),
-    "retry": (frozenset({(A, 19, 7), (B, 19, 7)}), frozenset()),
-    "child": (frozenset({(A, 19, 7), (C, 19, 7)}), frozenset()),
-    "conflict": (frozenset(), frozenset({A})),
+    "none": (Counter(), frozenset(), (0, 0)),
+    "agree": (Counter({(A, 19, 7): 1}), frozenset(), (19, 7)),
+    "retry": (Counter({(A, 19, 7): 1, (B, 19, 7): 1}), frozenset(), (38, 14)),
+    "child": (Counter({(A, 19, 7): 1, (C, 19, 7): 1}), frozenset(), (38, 14)),
+    "conflict": (Counter(), frozenset({A}), (0, 0)),
 }
 
 
@@ -144,13 +149,16 @@ def main():
         ("drop-equal-count-retry", "retry-artifacts", "retry"),
         ("flatten-child-session", "child-artifacts", "child"),
         ("first-seen-conflict", "completed", "conflict"),
+        ("duplicate-charge", "completed", "agree"),
     ]
     for mutant, frame, case in controls:
         assert actual(wire_for(frame), *inputs(case), mutation=mutant) != LEDGER[case], mutant
-    assert LEDGER["none"][0] == set() and len(LEDGER["retry"][0]) == len(LEDGER["child"][0]) == 2
+    assert not LEDGER["none"][0]
+    assert sum(LEDGER["retry"][0].values()) == sum(LEDGER["child"][0].values()) == 2
     assert LEDGER["conflict"][1] == {A}
     print(f"PASS {states} labeled comparisons; {len(controls)} fault controls; "
-          "provider identity and billing never derived from exec frames")
+          "multiplicity and eligible totals checked; provider identity and billing "
+          "never derived from exec frames")
 
 
 if __name__ == "__main__":
