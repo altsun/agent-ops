@@ -36,6 +36,11 @@ Run from the repo root with Node 22+ (no dependencies or network):
 node verification/token-pass/check.mjs
 ```
 
+The test-only `fixtures.metadata.json` sidecar carries `fixture_id` and
+`synthetic: true` outside the modeled state/request envelope. The verifier
+rejects missing, malformed, extra, or false metadata before running the
+comparisons, and checks that neither field enters the modeled inputs.
+
 Bounded exhaustive verification: 43,863 state/request tuples against an independent discrete
 slot-set oracle, 11 reachable decision signatures, two sequential shared-window controls and
 8/8 deliberately faulty implementations rejected. Properties: no quota overshoot, no carry
@@ -45,4 +50,3 @@ input state. The two sequential operations check cross-model use of a single sta
 monthly reset at window rollover. The model is not a full proof of Vercel's billing implementation:
 concurrency/ledger persistence, proration, real debit units and routed telemetry provenance are
 unverified and deliberately out of scope.
-

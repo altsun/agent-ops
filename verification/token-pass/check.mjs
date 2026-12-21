@@ -3,6 +3,12 @@ import { assess, subscription } from "./model.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+function validFixtureMetadata(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value) &&
+    Object.keys(value).sort().join(",") === "fixture_id,synthetic" &&
+    value.fixture_id === "token-pass-model" && value.synthetic === true;
+}
+
 function oracle(state, request) {
   // This deliberately uses discrete slot sets and explicit interval endpoints,
   // instead of the implementation's remaining-capacity subtraction.
@@ -38,6 +44,15 @@ function oracle(state, request) {
 }
 const state = {plan:"base",from:0,until:1000,allowance:20,spent:4,window:{start:0,used:4},cycleObserved:true,windowObserved:true};
 const request = {at:299,debit:1,credential:"scoped",servedBy:"token-pass",active:true,featured:true,paidFallbackAuthorized:false};
+const fixtureMetadata = JSON.parse(readFileSync(new URL("./fixtures.metadata.json", import.meta.url), "utf8"));
+assert.equal(validFixtureMetadata(fixtureMetadata), true, "missing or invalid synthetic fixture metadata");
+for (const invalid of [null, [], {}, {synthetic:true}, {fixture_id:"token-pass-model"},
+  {fixture_id:"token-pass-model",synthetic:false},
+  {fixture_id:"token-pass-model",synthetic:true,extra:true}]) {
+  assert.equal(validFixtureMetadata(invalid), false, "invalid synthetic fixture metadata accepted");
+}
+assert.ok(!["fixture_id", "synthetic"].some(key => key in state || key in request),
+  "fixture metadata must remain outside modeled inputs");
 const frame = [];
 const signatures = new Set();
 function fixture(s,r) { frame.push([s,r,oracle(s,r)]); }
@@ -98,4 +113,3 @@ for (const [name,needle,replacement] of faults) {
   }),"surviving mutation: "+name);
 }
 console.log(`PASS ${frame.length} bounded cases; ${signatures.size} decision signatures; ${faults.length}/${faults.length} mutants rejected; 2 shared-window controls`);
-
