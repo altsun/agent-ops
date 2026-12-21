@@ -114,3 +114,28 @@ GitHub's path-diff limits and scheduling are not modeled; a missed report can
 still be investigated through the existing manual workflow. Local tests use
 synthetic advisories, not a live hosted scan or production environment. The
 first actual default-branch report must be checked and reported separately.
+
+## Stable PyPI status receipt (L3)
+
+The automatic PyPI-only path emits one `uv.lock status: <STATE>;
+observed_findings=<yes|no|unknown>` line in addition to the legacy messages.
+Workflow routing, advisory-only behavior, and legacy exit codes do not change.
+Consumers must treat a missing, malformed or repeated status line as unverified.
+
+| State | Evidence |
+| --- | --- |
+| MATCH | Usable findings receipt, complete independent tuple agreement for the exact snapshot. |
+| VERIFIED_NO_MATCH | Usable zero-findings receipt, complete independent tuple agreement for the exact snapshot. Not a claim beyond that snapshot or inventory. |
+| UNVERIFIED | Missing manifest/database evidence, or independent verification incomplete. A valid observed hit is retained separately. |
+| SCANNER_ERROR | Failed scanner startup/execution, unusable/inconsistent receipt, or unexpected terminal state. Findings remain unknown. |
+
+Verification: `bash -n scripts/report-osv.sh` and
+`OSV_PINNED_TEST_WHEEL=/path/to/packaging-26.3-py3-none-any.whl python3 -B verification/osv-report/check-pypi-coverage.py`.
+The independent model treats the five specified terminal tuples as a relation;
+all others must be scanner errors. It checks the 48-state product of scanner
+validity, agreement and observed-findings labels, including invalid labels.
+Witnesses reach all outcomes; five targeted mutants catch conflated states and
+dropped observed hits. Ten synthetic entrypoint cases substitute isolated
+Git/download/Docker adapters, preserving the existing fail-closed exit mutation.
+This bounds status selection and its integration, not all Bash/OSV behavior,
+publisher trust, Git ancestry, or historic snapshot reproduction.

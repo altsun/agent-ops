@@ -561,11 +561,57 @@ elif tool=="docker":
             archive.write(b"changed after fingerprint")
     if scenario=="diagnostic":
         print("must-not-leak-fixture",file=sys.stderr)
+    if scenario=="scanner-failure":
+        raise SystemExit(42)
     print((root/"receipt.json").read_text())
-    raise SystemExit(1 if scenario=="findings" else 0)
+    raise SystemExit(1 if scenario in ("findings", "findings-with-gap") else 0)
 else:
     raise ValueError("unexpected adapter")
 '''
+
+
+
+class StatusModel(unittest.TestCase):
+    def test_finite_status_partition_and_controls(self):
+        # A table of accepted terminal witnesses, derived from the public
+        # receipt contract. Every other tuple is an error. No implementation
+        # branching or current stdout contributes to the oracle.
+        columns = ("usable missing failed invalid".split(), "yes no invalid".split(),
+                   "yes no unknown invalid".split())
+        cases = list(itertools.product(*columns))
+        witness = {
+            ("usable", "yes", "yes"): ("MATCH", "yes"),
+            ("usable", "yes", "no"): ("VERIFIED_NO_MATCH", "no"),
+            ("usable", "no", "yes"): ("UNVERIFIED", "yes"),
+            ("usable", "no", "no"): ("UNVERIFIED", "no"),
+            ("missing", "no", "unknown"): ("UNVERIFIED", "unknown"),
+        }
+        document = (ROOT / "scripts/report-osv.sh").read_text()
+        marker = "emit_pypi_status() {\n"
+        function = marker + document.split(marker, 1)[1].split("\n}\n", 1)[0] + "\n}\n"
+        def check(shell):
+            commands = shell + 'while (( $# )); do emit_pypi_status "$1" "$2" "$3"; shift 3; done'
+            argv = [item for case in cases for item in case]
+            result = subprocess.run(("/usr/bin/bash", "-ec", commands, "statuses", *argv),
+                                    capture_output=True, text=True, check=True, timeout=10)
+            self.assertEqual(result.stderr, "")
+            expected = ["uv.lock status: %s; observed_findings=%s" %
+                        witness.get(case, ("SCANNER_ERROR", "unknown")) for case in cases]
+            self.assertEqual(result.stdout.splitlines(), expected)
+        self.assertEqual(set(value[0] for value in witness.values()) | {"SCANNER_ERROR"},
+                         {"MATCH", "VERIFIED_NO_MATCH", "UNVERIFIED", "SCANNER_ERROR"})
+        check(function)
+        for before, after in (
+            ("usable:yes:yes) state=MATCH", "usable:yes:yes) state=UNVERIFIED"),
+            ("usable:yes:no) state=VERIFIED_NO_MATCH", "usable:yes:no) state=MATCH"),
+            ("state=UNVERIFIED ;;", "state=VERIFIED_NO_MATCH ;;"),
+            ("state=SCANNER_ERROR; observed=unknown", "state=UNVERIFIED; observed=unknown"),
+            ("state=UNVERIFIED ;;", "state=UNVERIFIED; observed=no ;;"),
+        ):
+            self.assertIn(before, function)
+            with self.assertRaises(AssertionError):
+                check(function.replace(before, after, 1))
+        print(f"{len(cases)} status cases and five classified control mutants rejected")
 
 
 class Runner(unittest.TestCase):
@@ -585,6 +631,21 @@ class Runner(unittest.TestCase):
             "wrong-wheel": (2, "NO MATCHES (ADVISORY MATCH COVERAGE UNVERIFIED)", [clean], {}),
             "tamper": (2, "NO MATCHES (ADVISORY MATCH COVERAGE UNVERIFIED)", [clean], {}),
             "diagnostic": (2, "NOT SCANNED", [clean], {}),
+            "scanner-failure": (2, "NOT SCANNED", [clean], {}),
+            "findings-with-gap": (2, "FINDINGS (advisory match coverage unverified)",
+                                  [found, opaque], {("example-pkg", "1.2.0"): ["TEST-FINDING"]}),
+        }
+        status_lines = {
+            "opaque": "UNVERIFIED; observed_findings=no",
+            "clean": "VERIFIED_NO_MATCH; observed_findings=no",
+            "findings": "MATCH; observed_findings=yes",
+            "mismatch": "UNVERIFIED; observed_findings=no",
+            "missing": "UNVERIFIED; observed_findings=unknown",
+            "wrong-wheel": "UNVERIFIED; observed_findings=no",
+            "tamper": "UNVERIFIED; observed_findings=no",
+            "diagnostic": "SCANNER_ERROR; observed_findings=unknown",
+            "scanner-failure": "SCANNER_ERROR; observed_findings=unknown",
+            "findings-with-gap": "UNVERIFIED; observed_findings=yes",
         }
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -638,11 +699,13 @@ class Runner(unittest.TestCase):
                 self.assertIn("package-lock.json: NOT SCANNED", proc.stdout)
                 self.assertEqual(proc.returncode, want_status, proc.stdout)
                 self.assertIn("uv.lock: " + label, proc.stdout)
+                self.assertEqual([line for line in proc.stdout.splitlines() if line.startswith("uv.lock status: ")],
+                                 ["uv.lock status: " + status_lines[scenario]])
             for scenario in scenarios:
                 invoke(scenario)
             with self.assertRaises(AssertionError):
                 invoke("mismatch", original.replace('exit "$((incomplete * 2))"', "exit 0"))
-            print("actual Bash/isolated-Python entrypoint: 8 synthetic runs; false-clean mutation rejected")
+            print("actual Bash/isolated-Python entrypoint: 10 synthetic runs; false-clean mutation rejected")
 
 
 if __name__ == "__main__":
