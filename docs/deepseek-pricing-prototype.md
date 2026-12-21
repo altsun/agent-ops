@@ -1,5 +1,9 @@
 # DeepSeek scheduled pricing preview
 
+> 2026-12-21: production scheduled pricing is implemented separately by
+> migration 007; see [DeepSeek scheduled pricing](deepseek-scheduled-pricing.md).
+> The preview and its 2026-12-05 catalog remain an offline experiment.
+
 Status: offline prototype, not enabled for production. Base inspected:
 `altsun/agent-ops@a51b690fd9e0687c8531695ec486e222e8b74952`, after PR #14.
 No existing migrations, ingestion, reports, capture, or OpenAI policy are changed.

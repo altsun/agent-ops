@@ -1,5 +1,9 @@
 # DeepSeek Stage 4B: scalable invalidation and resumable reprice (offline)
 
+> 2026-12-21: production pricing shipped separately in migration 007 (see
+> [DeepSeek scheduled pricing](deepseek-scheduled-pricing.md)). This stage-4B
+> script and its offline fixture remain on the 001-006 base.
+
 Original reviewed base: `12224f2d7a375ad62f8079fed970cf7572be4215` (PR #19
 merged, followed by #20). Before verification the branch was merged with `main`
 at `98d8ae5ecb0cf65031fb1728d47c8881e32991f8`; the measured source revision is

@@ -36,6 +36,9 @@ def test_portable_backup_covers_deepseek_evidence():
         ))
     assert len(expected) == 6
     assert len(expected['deepseek_rate_versions']) == 6
+    # Migration 007 adds the append-only activation ledger (no numeric columns).
+    expected['deepseek_price_activation_actions'] = set()
+    expected['deepseek_billing_mode_declarations'] = set()
     actual = {
         name: set(re.findall(r"'(\w+)'", columns))
         for name, columns in re.findall(r'\b(deepseek_\w+):\s*\[([^\]]*)\]', backup)

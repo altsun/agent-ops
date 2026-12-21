@@ -192,12 +192,21 @@ export function createHandler(database?: Database, clock: () => Date = () => new
           return json({code:'invalid_import_values'},400);
       }
       if(['import_id_conflict','operation_id_conflict','budget_version_must_increase',
-        'pricing_attestation_conflict']
+        'pricing_attestation_conflict','deepseek_activation_id_conflict',
+        'deepseek_rate_already_active','deepseek_rate_not_active',
+        'deepseek_calendar_conflict','deepseek_schedule_conflict',
+        'deepseek_declaration_id_conflict']
         .some(code=>message===code)) return json({code:message},409);
       if(['example_price_forbidden','refund_reference_required','positive_budget_required',
         'invalid_timezone','expense_project_allocation_unsupported','estimate_currency_must_be_usd',
         'reprice_scope_too_large','pricing_attestation_ineligible',
-        'invalid_pricing_attestation'].some(code=>message===code)) return json({code:message},400);
+        'invalid_pricing_attestation','deepseek_rate_missing',
+        'invalid_deepseek_import','invalid_deepseek_catalog','invalid_deepseek_calendar',
+        'invalid_deepseek_holiday','invalid_deepseek_version','invalid_deepseek_models',
+        'invalid_deepseek_validity','invalid_deepseek_rate','invalid_deepseek_model',
+        'invalid_deepseek_activation','invalid_deepseek_timestamp','invalid_deepseek_date',
+        'invalid_deepseek_declaration','deepseek_project_missing']
+        .some(code=>message===code)) return json({code:message},400);
       // Never return/log SQL errors, envelopes, connection strings or authorization headers.
       if(url.pathname.startsWith(DASHBOARD_PREFIX)) return dashboardJson({code:'service_unavailable'},503);
       return json({code:'service_unavailable'},503);

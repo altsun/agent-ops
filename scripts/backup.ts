@@ -72,7 +72,8 @@ const tables: Record<string,string[]>={
   deepseek_catalog_imports:[],deepseek_calendar_versions:[],deepseek_schedule_versions:[],
   deepseek_rate_versions:['peak_cache_hit','peak_cache_miss','peak_output',
     'off_peak_cache_hit','off_peak_cache_miss','off_peak_output'],
-  deepseek_rate_models:[],deepseek_billing_attestations:[]
+  deepseek_rate_models:[],deepseek_billing_attestations:[],
+  deepseek_price_activation_actions:[],deepseek_billing_mode_declarations:[]
 };
 const output=process.argv[2];
 if(!output || !process.env.DATABASE_URL) throw new Error('Output and DATABASE_URL required');

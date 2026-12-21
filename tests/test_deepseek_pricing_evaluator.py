@@ -97,7 +97,9 @@ def pg():
                 assert res.returncode == 0, res.stderr
                 return res.stdout.strip().splitlines()
 
-            migrations = sorted((ROOT / 'db/migrations').glob('*.sql'))
+            # The offline prototype was reviewed against migrations 001-006;
+            # keep its isolated experiment on that base after production 007.
+            migrations = sorted((ROOT / 'db/migrations').glob('*.sql'))[:6]
             assert [p.name[:3] for p in migrations] == [f'{i:03}' for i in range(1, 7)]
             run('BEGIN;\n' + '\n'.join(p.read_text(encoding='utf-8') for p in migrations)
                 + '\nCOMMIT;')

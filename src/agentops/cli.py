@@ -50,6 +50,18 @@ def pricing_import(path: Path, dry_run: bool = True) -> None:
     admin_import("pricing", path, dry_run)
 
 
+@pricing.command("import-deepseek")
+def pricing_import_deepseek(path: Path, dry_run: bool = True) -> None:
+    """Validate/import a reviewed DeepSeek scheduled-rate catalog (admin)."""
+    admin_import("deepseek-pricing", path, dry_run)
+
+
+@pricing.command("declare-deepseek-billing")
+def pricing_declare_deepseek_billing(path: Path, dry_run: bool = True) -> None:
+    """Declare that already-captured DeepSeek usage in a project was api_metered."""
+    admin_import("deepseek-billing", path, dry_run)
+
+
 @expenses.command("import")
 def expenses_import(path: Path, dry_run: bool = True) -> None:
     admin_import("expenses", path, dry_run)
@@ -193,6 +205,27 @@ def pricing_reprice(path: Path, dry_run: bool = True) -> None:
                                headers={"Authorization": f"Bearer {token(settings, 'admin')}"})
         if response.status_code != 200:
             raise typer.BadParameter(f"reprice_http_{response.status_code}")
+        typer.echo(json.dumps(response.json()))
+
+
+@pricing.command("set-deepseek-status")
+def pricing_set_deepseek_status(path: Path, dry_run: bool = True) -> None:
+    """Submit an audited rate-version activation/revocation JSON request."""
+    from agentops.contract import validator
+    if path.stat().st_size > 16384:
+        raise typer.BadParameter("request_too_large")
+    body = json.loads(path.read_text(encoding="utf-8"))
+    if not validator("deepseek-price-activation").is_valid(body):
+        raise typer.BadParameter("invalid_deepseek_pricing_activation")
+    if dry_run:
+        typer.echo(json.dumps({"valid": True, "dry_run": True}))
+        return
+    settings = load_settings(data_root())
+    with httpx.Client(timeout=60, follow_redirects=False) as client:
+        response = client.post(settings.api_url + "/v1/pricing/deepseek/status", json=body,
+                               headers={"Authorization": f"Bearer {token(settings, 'admin')}"})
+        if response.status_code != 200:
+            raise typer.BadParameter(f"deepseek_pricing_http_{response.status_code}")
         typer.echo(json.dumps(response.json()))
 
 

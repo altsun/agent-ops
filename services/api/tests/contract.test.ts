@@ -1,4 +1,5 @@
 import {describe,it,expect,vi} from 'vitest';
+import {readFileSync} from 'node:fs';
 import {batch,environment,event,fixture} from './helpers.js';
 import {createHandler,validEvent} from '../src/index.js';
 import {managementWrite} from '../src/management.js';
@@ -21,6 +22,54 @@ describe('canonical contract and security boundary',()=>{
     expect((await managementWrite(path,syntheticAttestation,()=>({query}),true)).status).toBe(200);
     expect(query).toHaveBeenCalledWith('SELECT attest_pricing_context($1::jsonb) AS result',
       [JSON.stringify(syntheticAttestation)]);
+  });
+  it('validates DeepSeek scheduled pricing import and activation before querying the database',async()=>{
+    const importBody=JSON.parse(readFileSync('config/deepseek-pricing-import.2026-12-21.json','utf8'));
+    const query=vi.fn().mockResolvedValue([{result:{imported:2,duplicate:false}}]);
+    for(const change of [{schema_version:2},{import_id:'invalid'},
+      {pricing_evidence_sha256:'missing'},{catalog:{...importBody.catalog,prototype_only:true}}]) {
+      const response=await managementWrite('/v1/pricing/deepseek/import',
+        {...importBody,...change},()=>({query}),true);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({code:'invalid_deepseek_pricing_import'});
+    }
+    expect(query).not.toHaveBeenCalled();
+    expect((await managementWrite('/v1/pricing/deepseek/import',importBody,()=>({query}),true)).status)
+      .toBe(200);
+    expect(query).toHaveBeenCalledWith('SELECT import_deepseek_scheduled_pricing($1::jsonb) AS result',
+      [JSON.stringify(importBody)]);
+    query.mockClear();
+    const action={schema_version:1,action_id:'00000000-0000-0000-0000-000000000001',
+      version_id:'deepseek-flash-2026-12-05',action:'activate',review_sha256:'a'.repeat(64)};
+    for(const change of [{schema_version:0},{action_id:'invalid'},{version_id:'has space'},
+      {action:'delete'},{review_sha256:'A'.repeat(64)},{extra:true}]) {
+      const response=await managementWrite('/v1/pricing/deepseek/status',
+        {...action,...change},()=>({query}),true);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({code:'invalid_deepseek_pricing_activation'});
+    }
+    expect(query).not.toHaveBeenCalled();
+    expect((await managementWrite('/v1/pricing/deepseek/status',action,()=>({query}),true)).status)
+      .toBe(200);
+    expect(query).toHaveBeenCalledWith('SELECT set_deepseek_rate_version_status($1::jsonb) AS result',
+      [JSON.stringify(action)]);
+    query.mockClear();
+    const declaration={schema_version:1,
+      declaration_id:'00000000-0000-0000-0000-000000000002',
+      project_id:'00000000-0000-0000-0000-000000000003',billing_mode:'api_metered',
+      effective_from:'2026-12-01T00:00:00Z',effective_to:null,review_sha256:'a'.repeat(64)};
+    for(const change of [{billing_mode:'chatgpt_subscription'},{effective_from:'yesterday'},
+      {effective_to:'2026-12-01T00:00:00'},{project_id:'invalid'},{extra:true}]) {
+      const response=await managementWrite('/v1/pricing/deepseek/declare-billing',
+        {...declaration,...change},()=>({query}),true);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({code:'invalid_deepseek_pricing_declaration'});
+    }
+    expect(query).not.toHaveBeenCalled();
+    expect((await managementWrite('/v1/pricing/deepseek/declare-billing',declaration,
+      ()=>({query}),true)).status).toBe(200);
+    expect(query).toHaveBeenCalledWith('SELECT declare_deepseek_billing_mode($1::jsonb) AS result',
+      [JSON.stringify(declaration)]);
   });
   it('fixture metadata is explicitly synthetic outside the envelope',()=>{
     expect(fixture.synthetic).toBe(true); expect(validEvent(fixture.event)).toBe(true);

@@ -73,9 +73,14 @@ a top-level or profile model/provider pair. Supported wire providers are `openai
 and `deepseek`; unmatched or ambiguous pairs remain `null`. The config contents
 and path are never added to telemetry, and tests use an isolated `CODEX_HOME`.
 
-DeepSeek usage remains fully collectible. Cost stays `unpriced` because DeepSeek's
-official API price has peak/off-peak windows and Chinese-holiday exclusions, which
-the current exact, calendar-free price evaluator cannot represent without guessing.
+At that time DeepSeek usage remained fully collectible but cost stayed `unpriced`
+because DeepSeek's official API price has peak/off-peak windows and Chinese-holiday
+exclusions, which the calendar-free price evaluator could not represent without
+guessing. On 2026-12-21 migration 007 added
+[production scheduled pricing](deepseek-scheduled-pricing.md): `api_metered`
+events with a provider-stamped or operator-attested tariff time can now be
+priced as `api_estimate` from an explicitly activated, versioned catalog.
+Unknown billing mode or unverified billing time remains unpriced.
 See the official [model-request hook input](https://github.com/openai/codex/blob/70b3bb6d8814ab3f2045238b4ae14c43da99783b/codex-rs/hooks/src/events/model_request.rs)
 and [DeepSeek pricing](https://api-docs.deepseek.com/quick_start/pricing/).
 
@@ -106,8 +111,9 @@ zstd decoding, dry-run, idempotent replay, and fixed project manifests. The real
 local smoke import on Windows read the installed DSH `0.3.0-rc.4` session store
 and queued usage events for the registered repository only. That proves this
 version's log serialization and local import, not future DSH versions, a live
-plugin callback, or provider billing. Live DeepSeek billing remains unpriced
-until a reviewed price contract is configured. See the
+plugin callback, or provider billing. At the time of that import DeepSeek
+billing remained unpriced until a reviewed price contract was configured;
+production scheduled pricing was added on 2026-12-21 (see above). See the
 [import guide](deepseek-harness.md) and [validation evidence](validation.md).
 
 On 2026-12-19 the separately owned DSH polling task was installed for the

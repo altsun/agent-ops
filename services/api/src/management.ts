@@ -2,6 +2,9 @@ import eventValidator from './validation/telemetry-event.cjs';
 import expenseValidator from './validation/expense-import.cjs';
 import pricingValidator from './validation/pricing-import.cjs';
 import pricingAttestationValidator from './validation/pricing-attestation.cjs';
+import deepseekPricingValidator from './validation/deepseek-scheduled-pricing-import.cjs';
+import deepseekActivationValidator from './validation/deepseek-price-activation.cjs';
+import deepseekBillingValidator from './validation/deepseek-billing-mode-declaration.cjs';
 import budgetValidator from './validation/budget-import.cjs';
 import repriceValidator from './validation/reprice-request.cjs';
 import type {Database} from './database.js';
@@ -13,7 +16,8 @@ const imports: Record<string,{validator:Validator;kind:string;field:string}> = {
   '/v1/budgets/import':{validator:budgetValidator,kind:'budgets',field:'budgets'}
 };
 export const managementWrites = [...Object.keys(imports),'/v1/costs/reprice',
-  '/v1/pricing/attest'];
+  '/v1/pricing/attest','/v1/pricing/deepseek/import','/v1/pricing/deepseek/status',
+  '/v1/pricing/deepseek/declare-billing'];
 const reply=(v: unknown,s=200)=>Response.json(v,{status:s});
 export async function managementWrite(path: string, body: unknown, db: ()=>Database,
   test: boolean): Promise<Response> {
@@ -35,6 +39,27 @@ export async function managementWrite(path: string, body: unknown, db: ()=>Datab
     if(!pricingAttestationValidator(body))
       return reply({code:'invalid_pricing_attestation'},400);
     const rows=await db().query('SELECT attest_pricing_context($1::jsonb) AS result',
+      [JSON.stringify(body)]);
+    return reply(rows[0]!.result);
+  }
+  if(path==='/v1/pricing/deepseek/import') {
+    if(!deepseekPricingValidator(body))
+      return reply({code:'invalid_deepseek_pricing_import'},400);
+    const rows=await db().query('SELECT import_deepseek_scheduled_pricing($1::jsonb) AS result',
+      [JSON.stringify(body)]);
+    return reply(rows[0]!.result);
+  }
+  if(path==='/v1/pricing/deepseek/status') {
+    if(!deepseekActivationValidator(body))
+      return reply({code:'invalid_deepseek_pricing_activation'},400);
+    const rows=await db().query('SELECT set_deepseek_rate_version_status($1::jsonb) AS result',
+      [JSON.stringify(body)]);
+    return reply(rows[0]!.result);
+  }
+  if(path==='/v1/pricing/deepseek/declare-billing') {
+    if(!deepseekBillingValidator(body))
+      return reply({code:'invalid_deepseek_pricing_declaration'},400);
+    const rows=await db().query('SELECT declare_deepseek_billing_mode($1::jsonb) AS result',
       [JSON.stringify(body)]);
     return reply(rows[0]!.result);
   }

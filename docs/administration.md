@@ -37,6 +37,11 @@ It has not been run against Neon in this change.
 
 ## Pricing, expenses, repricing and budgets
 
+DeepSeek scheduled API pricing has its own import, activation and billing-time
+rules: see [DeepSeek scheduled pricing](deepseek-scheduled-pricing.md). Like
+OpenAI imports below, nothing is seeded and an import never reprices existing
+evaluations.
+
 The checked-in `config/pricing.openai.2026-11-08.json` contains verified OpenAI
 Standard text rates in USD per million tokens, sourced from
 https://developers.openai.com/api/docs/pricing on November 8, 2026.
