@@ -1,0 +1,545 @@
+"""Start a local DSH Web host and print a one-use phone login QR.
+
+The phone-facing credential is minted by DSH's own ``remoteConnection/create``
+RPC over the loopback-authenticated owner session.  This tool never prints the
+Host launch token and never writes the invitation credential to disk.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+import uuid
+from collections import deque
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlsplit, urlunsplit
+
+import httpx
+
+from agentops.qr import QrCode, encode_qr
+
+DEFAULT_PORT = 3080
+DEFAULT_STARTUP_TIMEOUT = 90.0
+_QR_CHARS = "auto", "ansi", "plain"
+_URL_RE = re.compile(r"https?://\S+")
+_ANSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+_TOKEN_QUERY_RE = re.compile(r"([?&]token=)[^&\s\"']+", re.IGNORECASE)
+
+
+class DshConnectError(RuntimeError):
+    """A fixed, secret-free explanation of why the phone connection failed."""
+
+
+@dataclass(frozen=True)
+class LaunchCommand:
+    argv: tuple[str, ...]
+    env_overrides: tuple[tuple[str, str], ...] = ()
+    tree_kill: bool = False
+
+
+@dataclass(frozen=True)
+class QrTicket:
+    id: str
+    url: str
+    lifetime_ms: int
+
+
+def validate_connect_host(host: str) -> str:
+    """Require a concrete non-loopback IP literal, as DSH's QR feature does."""
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        raise DshConnectError(
+            "--host must be a concrete LAN IP address (for example 192.168.1.20), not a hostname."
+        ) from None
+    if address.is_loopback or address.is_unspecified or address.is_multicast:
+        raise DshConnectError(
+            "The phone needs a reachable LAN IP; loopback/0.0.0.0/multicast "
+            "cannot be used for QR login."
+        )
+    return host
+
+
+def default_lan_ipv4() -> str:
+    """Return the address the default route would use, without sending packets."""
+    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        probe.connect(("192.0.2.1", 9))
+        address = str(probe.getsockname()[0])
+    except OSError:
+        address = ""
+    finally:
+        probe.close()
+    try:
+        address_obj = ipaddress.ip_address(address)
+    except ValueError:
+        address_obj = None
+    if address_obj is None or address_obj.is_loopback or address_obj.is_unspecified:
+        raise DshConnectError(
+            "Could not auto-detect the LAN IP. Run `ipconfig`, then pass --host <IP>."
+        )
+    return address
+
+
+def find_dsh(explicit: Path | None = None) -> Path:
+    """Find the DSH CLI: explicit path, PATH, then the Windows Desktop install."""
+    if explicit is not None:
+        candidate = Path(explicit).expanduser()
+        if candidate.is_file():
+            return candidate.resolve()
+        found = shutil.which(str(explicit))
+        if found:
+            return Path(found).resolve()
+        raise DshConnectError("The DSH command passed to --dsh was not found.")
+    found = shutil.which("dsh")
+    if found:
+        return Path(found).resolve()
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    if local_app_data:
+        candidate = (
+            Path(local_app_data) / "Programs" / "DeepSeek Harness" / "resources"
+            / "runtime" / "cli" / "bin" / "dsh.cmd"
+        )
+        if candidate.is_file():
+            return candidate
+    raise DshConnectError(
+        "DSH was not found. Put the DSH CLI on PATH or pass --dsh <path>."
+    )
+
+
+def _desktop_launch(dsh_command: Path, web_args: list[str]) -> LaunchCommand | None:
+    """Launch the Desktop-bundled dsh.cmd directly through Electron-as-Node.
+
+    Going through cmd.exe would survive a terminate() of the wrapper and leave
+    the web listener running; this direct argv lets stop() end the real Host.
+    """
+    try:
+        resolved = dsh_command.resolve()
+        if resolved.name.lower() != "dsh.cmd":
+            return None
+        app_root = resolved.parents[4]
+    except (OSError, IndexError):
+        return None
+    executable = app_root / "DeepSeek Harness.exe"
+    archive = app_root / "resources" / "app.asar"
+    cli_js = (
+        app_root / "resources" / "app.asar" / "dsh" / "node_modules" / "@deepseek-ai"
+        / "dsh-desktop-host" / "lib" / "cli.js"
+    )
+    if not executable.is_file() or not archive.is_file():
+        return None
+    return LaunchCommand(
+        argv=(str(executable), "--expose-internals", str(cli_js), *web_args),
+        env_overrides=(("ELECTRON_RUN_AS_NODE", "1"),),
+    )
+
+
+def build_launch(dsh_command: Path, host: str, port: int) -> LaunchCommand:
+    """Build the DSH web invocation; the listener binds only one concrete IP."""
+    web_args = ["--profile", "web", "--host", host, "--port", str(port), "--no-open"]
+    if os.name == "nt":
+        desktop = _desktop_launch(dsh_command, web_args)
+        if desktop is not None:
+            return desktop
+        if dsh_command.suffix.lower() in (".cmd", ".bat"):
+            command_line = subprocess.list2cmdline([str(dsh_command), *web_args])
+            comspec = os.environ.get("COMSPEC", "cmd.exe")
+            return LaunchCommand(
+                argv=(comspec, "/d", "/s", "/c", command_line), tree_kill=True
+            )
+    return LaunchCommand(argv=(str(dsh_command), *web_args))
+
+
+def _redact(line: str) -> str:
+    return _TOKEN_QUERY_RE.sub(r"\1<redacted>", line)
+
+
+class DshWebHost:
+    """Own one ``dsh --profile web`` child, capturing its launch URL privately."""
+
+    def __init__(self, launch: LaunchCommand, *, startup_timeout: float = DEFAULT_STARTUP_TIMEOUT):
+        self.launch = launch
+        self.startup_timeout = startup_timeout
+        self.proc: subprocess.Popen[str] | None = None
+        self.base_url: str | None = None
+        self._token_url: str | None = None
+        self._ready = threading.Event()
+        self._eof = threading.Event()
+        self._tail: deque[str] = deque(maxlen=12)
+        self._thread: threading.Thread | None = None
+
+    def __enter__(self) -> DshWebHost:
+        try:
+            self.start()
+        except BaseException:
+            self.stop()
+            raise
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.stop()
+
+    def start(self) -> None:
+        env = os.environ.copy()
+        for key, value in self.launch.env_overrides:
+            env[key] = value
+        self.proc = subprocess.Popen(
+            list(self.launch.argv),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+            bufsize=1,
+        )
+        self._thread = threading.Thread(
+            target=self._read_output, name="dsh-phone-qr-output", daemon=True
+        )
+        self._thread.start()
+        self._wait_until_ready()
+
+    def _read_output(self) -> None:
+        assert self.proc is not None
+        stream = self.proc.stdout
+        if stream is None:
+            self._eof.set()
+            return
+        try:
+            for raw in stream:
+                clean = _ANSI_RE.sub("", raw).rstrip("\r\n")
+                self._tail.append(_redact(clean[:600]))
+                if self._ready.is_set():
+                    continue
+                for match in _URL_RE.finditer(clean):
+                    candidate = match.group(0).rstrip(".,;)")
+                    try:
+                        parsed = urlsplit(candidate)
+                    except ValueError:
+                        continue
+                    if parsed.scheme not in ("http", "https"):
+                        continue
+                    if not parse_qs(parsed.query).get("token"):
+                        continue
+                    path = parsed.path or "/"
+                    if not path.endswith("/"):
+                        path += "/"
+                    self.base_url = urlunsplit((parsed.scheme, parsed.netloc, path, "", ""))
+                    self._token_url = candidate
+                    self._ready.set()
+                    break
+        finally:
+            self._eof.set()
+
+    def _wait_until_ready(self) -> None:
+        assert self.proc is not None
+        deadline = time.monotonic() + self.startup_timeout
+        while not self._ready.wait(timeout=0.1):
+            code = self.proc.poll()
+            if code is not None:
+                self._eof.wait(timeout=1.0)
+                raise DshConnectError(self._startup_failure(code))
+            if time.monotonic() >= deadline:
+                raise DshConnectError(
+                    f"DSH web did not become ready within {self.startup_timeout:.0f} seconds."
+                )
+
+    def _startup_failure(self, code: int) -> str:
+        detail = " | ".join(self._tail)
+        hint = ""
+        lowered = detail.lower()
+        if "eaddrinuse" in lowered or "address already in use" in lowered:
+            hint = " The port is in use; try --port 0 (any free port) or another port."
+        elif "eaddrinuse" not in lowered and "listen" in lowered:
+            hint = " Check that --host is an IP of this machine."
+        suffix = f" Log: {detail}" if detail else ""
+        return f"DSH web exited during startup (code {code}).{hint}{suffix}"
+
+    def token_url(self) -> str:
+        if self._token_url is None:
+            raise DshConnectError("DSH web has not advertised a login URL yet.")
+        return self._token_url
+
+    def stop(self) -> None:
+        proc = self.proc
+        if proc is None:
+            return
+        if proc.poll() is None:
+            if self.launch.tree_kill and os.name == "nt":
+                subprocess.run(
+                    ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    check=False,
+                )
+            else:
+                proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    pass
+        if self._thread is not None:
+            self._thread.join(timeout=1.0)
+
+    def poll(self) -> int | None:
+        return None if self.proc is None else self.proc.poll()
+
+
+def _origin(base_url: str) -> str:
+    parsed = urlsplit(base_url)
+    return f"{parsed.scheme}://{parsed.netloc}"
+
+
+def _rpc(client: httpx.Client, base_url: str, method: str, args: dict[str, Any]) -> Any:
+    rpc_id = str(uuid.uuid4())
+    message = {
+        "type": "client-request",
+        "rpcId": rpc_id,
+        "method": method,
+        "payload": {"args": args},
+    }
+    try:
+        response = client.post(
+            base_url + "api/" + method,
+            json=message,
+            headers={"Origin": _origin(base_url)},
+        )
+    except httpx.HTTPError:
+        raise DshConnectError("Could not call the local DSH web API.") from None
+    if response.status_code != 200:
+        raise DshConnectError(f"DSH API returned HTTP {response.status_code} for {method}.")
+    try:
+        envelope: Any = response.json()
+    except ValueError:
+        raise DshConnectError("DSH API returned a non-JSON response.") from None
+    if (
+        not isinstance(envelope, dict)
+        or envelope.get("type") != "server-response"
+        or envelope.get("rpcId") != rpc_id
+        or not isinstance(envelope.get("result"), dict)
+    ):
+        raise DshConnectError("DSH API returned an invalid RPC envelope.")
+    result = envelope["result"]
+    if result.get("ok") is not True:
+        error = result.get("error")
+        code = error.get("code") if isinstance(error, dict) else "unknown"
+        raise DshConnectError(f"DSH refused {method} ({code}).")
+    return result.get("value")
+
+
+@contextmanager
+def _open_owner_client(token_url: str) -> Iterator[httpx.Client]:
+    with httpx.Client(
+        follow_redirects=True,
+        trust_env=False,
+        timeout=httpx.Timeout(20.0),
+    ) as client:
+        response = client.get(token_url)
+        if response.status_code != 200:
+            raise DshConnectError(
+                f"Local owner login with the launch token failed (HTTP {response.status_code})."
+            )
+        yield client
+
+
+def _deployment_interval(client: httpx.Client, base_url: str) -> float:
+    value = _rpc(client, base_url, "remoteConnection/status", {"id": None})
+    if not isinstance(value, dict):
+        raise DshConnectError("DSH returned an invalid remote-connection status.")
+    availability = value.get("availability")
+    if availability != "available":
+        reason = {
+            "unreachable-host": "advertised address is not reachable from the phone",
+            "untrusted-host": "advertised address is not trusted by the Host",
+        }.get(str(availability), str(availability))
+        raise DshConnectError(f"DSH is not ready to create a QR code: {reason}.")
+    poll = value.get("pollIntervalMs", 1000)
+    seconds = float(poll) / 1000.0 if isinstance(poll, (int, float)) and poll > 0 else 1.0
+    return max(0.25, min(seconds, 5.0))
+
+
+def _create_ticket(client: httpx.Client, base_url: str) -> QrTicket:
+    value = _rpc(client, base_url, "remoteConnection/create", {})
+    if not isinstance(value, dict):
+        raise DshConnectError("DSH returned an invalid invitation.")
+    ticket_id = value.get("id")
+    url = value.get("url")
+    lifetime = value.get("lifetimeMs")
+    if (
+        not isinstance(ticket_id, str)
+        or not ticket_id
+        or not isinstance(url, str)
+        or not url
+        or not isinstance(lifetime, (int, float))
+        or isinstance(lifetime, bool)
+        or lifetime <= 0
+    ):
+        raise DshConnectError("DSH returned an invitation missing required fields.")
+    return QrTicket(id=ticket_id, url=url, lifetime_ms=int(lifetime))
+
+
+def _ticket_state(client: httpx.Client, base_url: str, ticket_id: str) -> str:
+    value = _rpc(client, base_url, "remoteConnection/status", {"id": ticket_id})
+    if not isinstance(value, dict):
+        raise DshConnectError("DSH returned an invalid invitation status.")
+    state = value.get("ticket")
+    if state not in {"pending", "none", "used", "expired", "cancelled", "replaced"}:
+        raise DshConnectError("DSH returned an unknown invitation status.")
+    return str(state)
+
+
+def _resolve_style(style: str) -> str:
+    if style not in _QR_CHARS:
+        raise DshConnectError("--qr-style must be auto, ansi, or plain.")
+    if style == "auto":
+        if not sys.stdout.isatty():
+            return "plain"
+        try:
+            "\u2580".encode(sys.stdout.encoding or "utf-8")
+        except (LookupError, UnicodeEncodeError):
+            return "plain"
+        return "ansi"
+    if style == "ansi":
+        try:
+            "\u2580".encode(sys.stdout.encoding or "utf-8")
+        except (LookupError, UnicodeEncodeError):
+            raise DshConnectError(
+                "--qr-style ansi needs a terminal that can encode Unicode blocks; use plain."
+            ) from None
+    return style
+
+
+def render_qr_terminal(code: QrCode, *, style: str = "auto") -> str:
+    """Render a QR with a 4-module quiet zone, fitting an 80-column terminal.
+
+    ``ansi`` uses explicit black/white 24-bit colours and half blocks so the
+    polarity stays scannable on both dark and light terminal themes.  ``plain``
+    is for captured output (dark modules as U+2588 on the terminal background).
+    """
+    resolved = _resolve_style(style)
+    size = code.size
+    border = 4
+    total = size + 2 * border
+
+    def dark_at(x: int, y: int) -> bool:
+        if x < border or y < border or x >= border + size or y >= border + size:
+            return False
+        return code.modules[y - border][x - border]
+
+    lines: list[str] = []
+    if resolved == "plain":
+        for y in range(total):
+            row = ["  "] * total
+            if border <= y < border + size:
+                for x in range(size):
+                    if code.modules[y - border][x]:
+                        row[border + x] = "##"
+            lines.append("".join(row))
+        return "\n".join(lines)
+
+    for top_y in range(0, total, 2):
+        bottom_y = top_y + 1
+        cells: list[str] = []
+        for x in range(total):
+            top = 0 if dark_at(x, top_y) else 255
+            bottom = 0 if bottom_y < total and dark_at(x, bottom_y) else 255
+            cells.append(
+                f"\x1b[38;2;{top};{top};{top};48;2;{bottom};{bottom};{bottom}m▀"
+            )
+        lines.append("".join(cells) + "\x1b[0m")
+    return "\n".join(lines)
+
+
+def _offer_phone_login(
+    client: httpx.Client,
+    base_url: str,
+    *,
+    emit: Callable[[str], None],
+    sleep: Callable[[float], None],
+    qr_style: str,
+    show_link: bool,
+    server_running: Callable[[], bool],
+) -> None:
+    """Mint tickets until one is used, redrawing automatically on expiry."""
+    interval = _deployment_interval(client, base_url)
+    emit("Scan this QR code with your phone (same Wi-Fi as this computer):")
+    emit("If Windows Firewall prompts, allow Private networks for this DSH host.")
+    used = False
+    while not used:
+        ticket = _create_ticket(client, base_url)
+        emit(render_qr_terminal(encode_qr(ticket.url), style=qr_style))
+        emit(
+            f"QR code expires in {round(ticket.lifetime_ms / 1000)} seconds; "
+            "a new one is generated automatically."
+        )
+        if show_link:
+            emit(f"Fallback link (also a login secret): {ticket.url}")
+        emit("This QR grants owner access. Do not share a screenshot of this window.")
+        emit("Keep this window open; press Ctrl+C to stop the web host.")
+        while True:
+            if not server_running():
+                raise DshConnectError("DSH web stopped unexpectedly.")
+            state = _ticket_state(client, base_url, ticket.id)
+            if state == "used":
+                used = True
+                break
+            if state != "pending":
+                break
+            sleep(interval)
+        if not used:
+            emit("QR code expired - generating a new one...")
+    emit("[ok] Phone signed in. Keep this window open to use DSH.")
+    emit("Press Ctrl+C to stop the web host.")
+
+
+def run_dsh_qr(
+    *,
+    host: str | None = None,
+    port: int = DEFAULT_PORT,
+    dsh: Path | None = None,
+    show_link: bool = False,
+    qr_style: str = "auto",
+    out: Callable[[str], None] | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+    startup_timeout: float = DEFAULT_STARTUP_TIMEOUT,
+) -> None:
+    """Run until Ctrl+C; keep the Host alive after the phone signs in."""
+    if not 0 <= port <= 65535:
+        raise DshConnectError("--port must be in 0..65535.")
+    resolved_style = _resolve_style(qr_style)
+    emit = out if out is not None else (lambda text: print(text, flush=True))
+    selected_host = validate_connect_host(host if host is not None else default_lan_ipv4())
+    command = find_dsh(dsh)
+    launch = build_launch(command, selected_host, port)
+    with DshWebHost(launch, startup_timeout=startup_timeout) as server:
+        assert server.base_url is not None
+        emit(f"DeepSeek Harness web is running at {server.base_url}")
+        with _open_owner_client(server.token_url()) as client:
+            _offer_phone_login(
+                client,
+                server.base_url,
+                emit=emit,
+                sleep=sleep,
+                qr_style=resolved_style,
+                show_link=show_link,
+                server_running=lambda: server.poll() is None,
+            )
+        while server.poll() is None:
+            sleep(0.5)
+        raise DshConnectError(f"DSH web stopped (code {server.poll()}).")

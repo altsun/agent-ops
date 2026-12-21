@@ -400,6 +400,32 @@ def import_dsh(
     typer.echo(json.dumps(summary, sort_keys=True))
 
 
+@app.command("dsh-qr")
+def dsh_qr_connect(
+        host: Annotated[str | None, typer.Option(
+            "--host", help=(
+                "Concrete LAN IP the phone can reach; auto-detected by default."))] = None,
+        port: Annotated[int, typer.Option(
+            "--port", help="DSH web port (default 3080).")] = 3080,
+        dsh: Annotated[Path | None, typer.Option(
+            "--dsh", help="Path to dsh/dsh.cmd if auto-discovery fails.")] = None,
+        show_link: Annotated[bool, typer.Option(
+            "--show-link", help="Also print the one-use credential URL.")] = False,
+        qr_style: Annotated[str, typer.Option(
+            "--qr-style", help="QR rendering style: auto, ansi, or plain.")] = "auto",
+) -> None:
+    """Start DSH web, print a one-use phone login QR, and keep the host running."""
+    from agentops.dsh_connect import DshConnectError, run_dsh_qr
+
+    try:
+        run_dsh_qr(host=host, port=port, dsh=dsh, show_link=show_link, qr_style=qr_style)
+    except DshConnectError as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from None
+    except KeyboardInterrupt:
+        typer.echo("Stopped the DSH web host.")
+
+
 @app.command()
 def doctor() -> None:
     from agentops.scheduler import manage_task

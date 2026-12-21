@@ -13,6 +13,10 @@ catalog, the session log reader, and the token-meter turn-usage normalization.
 A future DSH format or usage shape needs a new version-pinned review; unknown
 shapes stay skipped instead of being guessed.
 
+For the one-command local Web host and one-use phone login QR, see the
+[DSH phone QR guide](dsh-phone-qr.md). That command is separate from usage
+import and does not install a DSH plugin or hook.
+
 ## Prerequisites and commands
 
 1. Initialize the local installation once with `agentops setup --api-url ...`.
