@@ -108,9 +108,12 @@ export async function costReport(db: Database, p: Report): Promise<Row[]> {
 
 
 // The dashboard runs separate lean queries; legacy CLI SQL remains unchanged.
-type DashboardWindow = {from:string; to:string; group:'model'|'project'|'day'; timezone:string; page:number};
+type DashboardWindow = {from:string; to:string; group:'model'|'project'|'day'; timezone:string; page:number;
+  metric?:'api_equivalent'|'api_estimate'};
 export async function dashboardReport(db: Database, kind: 'usage'|'costs', p: DashboardWindow): Promise<Row> {
   const {group,page} = p;
+  const metric = p.metric ?? 'api_equivalent';
+  if (metric !== 'api_equivalent' && metric !== 'api_estimate') throw Error('dashboard_metric');
   if (!Number.isSafeInteger(page) || page < 1 || page > DASHBOARD_MAX_PAGE) throw Error('dashboard_page');
   const column = group === 'day' ? "to_char(e.occurred_at AT TIME ZONE $3,'YYYY-MM-DD')" : columns[group];
   const usage = kind === 'usage';
@@ -124,7 +127,7 @@ export async function dashboardReport(db: Database, kind: 'usage'|'costs', p: Da
   // An event with no applicable cost evaluation counts as unpriced, not zero cost.
   // The current evaluation view contains at most one row per event.
   const join = usage ? '' : `LEFT JOIN current_cost_evaluations c
-      ON c.event_id=e.event_id AND (c.metric='api_equivalent' OR c.metric IS NULL)`;
+      ON c.event_id=e.event_id AND (c.metric=$7 OR c.metric IS NULL)`;
   const detail = usage ? `group_key, p.slug AS project_label, usage_events::text AS usage_events,
       input_tokens::text AS input_tokens, output_tokens::text AS output_tokens` :
     `group_key, p.slug AS project_label, currency, known_amount::text AS known_amount,
@@ -132,6 +135,8 @@ export async function dashboardReport(db: Database, kind: 'usage'|'costs', p: Da
   const totals = usage ? `jsonb_build_object('usage_events',coalesce(sum(usage_events),0)::text,
       'input_tokens',sum(input_tokens)::text,'output_tokens',sum(output_tokens)::text)` :
     `jsonb_build_object('unpriced_events',coalesce(sum(unpriced_events),0)::text)`;
+  const params: unknown[]=[p.from,p.to,p.timezone,DASHBOARD_PAGE_SIZE+1,(page-1)*DASHBOARD_PAGE_SIZE,group==='project'];
+  if (!usage) params.push(metric);
   const [result] = await dashboardQuery(db,`WITH grouped AS MATERIALIZED (
     SELECT ${column} AS group_key, ${measures}
     FROM telemetry_events e ${join}
@@ -146,7 +151,7 @@ export async function dashboardReport(db: Database, kind: 'usage'|'costs', p: Da
   )
   SELECT (SELECT ${totals} FROM grouped) AS totals,
     coalesce((SELECT jsonb_agg(to_jsonb(visible) ORDER BY ${groupOrder}) FROM visible),'[]'::jsonb) AS rows`,
-    [p.from,p.to,p.timezone,DASHBOARD_PAGE_SIZE+1,(page-1)*DASHBOARD_PAGE_SIZE,group==='project']);
+    params);
   if (!result || !Array.isArray(result.rows) || result.rows.length > DASHBOARD_PAGE_SIZE+1) throw Error('dashboard_result');
   return {page,has_more:result.rows.length>DASHBOARD_PAGE_SIZE,totals:result.totals,rows:result.rows.slice(0,DASHBOARD_PAGE_SIZE)};
 }

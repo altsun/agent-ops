@@ -7,6 +7,14 @@ previous Vietnam calendar months. The data is read-only. Unknown values do not
 become zeros; no mixed-currency cost total is computed. It does not show
 subscription payments, raw event records, device lists, or review samples.
 
+The current-month snapshot variant (the Vercel private snapshot) shows the
+token-billed `api_estimate` cost section and labels it "Chi phí API ước tính".
+The live Worker dashboard continues to show the `api_equivalent` reference
+section. These are separate metrics; the dashboard never adds them into one
+amount. `/v1/dashboard/costs` accepts either `metric=api_equivalent` or
+`metric=api_estimate`; `/v1/dashboard/usage` keeps the explicit
+`metric=api_equivalent` selector and rejects the cost estimate metric.
+
 The CLI's existing local dashboard remains unchanged. An upstream report token
 is held only on the Worker, not in markup, JavaScript, browser storage or the
 login session. Use a **dedicated** Agent Ops token whose registry record has
@@ -18,8 +26,9 @@ The reporting API itself enforces the dashboard capability on a separate
 `/v1/dashboard/` namespace. The dashboard token cannot reach any legacy
 data or write route, and a CLI token cannot call the dashboard namespace.
 The API only admits GETs for the exact current or previous two Vietnam
-months, allowed groups and the API-equivalent metric; projects accepts no
-query. It returns only dashboard fields. It does not export events, reveal device
+months, allowed groups and an explicit cost metric (`api_equivalent` or
+`api_estimate`); projects accepts no query. It returns only dashboard fields.
+It does not export events, reveal device
 metadata or include subscription expense records. Unauthenticated public
 `/healthz` remains unchanged.
 
@@ -170,8 +179,8 @@ Usage reads received model requests independently of pricing. The four cards
 are entire-month totals, not a sum of the visible rows. Exact count/token
 strings remain lossless, all-unknown token totals stay null, and zero stays zero.
 Cost detail keeps currencies separate. A received event without an applicable
-API-equivalent evaluation is explicitly counted as unpriced, not reported as
-zero cost. A single SQL statement derives the detail page and its totals from
+evaluation for the selected metric is explicitly counted as unpriced, not
+reported as zero cost. A single SQL statement derives the detail page and its totals from
 the same snapshot; usage and costs are separate reads. If ingestion changes
 the report between clicks, offset pages and totals can shift. No historical
 snapshot, shared snapshot between metrics, or stable cross-click export is

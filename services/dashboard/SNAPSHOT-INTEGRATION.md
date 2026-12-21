@@ -27,8 +27,11 @@ minutes. Do not overlap jobs or replay a backlog after sleep:
 
 1. Freeze `captured_at` and derive the current ICT month. Read the two report
    routes `/v1/dashboard/usage` and `/v1/dashboard/costs`, model grouping,
-   page 1, with the existing exact official wire schema, matching window and
-   metrics, under strict time and streamed byte bounds. Do not accept redirected
+   page 1, with the existing exact official wire schema and matching window,
+   under strict time and streamed byte bounds. Usage keeps the explicit
+   `metric=api_equivalent` selector; the costs report selects
+   `metric=api_estimate` and must echo that metric. The two metrics are never
+   combined. Do not accept redirected
    responses or use a write/admin credential. The source API remains independently
    configured; verify its dedicated scope before launching the publisher.
 2. Call `projectSnapshot(month, capturedAt, usage, costs)` in

@@ -29,7 +29,7 @@ fixture.push(
 
 const order=(a,b)=>a===b?0:a===null?1:b===null?-1:a<b?-1:1;
 const add=(a,b)=>b==null?a:((a==null?0n:BigInt(a))+BigInt(b)).toString();
-function model(kind,group) {
+function model(kind,group,metric="api_equivalent") {
   const totals = kind==="usage"?{usage_events:"0",input_tokens:null,output_tokens:null}:{unpriced_events:"0"};
   const grouped=new Map();
   const visible=fixture.filter(e=>e.day.startsWith("2026-11-")&&e.kind==="model.request.finished");
@@ -42,7 +42,7 @@ function model(kind,group) {
       }
       grouped.set(group_key,rec);
     } else {
-      const priced=e.status==="priced"&&e.metric!=="api_estimate";
+      const priced=e.status==="priced"&&e.metric===metric;
       const currency=priced?e.currency:null, key=JSON.stringify([group_key,currency]);
       const rec=grouped.get(key)??{group_key,project_label,currency,priced_events:"0",unpriced_events:"0",known_amount:null};
       const count=priced?"priced_events":"unpriced_events";
@@ -61,10 +61,10 @@ const adapter=(mutate=s=>s)=>({query(){throw Error("dashboard must use read-only
     await tx.exec("SET TRANSACTION READ ONLY; SET LOCAL statement_timeout = '4000ms';");
     return (await tx.query(mutate(s),p)).rows;
   })});
-async function property(db,kind,group,pages) {
-  const expected=model(kind,group);
+async function property(db,kind,group,pages,metric="api_equivalent") {
+  const expected=model(kind,group,metric);
   for (const page of pages) {
-    const got=await dashboardReport(db,kind,{...range,group,page});
+    const got=await dashboardReport(db,kind,{...range,group,page,metric});
     assert.deepEqual(got,{page,has_more:page*100<expected.rows.length,totals:expected.totals,
       rows:expected.rows.slice((page-1)*100,page*100)});
   }
@@ -85,27 +85,29 @@ try {
   await db.query(`INSERT INTO current_cost_evaluations SELECT id,currency,status,metric,
     CASE WHEN status='priced' THEN 1 END FROM ${events} WHERE status<>'missing'`,[data]);
   let states=0;
-  for(const kind of ["usage","costs"]) for(const group of ["model","project","day"]) {
-    const pages=Array.from({length:Math.ceil(model(kind,group).rows.length/100)+1},(_,i)=>i+1);
-    await property(adapter(),kind,group,pages);
+  for(const kind of ["usage","costs"]) for(const group of ["model","project","day"])
+  for(const metric of kind==="usage"?["api_equivalent"]:["api_equivalent","api_estimate"]) {
+    const pages=Array.from({length:Math.ceil(model(kind,group,metric).rows.length/100)+1},(_,i)=>i+1);
+    await property(adapter(),kind,group,pages,metric);
     states+=pages.length;
   }
   const [budget]=await adapter().dashboardQuery("SELECT current_setting('transaction_read_only') AS readonly, current_setting('statement_timeout') AS timeout",[]);
   assert.deepEqual(budget,{readonly:"on",timeout:"4s"});
   const [outside]= (await db.query("SELECT current_setting('transaction_read_only') AS readonly, current_setting('statement_timeout') AS timeout")).rows;
   assert.deepEqual(outside,{readonly:"off",timeout:"0"});
-  for(const [before,after,kind,group,page] of [
+  for(const [before,after,kind,group,page,metric] of [
     ["LIMIT $4 OFFSET $5","LIMIT $4 OFFSET ($5*0)","usage","model",2],
     ["FROM grouped) AS totals","FROM paged) AS totals","usage","project",1],
     ["FROM grouped) AS totals","FROM paged) AS totals","costs","project",1],
     ["LEFT JOIN current_cost_evaluations","JOIN current_cost_evaluations","costs","day",1],
     ['currency COLLATE "C" NULLS LAST','currency COLLATE "C" DESC NULLS FIRST',"costs","model",1],
+    ["(c.metric=$7 OR c.metric IS NULL)","(c.metric='api_equivalent' OR c.metric IS NULL)","costs","model",1,"api_estimate"],
   ]) {
     let changed=false;
     await assert.rejects(property(adapter(s=>{
       changed=s.includes(before); return s.replaceAll(before,after);
-    }),kind,group,[page]),assert.AssertionError);
+    }),kind,group,[page],metric),assert.AssertionError);
     assert.equal(changed,true);
   }
-  console.log(`Dashboard SQL: ${states} page states over 1,108 synthetic events, five rejected controls, read-only and 4s timeout local to transaction.`);
+  console.log(`Dashboard SQL: ${states} page states over 1,108 synthetic events, six rejected controls, read-only and 4s timeout local to transaction.`);
 } finally {await db.close();}

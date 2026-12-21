@@ -87,11 +87,28 @@ describe('private dashboard-only capability',()=>{
     expect(dashboardQuery.mock.calls[0]?.[0]).not.toMatch(/currency|cost_evaluations/);
     expect(dashboardQuery.mock.calls[1]?.[0]).toMatch(/LEFT JOIN current_cost_evaluations[\s\S]+GROUP BY 1,2/);
     expect(dashboardQuery.mock.calls[0]?.[1]).toEqual([from,to,timezone,101,0,false]);
-    expect(dashboardQuery.mock.calls[1]?.[1]).toEqual([from,to,timezone,101,0,false]);
+    expect(dashboardQuery.mock.calls[1]?.[1]).toEqual([from,to,timezone,101,0,false,'api_equivalent']);
     expect(dashboardQuery).toHaveBeenCalledTimes(3);
     expect(query).not.toHaveBeenCalled();
     expect((await send(`/v1/dashboard/usage?${filters}&page=2`)).status).toBe(200);
     expect(dashboardQuery.mock.lastCall?.[1]).toEqual([from,to,timezone,101,100,false]);
+  });
+  test('cost summaries select the requested metric without mixing',async()=>{
+    const {send,dashboardQuery}=await fixture();
+    const estimate=new URLSearchParams(filters); estimate.set('metric','api_estimate');
+    const usage=await send(`/v1/dashboard/usage?${estimate}`);
+    expect(usage.status).toBe(403);
+    expect(dashboardQuery).not.toHaveBeenCalled();
+    const cost=await send(`/v1/dashboard/costs?${estimate}`);
+    expect(cost.status).toBe(200);
+    expect(await cost.json()).toMatchObject({schema_version:1,metric:'api_estimate',from,to,timezone,
+      coverage:'received_events_only',page:1,has_more:false});
+    expect(dashboardQuery).toHaveBeenCalledTimes(1);
+    expect(dashboardQuery.mock.calls[0]?.[0]).toContain('c.metric=$7');
+    expect(dashboardQuery.mock.calls[0]?.[1]).toEqual([from,to,timezone,101,0,false,'api_estimate']);
+    const invalid=new URLSearchParams(filters); invalid.set('metric','actual');
+    expect((await send(`/v1/dashboard/costs?${invalid}`)).status).toBe(403);
+    expect(dashboardQuery).toHaveBeenCalledTimes(1);
   });
   test('a malformed database projection fails closed',async()=>{
     const {send,query,dashboardQuery}=await fixture();

@@ -39,8 +39,10 @@ Only these fixed local GET routes are admitted:
 - `/v1/dashboard/costs`
 
 Both require exact start/end for **the current Vietnam calendar month**,
-`group_by=model`, `metric=api_equivalent`, `timezone=Asia/Ho_Chi_Minh`,
-and explicit `page=1`. Positively known publisher command-line mode is
+`group_by=model`, `timezone=Asia/Ho_Chi_Minh`, and explicit `page=1`. Usage
+requires `metric=api_equivalent` as its selector; costs require
+`metric=api_estimate`. Any other metric for that route is denied. Positively
+known publisher command-line mode is
 `--isolated-source` (`http://127.0.0.1:8789`). Bodies, extra/duplicate query
 inputs, other routes, prior months, projects, raw records, health and writes
 are denied. The actual Agent Ops handler independently authenticates the
@@ -85,8 +87,8 @@ activate the Windows executable, read any local Vault or production
 configuration, verify the managed Neon endpoint, or establish production
 latency/headroom. No general-purpose database writes are tested.
 
-Local candidate receipt: **PASS**, 3,456 modeled authority/route/query/auth
-states, five intended negative controls, and a no-queue overlap witness.
+Local candidate receipt: **PASS**, 3,744 modeled authority/route/query/auth
+states, six intended negative controls, and a no-queue overlap witness.
 Native PostgreSQL 17.12 fixture: two successful guarded reports, server-side
 write denial (`25006`), startup-probe rollback into the read-write session default, and guard rejection outside a read-only transaction. Seven independent fault and success traces verify the pinned BEGIN / guard / timeout / report / cleanup order.
 No Windows/Vault/Neon acceptance was performed in these offline checks.

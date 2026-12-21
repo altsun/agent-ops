@@ -16,7 +16,7 @@ const q = (overrides={})=>"?"+new URLSearchParams({...edges,metric:"api_equivale
 const paths=[["/v1/dashboard/usage",true],["/v1/dashboard/costs",true],["/v1/dashboard/projects",false],
   ["/healthz",false],["/v1/events/batch",false],["/v1/admin/config",false],["/v1/fake/../dashboard/usage",false],
   ["http://127.0.0.1:8789/v1/dashboard/usage",false]];
-const query=[ [q(),true], [q(prior),false], [q({group_by:"day"}),false], [q({group_by:"project"}),false],
+const query=[ [q(),true], [q({metric:"api_estimate"}),true], [q(prior),false], [q({group_by:"day"}),false], [q({group_by:"project"}),false],
   [q({metric:"actual"}),false],[q({timezone:"UTC"}),false],[q({page:"2"}),false],[q({page:"01"}),false],
   [q().replace("&page=1",""),false],[q()+"&page=1",false],[q()+"&device_id=anything",false],
   [q({from:"2026-12-31T17:00:01.000Z"}),false] ];
@@ -40,7 +40,9 @@ const counts={200:0,400:0,401:0,404:0,405:0};
 const {handle,calls}=readHandler();
 for(const method of ["GET","POST","HEAD"]) for(const [origin,address,correctAuthority] of authorities)
 for(const [path,correctPath] of paths) for(const [search,correctQuery] of query) for(const [auth,known] of tokens) {
-  const expected=!correctAuthority?404:method!=="GET"?405:!correctPath?404:!correctQuery?400:!known?401:200;
+  const targetMetric=new URLSearchParams(search.slice(1)).get("metric");
+  const expectedMetric=path.endsWith("/usage")?"api_equivalent":"api_estimate";
+  const expected=!correctAuthority?404:method!=="GET"?405:!correctPath?404:!correctQuery||targetMetric!==expectedMetric?400:!known?401:200;
   const before=calls.length;
   const response=await handle({method,target:path+search,address,headers:{
     host:origin,authorization:auth===undefined?undefined:"Bearer "+auth,
@@ -52,9 +54,10 @@ for(const [path,correctPath] of paths) for(const [search,correctQuery] of query)
   assert.ok(!body.includes(token) && !body.includes("wrong-synthetic-source"));
   if(expected===200) {
     const output=JSON.parse(body);
-    assert.equal(output.metric,path.endsWith("/usage")?"usage":"api_equivalent");
+    assert.equal(output.metric,path.endsWith("/usage")?"usage":"api_estimate");
     assert.deepEqual([output.from,output.to,output.page,output.coverage],[edges.from,edges.to,1,"received_events_only"]);
-    assert.deepEqual(calls.at(-1).params,[edges.from,edges.to,"Asia/Ho_Chi_Minh",101,0,false]);
+    assert.deepEqual(calls.at(-1).params,[edges.from,edges.to,"Asia/Ho_Chi_Minh",101,0,false,
+      ...(path.endsWith("/usage")?[]:["api_estimate"])]);
   }
   counts[expected]++;
 }
@@ -97,8 +100,10 @@ for(const [before,after,req,denial] of [
   ['method!=="GET"','false',{...good,method:"POST"},405],
   ['permission.from!==current.from','false || permission.from!==current.from && permission.to===current.to',
      {...good,target:paths[0][0]+q(prior)},400],
-  ['permission.page!==1 || url.searchParams.get("page")!=="1"','false',
+  ['permission.page!==1 || permission.metric!==expectedMetric ||\n      url.searchParams.get("page")!=="1"','permission.metric!==expectedMetric',
     {...good,target:paths[0][0]+q({page:"2"})},400],
+  ['permission.metric!==expectedMetric','false',
+    {...good,target:"/v1/dashboard/costs"+q(),headers:{...good.headers}},400],
 ]) {
   // The prior-window mutation removes both versioned edges so the test proves
   // genuine reachability within the broader existing dashboard policy.
@@ -128,7 +133,7 @@ const fake=rows=>({query:async()=>({rows})});
 await verifyReadOnly(fake([{readonly_actual:"on"}]));
 for(const rows of [[],[{readonly_actual:"off"}],[{readonly_actual:"on"},{readonly_actual:"off"}]])
   await assert.rejects(verifyReadOnly(fake(rows)),/snapshot_source_not_read_only/);
-console.log("Source listener:",counts,"; 5 rejected route/admission mutants, TLS/read-only controls, no queue.");
+console.log("Source listener:",counts,"; 6 rejected route/admission mutants, TLS/read-only controls, no queue.");
 
 // Independent trace oracle: one leased client, explicit server mode proof,
 // local timeout, and cleanup. Failures cannot reach the report statement.
