@@ -1,0 +1,6 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+  "name": "agentops-portable-hook-preview",
+  "version": "0.1.0",
+  "description": "Inert until explicitly loaded: synthetic-only portable SessionStart contract preview."
+}
