@@ -4,3 +4,5 @@ Follow docs/agent-ops-implementation-spec.md and IMPLEMENTATION_PLAN.md. Keep co
 
 Follow catalog/rules/core/git.md and catalog/rules/core/verification.md for
 changes here. See verification/provenance/README.md for release checks.
+
+Follow [the CodeRabbit PR review rule](catalog/rules/core/coderabbit.md) when creating a pull request.

@@ -1,17 +1,14 @@
-# Optional second opinion on a pull request
+# Manual CodeRabbit review
 
-Codex remains the normal reviewer. Once the CodeRabbit GitHub App is enabled for
-only the public altsun/agent-ops repository, use `@coderabbitai review` on an
-individual ready PR when you want an extra opinion. Start with one substantial
-PR. No automatic analysis on open or push, no merge check, and no automatic
-approval or code fix are intended. Do not install on all repositories or on
-private/company repositories as part of this setup.
+Codex remains the normal reviewer. For agent-created PRs, follow the canonical
+[CodeRabbit review rule](../catalog/rules/core/coderabbit.md) for the required
+manual request, eligibility, deduplication, and follow-up. The app remains
+manual-only; no provider-side auto-review, merge check, approval, or fix is
+being enabled. A repo rule is an instruction for agents, not GitHub enforcement.
 
-The plan is CodeRabbit's free public-repository tier, not a paid subscription.
-Before installing, merge the manual-only defaults and verify the application
-presents an explicit repository-only permission scope. Verify afterwards that
-a regular PR does not auto-trigger a review and an explicit request does.
-The configuration check does not certify hosted behavior or service-side overrides.
+Use the existing repository-scoped integration and verified no-extra-cost
+allowance. The local YAML does not certify hosted behavior, rate limits, or
+service-side overrides.
 
 References: [CodeRabbit for open source](https://www.coderabbit.ai/oss) and
 [configuration reference](https://docs.coderabbit.ai/reference/configuration).
