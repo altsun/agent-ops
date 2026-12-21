@@ -8,12 +8,14 @@ Host launch token and never writes the invitation credential to disk.
 from __future__ import annotations
 
 import ipaddress
+import json
 import os
 import re
 import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -37,6 +39,7 @@ _URL_RE = re.compile(r"https?://\S+")
 _ANSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 _TOKEN_QUERY_RE = re.compile(r"([?&]token=)[^&\s\"']+", re.IGNORECASE)
 PHONE_STATE_DIRNAME = "agentops-phone"
+_WORKSPACE_STORE_VERSION = 2
 
 
 class DshConnectError(RuntimeError):
@@ -55,6 +58,15 @@ class QrTicket:
     id: str
     url: str
     lifetime_ms: int
+
+
+@dataclass(frozen=True)
+class WorkspaceMirrorResult:
+    """Outcome of importing the Desktop workspace list into the phone store."""
+
+    total: int = 0
+    added: int = 0
+    problem: str | None = None
 
 
 def validate_connect_host(host: str) -> str:
@@ -147,6 +159,11 @@ def _desktop_launch(dsh_command: Path, web_args: list[str]) -> LaunchCommand | N
     )
 
 
+def _dsh_home() -> Path:
+    configured = os.environ.get("DSH_HOME", "").strip()
+    return Path(configured).expanduser() if configured else Path.home() / ".dsh"
+
+
 def phone_state_root() -> Path:
     """Return the private session/workspace store for the phone-facing Host.
 
@@ -156,13 +173,233 @@ def phone_state_root() -> Path:
     same Session cannot see that writer and synthesizes an interrupted turn,
     which is shown as "Task stopped" while the original Host keeps running.
     """
-    configured = os.environ.get("DSH_HOME", "").strip()
-    home = Path(configured).expanduser() if configured else Path.home() / ".dsh"
-    return home / PHONE_STATE_DIRNAME
+    return _dsh_home() / PHONE_STATE_DIRNAME
+
+
+def _empty_workspace_store() -> dict[str, Any]:
+    return {
+        "unit": {"name": "workspace", "version": _WORKSPACE_STORE_VERSION},
+        "global": {
+            "initialized": True,
+            "workspaceIds": [],
+            "archivedSessionIds": [],
+            "pinnedSessionIds": [],
+        },
+        "tables": {"workspaces": {}},
+    }
+
+
+def _read_workspace_store(store_path: Path) -> dict[str, Any]:
+    """Parse the one workspace unit shape DSH 0.3.0-rc.4 persists.
+
+    Any deviation makes the caller skip the mirror instead of writing a store
+    the Host would reject at startup.  Error text stays generic: it is shown
+    in the terminal and must not echo local paths or session identifiers.
+    """
+    try:
+        raw: Any = json.loads(store_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError):
+        raise ValueError("workspace store is unreadable") from None
+    if not isinstance(raw, dict):
+        raise ValueError("workspace store is not an object")
+    unit = raw.get("unit")
+    if (
+        not isinstance(unit, dict)
+        or unit.get("name") != "workspace"
+        or unit.get("version") != _WORKSPACE_STORE_VERSION
+    ):
+        raise ValueError("workspace store has an unsupported format")
+    state = raw.get("global")
+    tables = raw.get("tables")
+    if not isinstance(state, dict) or not isinstance(tables, dict):
+        raise ValueError("workspace store is incomplete")
+    if not isinstance(state.get("initialized"), bool):
+        raise ValueError("workspace store has an invalid initialized flag")
+    if state.get("pendingMutation") is not None:
+        raise ValueError("workspace store has an unfinished mutation")
+    default_id = state.get("defaultWorkspaceId")
+    if default_id is not None and not isinstance(default_id, str):
+        raise ValueError("workspace store has an invalid default workspace")
+    ids = state.get("workspaceIds")
+    workspaces = tables.get("workspaces")
+    if not isinstance(ids, list) or not all(isinstance(item, str) for item in ids):
+        raise ValueError("workspace store has an invalid order")
+    if len(set(ids)) != len(ids):
+        raise ValueError("workspace store repeats a workspace id")
+    if not isinstance(workspaces, dict):
+        raise ValueError("workspace store has no workspace table")
+    if set(ids) != set(workspaces):
+        raise ValueError("workspace store order does not match its records")
+    for key in ("archivedSessionIds", "pinnedSessionIds"):
+        value = state.get(key, [])
+        if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+            raise ValueError("workspace store has invalid session sets")
+    paths: set[str] = set()
+    sessions: set[str] = set()
+    for workspace_id, record in workspaces.items():
+        if not isinstance(workspace_id, str) or not isinstance(record, dict):
+            raise ValueError("workspace store has an invalid record")
+        record_path = record.get("path")
+        title = record.get("title")
+        member_ids = record.get("sessionIds")
+        created_at = record.get("createdAt")
+        updated_at = record.get("updatedAt")
+        if (
+            not isinstance(record_path, str)
+            or not record_path
+            or not isinstance(title, str)
+            or not isinstance(member_ids, list)
+            or not all(isinstance(item, str) for item in member_ids)
+            or not isinstance(created_at, str)
+            or not isinstance(updated_at, str)
+        ):
+            raise ValueError("workspace store has an invalid record")
+        if record_path in paths:
+            raise ValueError("workspace store repeats a path")
+        paths.add(record_path)
+        for session_id in member_ids:
+            if session_id in sessions:
+                raise ValueError("workspace store repeats a session")
+            sessions.add(session_id)
+    return raw
+
+
+def _atomic_workspace_write(path: Path, document: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp_name = tempfile.mkstemp(prefix=".workspace.", suffix=".tmp", dir=path.parent)
+    temp = Path(temp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
+            json.dump(document, stream, ensure_ascii=False, indent=2)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp, path)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def mirror_desktop_workspaces(root: Path | None = None) -> WorkspaceMirrorResult:
+    """Seed the phone workspace list with the Desktop project directories.
+
+    DSH has no cross-process locking for its workspace unit, so the phone Host
+    must keep its own store.  This imports only project metadata (path, title,
+    timestamps), with an empty phone-local session account for each new row.
+    Desktop session membership, archived sets, and pins are never copied: phone
+    conversations therefore stay phone-only while every Desktop workspace is
+    selectable.  Existing phone records keep their id and session membership;
+    their title follows Desktop, and phone-only entries stay after the Desktop
+    order.  A Desktop removal is not propagated.  The phone store is replaced
+    atomically and left untouched when either document is unavailable or
+    invalid.
+    """
+    state = (root if root is not None else phone_state_root()).expanduser().resolve()
+    source = state.parent / "storages" / "workspace.json"
+    if not source.is_file():
+        return WorkspaceMirrorResult()
+    try:
+        desktop = _read_workspace_store(source)
+    except (OSError, ValueError):
+        return WorkspaceMirrorResult(problem="Desktop workspace store could not be read")
+    target = state / "storages" / "workspace.json"
+    if target.exists():
+        try:
+            phone = _read_workspace_store(target)
+        except (OSError, ValueError):
+            return WorkspaceMirrorResult(problem="phone workspace store could not be read")
+    else:
+        phone = _empty_workspace_store()
+
+    desktop_state = desktop["global"]
+    desktop_table = desktop["tables"]["workspaces"]
+    phone_state = phone["global"]
+    phone_table = phone["tables"]["workspaces"]
+    phone_order = list(phone_state["workspaceIds"])
+    by_path = {record["path"]: workspace_id for workspace_id, record in phone_table.items()}
+    desktop_to_phone: dict[str, str] = {}
+    merged_order: list[str] = []
+    added = 0
+    changed = False
+    for desktop_id in desktop_state["workspaceIds"]:
+        record = desktop_table[desktop_id]
+        path = record["path"]
+        phone_id = by_path.get(path)
+        if phone_id is None:
+            phone_id = desktop_id if desktop_id not in phone_table else str(uuid.uuid4())
+            phone_table[phone_id] = {
+                "path": path,
+                "title": record["title"],
+                "sessionIds": [],
+                "createdAt": record["createdAt"],
+                "updatedAt": record["updatedAt"],
+            }
+            by_path[path] = phone_id
+            added += 1
+            changed = True
+        elif phone_table[phone_id]["title"] != record["title"]:
+            phone_table[phone_id]["title"] = record["title"]
+            changed = True
+        desktop_to_phone[desktop_id] = phone_id
+        if phone_id not in merged_order:
+            merged_order.append(phone_id)
+    for phone_id in phone_order:
+        if phone_id not in merged_order:
+            merged_order.append(phone_id)
+    for phone_id in phone_table:
+        if phone_id not in merged_order:
+            merged_order.append(phone_id)
+    if merged_order != phone_order:
+        phone_state["workspaceIds"] = merged_order
+        changed = True
+    if not phone_state["initialized"]:
+        phone_state["initialized"] = True
+        changed = True
+    if not phone_state.get("defaultWorkspaceId"):
+        desktop_default = desktop_state.get("defaultWorkspaceId")
+        if isinstance(desktop_default, str) and desktop_default in desktop_to_phone:
+            phone_state["defaultWorkspaceId"] = desktop_to_phone[desktop_default]
+            changed = True
+    total = len(desktop_state["workspaceIds"])
+    if not changed:
+        return WorkspaceMirrorResult(total=total, added=0)
+    try:
+        _atomic_workspace_write(target, phone)
+    except OSError:
+        return WorkspaceMirrorResult(problem="phone workspace store could not be written")
+    return WorkspaceMirrorResult(total=total, added=added)
+
+
+@dataclass
+class _PhoneStateClaim:
+    retain: bool = False
+
+
+@contextmanager
+def _claim_phone_state(root: Path) -> Iterator[_PhoneStateClaim]:
+    """Hold exclusive ownership across setup, mirroring and supervised Host lifetime."""
+    marker = root / ".host-active"
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+        marker.mkdir()  # Exclusive on a local filesystem; never steal a prior claim.
+    except FileExistsError as exc:
+        raise DshConnectError(
+            "Phone state is already in use or a prior Host did not shut down cleanly."
+        ) from exc
+    except OSError as exc:
+        raise DshConnectError("Phone state could not be reserved.") from exc
+    claim = _PhoneStateClaim()
+    try:
+        yield claim
+    finally:
+        if not claim.retain:
+            try:
+                marker.rmdir()
+            except OSError as exc:
+                raise DshConnectError("Phone state reservation could not be released.") from exc
 
 
 def prepare_phone_overlay(root: Path | None = None) -> Path:
-    """Create ``cordis.patch.yml`` isolating Sessions and workspaces for the phone Host.
+    """Create ``cordis.patch.yml`` giving the phone Host its own mutable roots.
 
     Only the two mutable roots shared by every DSH Host are redirected.  The
     profile, credentials, skills and caches under the real DSH home stay in
@@ -182,8 +419,8 @@ def prepare_phone_overlay(root: Path | None = None) -> Path:
     ]
     overlay = state / "cordis.patch.yml"
     overlay.write_text(
-        "# Generated by `agentops dsh-qr`: keep phone Sessions and workspaces\n"
-        "# separate from other DSH Hosts that share this DSH_HOME.\n"
+        "# Generated by `agentops dsh-qr`: keep phone Sessions and mutable\n"
+        "# storage separate from other DSH Hosts that share this DSH_HOME.\n"
         + yaml.safe_dump(rows, sort_keys=False, allow_unicode=True),
         encoding="utf-8",
     )
@@ -576,25 +813,42 @@ def run_dsh_qr(
     emit = out if out is not None else (lambda text: print(text, flush=True))
     selected_host = validate_connect_host(host if host is not None else default_lan_ipv4())
     command = find_dsh(dsh)
-    phone_overlay = prepare_phone_overlay()
-    launch = build_launch(command, selected_host, port, patch=phone_overlay)
-    with DshWebHost(launch, startup_timeout=startup_timeout) as server:
-        assert server.base_url is not None
-        emit(f"DeepSeek Harness web is running at {server.base_url}")
-        emit(
-            "Phone Sessions and workspaces use their own store: "
-            f"{phone_overlay.parent}. Desktop Sessions are not attached to this Host."
-        )
-        with _open_owner_client(server.token_url()) as client:
-            _offer_phone_login(
-                client,
-                server.base_url,
-                emit=emit,
-                sleep=sleep,
-                qr_style=resolved_style,
-                show_link=show_link,
-                server_running=lambda: server.poll() is None,
-            )
-        while server.poll() is None:
-            sleep(0.5)
-        raise DshConnectError(f"DSH web stopped (code {server.poll()}).")
+    root = phone_state_root().expanduser().resolve()
+    with _claim_phone_state(root) as claim:
+        phone_overlay = prepare_phone_overlay(root)
+        mirrored = mirror_desktop_workspaces(root)
+        launch = build_launch(command, selected_host, port, patch=phone_overlay)
+        server = DshWebHost(launch, startup_timeout=startup_timeout)
+        claim.retain = True
+        try:
+            with server:
+                assert server.base_url is not None
+                emit(f"DeepSeek Harness web is running at {server.base_url}")
+                emit(
+                    "Phone Sessions use their own store: "
+                    f"{phone_overlay.parent}. Desktop Sessions are not attached to this Host."
+                )
+                if mirrored.problem is not None:
+                    emit(f"Desktop workspaces were not synced: {mirrored.problem}.")
+                elif mirrored.total:
+                    emit(
+                        f"Phone lists {mirrored.total} Desktop workspace(s). "
+                        "Phone conversations stay separate from Desktop."
+                    )
+                with _open_owner_client(server.token_url()) as client:
+                    _offer_phone_login(
+                        client,
+                        server.base_url,
+                        emit=emit,
+                        sleep=sleep,
+                        qr_style=resolved_style,
+                        show_link=show_link,
+                        server_running=lambda: server.poll() is None,
+                    )
+                while server.poll() is None:
+                    sleep(0.5)
+                raise DshConnectError(f"DSH web stopped (code {server.poll()}).")
+        finally:
+            # Do not open a second writer if startup/teardown left the child alive.
+            if server.proc is None or server.poll() is not None:
+                claim.retain = False
