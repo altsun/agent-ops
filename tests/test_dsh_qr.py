@@ -454,10 +454,19 @@ def test_cli_dsh_qr_forwards_options(monkeypatch):
     }
 
 
+def _help_has_qr_options(output: str) -> bool:
+    # Rich may color the "--" prefix separately when GITHUB_ACTIONS forces color.
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", output)
+    return all(
+        re.search(rf"(?<![\w-]){re.escape(option)}(?![\w-])", plain) is not None
+        for option in ("--qr-style", "--show-link")
+    )
+
+
 def test_cli_dsh_qr_help_and_error_handling(monkeypatch):
     help_result = runner.invoke(cli.app, ["dsh-qr", "--help"])
     assert help_result.exit_code == 0
-    assert "--qr-style" in help_result.output and "--show-link" in help_result.output
+    assert _help_has_qr_options(help_result.output), help_result.output
 
     def fail(**kwargs: Any) -> None:
         raise DshConnectError("synthetic failure")
