@@ -18,7 +18,7 @@ TYPES = ("opened", "synchronize", "reopened")
 GUARD = ("github.repository == 'altsun/agent-ops' && "
          "github.event.pull_request.head.repo.full_name == github.repository")
 CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
-NODE = "actions/setup-node@820762786026740c76f36085b0efc47a31fe5020"
+NODE = "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce"
 BENCHMARK = ('node --import tsx verification/dashboard-load/benchmark.mjs '
              '"--pg-bin=$pg_bin" > "$receipt" || status=$?')
 PROPAGATE = 'if test "$status" -ne 0; then exit "$status"; fi'
@@ -260,6 +260,10 @@ def main():
         ("repository isolation", lambda d: d["jobs"]["disposable-postgres"].update({"if": "true"})),
         ("standard bounded runner", lambda d: d["jobs"]["disposable-postgres"].update({"runs-on": "self-hosted"})),
         ("checkout pin/credentials", lambda d: d["jobs"]["disposable-postgres"]["steps"][0]["with"].update({"persist-credentials": True})),
+        ("Node pin/cache", lambda d: d["jobs"]["disposable-postgres"]["steps"][1].update({"uses": "actions/setup-node@v7.2.0"})),
+        ("Node pin/cache", lambda d: d["jobs"]["disposable-postgres"]["steps"][1].update({"uses": "actions/setup-node@820762786026740c76f36085b0efc47a31fe5020"})),
+        ("Node pin/cache", lambda d: d["jobs"]["disposable-postgres"]["steps"][1]["with"].update({"node-version": "24"})),
+        ("Node pin/cache", lambda d: d["jobs"]["disposable-postgres"]["steps"][1]["with"].update({"package-manager-cache": True})),
         ("benchmark failure propagates", edit_script(lambda s: s.replace('exit "$status"', "exit 0"))),
         ("receipt fence", edit_script(lambda s: s.replace(".measurement_valid == true", ".measurement_valid != false"))),
         ("single real benchmark", edit_script(lambda s: s.replace(BENCHMARK, "# " + BENCHMARK))),
