@@ -130,3 +130,54 @@ non-generation spans. Both CLI versions produced this duplicate.
 Exporter attribute mapping, cross-span correlation and proven attempt
 identity remain open in
 [issue #93](https://github.com/altsun/agent-ops/issues/93).
+
+## Follow-up (2026-12-22): native mapping and attempt identity
+
+The captured payloads and the pinned upstream Codex 0.177.4 source
+(`codex-rs/core/src/hook_runtime/sampling.rs` at
+`50c90d2e9294930c2a5ee77eb106498f1e2a096e`) establish the following contract.
+
+- `SamplingRequest` generates one `request_id` per generation and increments a
+  one-based `attempt_number` for each opened response stream. A two-request
+  turn produced two different `request_id` values with the same `turn_id` and
+  `attempt_number = 1`, matching that source. `agentops-capture codex` now
+  records `native_attempt_id = "<request_id>.<attempt_number>"` when both
+  fields are present and valid; missing/malformed fields remain null. Older
+  builds such as the 0.164.0-alpha.11.1 fixture omit both fields.
+- The native trace usage keys now mapped by `otlp_preview.py` are
+  `gen_ai.usage.cache_read.input_tokens`,
+  `gen_ai.usage.cache_write.input_tokens` and
+  `codex.usage.reasoning_output_tokens`, alongside the unchanged
+  `gen_ai.usage.input_tokens` and `gen_ai.usage.output_tokens`. The original
+  preview fixture names remain accepted only when they agree with any alias
+  also present.
+- The candidate `handle_responses` span's resolvable chain is `receiving_stream`
+  -> `try_run_sampling_request` -> `run_sampling_request` -> optional `run_turn`.
+  `turn_id` and `model` are on both sampling-request spans; `conversation.id`
+  and `turn.id` are on `run_turn` when that span is in the same batch, and on
+  the `codex.sampling` child of `try_run_sampling_request` in every captured
+  batch where `run_turn` was absent. Only this observed chain and child may
+  contribute session/turn/model attributes; other spans in the trace (for
+  example `codex.exec`, `get_model_info`) are ignored. Conflicting values on
+  the correlated spans are rejected as ambiguous.
+- A duplicate `thread.id` on `codex.exec` (or any non-attribution key on a
+  non-generation span) no longer rejects the whole payload. A duplicate or
+  conflicting key that the mapping actually uses still fails closed.
+- The native exporter still does not emit a shared attempt identity. No
+  `request_id`, `response_id`, `attempt_number` or attempt ID occurs in the
+  captured traces or logs. The `attempt` attribute on `codex.api_request`
+  events/logs was `0` for two distinct sampling requests in one turn; it is an
+  HTTP retry index, not a generation or attempt ID. Native spans also carry no
+  `gen_ai.provider.name`, so a native-shaped OTLP usage span is counted as
+  excluded (not raised), never attributed or reconciled with a hook attempt.
+- The `codex.sse_event` log records carry `conversation.id`, `model` and the
+  snake_case token counters under mixed string/int scalar types, but no
+  request/attempt identity and empty trace/span IDs. The preview does not
+  consume them; accepting them would add an independent double-count path
+  without a proven per-attempt join.
+
+Outcome: real exporter names, the observed cross-span rule and hook attempt
+identity are implemented and fixture-tested. Native OTLP usage remains excluded
+from attribution because Codex does not export an identity that can be joined
+to the hook's `(request_id, attempt_number)`. That is a deliberate fail-closed
+result, not a claim of cross-source reconciliation or production billing.

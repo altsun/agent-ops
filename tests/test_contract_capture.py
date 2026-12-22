@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from jsonschema import ValidationError
 
-from agentops.capture import codex_model_provider, native_usage, normalize_native
+from agentops.capture import codex_model_provider, native_attempt_id, native_usage, normalize_native
 from agentops.contract import canonical, validate_event
 from agentops.settings import Settings, save_settings
 from agentops.storage import Outbox
@@ -83,6 +83,62 @@ def test_native_allowlist_usage_mapping(tmp_path, event):
     assert "PRIVATE" not in wire and str(tmp_path) not in wire and "token_usage" not in wire
     raw["hook_event_name"] = "Stop"
     assert normalize_native(raw, event["device_id"])["usage"] is None
+
+
+def _write_manifest(tmp_path, event):
+    (tmp_path / ".agentops.yaml").write_text(
+        f"schema_version: 1\nproject:\n  id: {event['project_id']}\n  slug: test\n",
+        encoding="utf-8",
+    )
+
+
+def test_native_attempt_identity_uses_generation_and_attempt_pair(tmp_path, event):
+    _write_manifest(tmp_path, event)
+    raw = json.loads(
+        Path("tests/fixtures/codex-post-model-request.json").read_text()
+    )["payload"]
+    raw = {**raw, "cwd": str(tmp_path), "session_id": "session", "turn_id": "turn",
+           "request_id": "07f1f538-d904-4bca-bb6f-6f9322b5ce67", "attempt_number": 1,
+           "prompt": "PRIVATE_PROMPT"}
+    normalized = normalize_native(raw, event["device_id"])
+    assert normalized["native_attempt_id"] == "07f1f538-d904-4bca-bb6f-6f9322b5ce67.1"
+    assert "PRIVATE_PROMPT" not in canonical(normalized)
+    validate_event(normalized)
+    # A retry keeps the generation but names a different attempt.
+    retry = normalize_native({**raw, "attempt_number": 2}, event["device_id"])
+    assert retry["native_attempt_id"] == "07f1f538-d904-4bca-bb6f-6f9322b5ce67.2"
+    assert retry["native_attempt_id"] != normalized["native_attempt_id"]
+    # A second sampling request in the same turn gets its own generation ID.
+    other = normalize_native({**raw, "request_id": "ae0c668b-b0cf-4e4e-9136-917dccd3a924"},
+                             event["device_id"])
+    assert other["native_attempt_id"] == "ae0c668b-b0cf-4e4e-9136-917dccd3a924.1"
+
+
+@pytest.mark.parametrize("change", [
+    {"request_id": None}, {"attempt_number": None}, {"request_id": ""},
+    {"request_id": "has space"}, {"request_id": "C:/Users/synthetic/private"},
+    {"attempt_number": 0}, {"attempt_number": -1}, {"attempt_number": True},
+    {"attempt_number": "1"}, {"attempt_number": 1.0}, {"request_id": "r" * 127},
+])
+def test_native_attempt_identity_unknown_when_missing_or_malformed(change):
+    raw = {"request_id": "request-1", "attempt_number": 1, **change}
+    assert native_attempt_id(raw) is None
+
+
+def test_native_attempt_identity_is_unknown_without_observed_fields():
+    assert native_attempt_id({}) is None
+    assert native_attempt_id(None) is None
+    assert native_attempt_id([]) is None
+    assert native_attempt_id({"request_id": "request-1"}) is None
+    assert native_attempt_id({"attempt_number": 1}) is None
+    assert native_attempt_id({"request_id": "request-1", "attempt_number": 1}) == "request-1.1"
+
+
+def test_lifecycle_events_never_get_attempt_identity(tmp_path, event):
+    _write_manifest(tmp_path, event)
+    raw = {"hook_event_name": "Stop", "cwd": str(tmp_path), "session_id": "session",
+           "request_id": "request-1", "attempt_number": 1, "model": "example"}
+    assert normalize_native(raw, event["device_id"])["native_attempt_id"] is None
 
 
 def test_native_callback_fixture(tmp_path, event):

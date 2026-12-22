@@ -23,8 +23,10 @@ field names sufficiently for this implementation to claim a verified mapping.
 `agentops-capture codex` implements the documented lifecycle allowlist, registered
 project lookup, sanitization and local durability. It maps the observed attempt
 input/cache/output/reasoning fields; missing values remain null. Malformed usage,
-unknown shapes and nonzero cache-write usage remain null. Lifecycle usage is always
-null. Attempt ID remains null. It never reads authentication files or
+unknown shapes remain null. Lifecycle usage is always null.
+`native_attempt_id` records Codex's `<request_id>.<attempt_number>` pair when
+both fields are present and valid (observed on 0.177.4); older builds and
+malformed pairs leave it null. It never reads authentication files or
 substitutes Stop/session totals. Billing mode comes only from project configuration.
 Config revision is read from the nearest registered project's bounded M4 lockfile
 when present; otherwise it remains null. It records distributed configuration,
@@ -123,3 +125,22 @@ spool files; the five-minute trigger reported the next run. This is one Windows
 interactive-token smoke check, not evidence for reboot/logon behavior, locked
 sessions, other machines, or central delivery. The Codex sync task and hooks
 were not installed or changed.
+
+## Codex OTLP trace shape and attempt identity (2026-12-22)
+
+The native synthetic captures and the pinned Codex 0.177.4 source show that
+`PostModelRequest` keeps `request_id` stable across retries and increments
+`attempt_number` for each opened response stream. Capture now records their
+composite as `native_attempt_id`; older payloads without both fields stay null.
+
+`otlp_preview.py` maps the real trace keys
+`gen_ai.usage.cache_read.input_tokens`,
+`gen_ai.usage.cache_write.input_tokens` and
+`codex.usage.reasoning_output_tokens` (while retaining the original preview
+aliases), ignores duplicate non-attribution attributes such as `thread.id` on
+`codex.exec`, and resolves session/turn/model only through the observed span
+chain plus the `codex.sampling` child of `try_run_sampling_request`. Native
+OTLP spans still contain no request/attempt identity or canonical provider, so
+their usage is excluded from attribution rather than guessed. See the
+[native acceptance note](../verification/codex-plugin-otel/native-acceptance-2026-12-20.md)
+for the observed evidence and limits.

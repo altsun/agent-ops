@@ -81,6 +81,27 @@ def native_usage(raw: Any) -> dict[str, Any] | None:
     return {"semantics": "attempt_delta", **values, "quality": "reported"}
 
 
+def native_attempt_id(raw: Any) -> str | None:
+    """Return Codex's provider-supplied generation/attempt pair, if present.
+
+    Observed on Codex 0.177.4: ``request_id`` is stable across retries of one
+    generation, while ``attempt_number`` is a one-based attempt index within
+    that generation. Neither field alone identifies an attempt. Older builds
+    omit both fields, so missing or malformed values remain unknown.
+    """
+    if not isinstance(raw, dict):
+        return None
+    request_id = raw.get("request_id")
+    attempt = raw.get("attempt_number")
+    if (not isinstance(request_id, str) or not request_id
+            or not re.fullmatch(r"[A-Za-z0-9_.-]+", request_id)):
+        return None
+    if type(attempt) is not int or not 1 <= attempt <= 2**31 - 1:
+        return None
+    value = f"{request_id}.{attempt}"
+    return value if len(value) <= 128 else None
+
+
 def project_at(cwd: Path) -> dict[str, Any]:
     for parent in [cwd, *cwd.parents]:
         path = parent / ".agentops.yaml"
@@ -128,7 +149,9 @@ def normalize_native(raw: dict[str, Any], device_id: str) -> dict[str, Any]:
         "model_provider": codex_model_provider(model),
         "account_alias": telemetry.get("account_alias"),
         "native_session_id": raw.get("session_id"), "native_turn_id": raw.get("turn_id"),
-        "native_agent_id": raw.get("agent_id"), "native_attempt_id": None,
+        "native_agent_id": raw.get("agent_id"),
+        "native_attempt_id": (native_attempt_id(raw) if kind == "model.request.finished"
+                              else None),
         "source_record_id": None, "source": "codex_native_hook", "adapter_version": "0.1.0",
         "agent_version": None, "model": model, "observed_effort": None,
         "billing_mode": telemetry.get("billing_mode", "unknown"),

@@ -59,7 +59,7 @@ def test_conflicting_metadata_fails_closed_not_first_wins():
 
 def test_unknown_attempt_id_is_not_inferred_from_identical_tokens():
     native = hook()
-    native["native_attempt_id"] = None  # Matches current capture adapter.
+    native["native_attempt_id"] = None  # Matches an older capture adapter.
     result = reconcile([native], otlp(span(attempt="a1")))
     assert len(result["observations"]) == 1
     assert result["excluded_without_proven_identity"] == 1
@@ -191,3 +191,162 @@ def test_present_but_non_scalar_otlp_breakdown_is_incomplete_not_zero():
     assert result["observations"] == []
     assert result["conflicts"] == []
     assert result["excluded_with_incomplete_breakdown"] == 1
+
+
+def native_span(span_id, parent, name, attributes):
+    data = {"traceId": "native-trace", "spanId": span_id, "name": name,
+            "attributes": attributes}
+    if parent:
+        data["parentSpanId"] = parent
+    return data
+
+
+def native_trace(attempt="a1", provider="openai", include_run_turn=True,
+                 model="gpt-6.3-astra", cached=10):
+    usage = {
+        "gen_ai.usage.input_tokens": 100,
+        "gen_ai.usage.output_tokens": 20,
+        "gen_ai.usage.cache_read.input_tokens": cached,
+        "gen_ai.usage.cache_write.input_tokens": 0,
+        "codex.usage.reasoning_output_tokens": 3,
+    }
+    # Observed native traces carry no attempt or provider here; tests put them
+    # on an ancestor to exercise attribution without relying on usage totals.
+    inherited = {}
+    if attempt is not None:
+        inherited["codex.attempt.id"] = attempt
+    if provider is not None:
+        inherited["gen_ai.provider.name"] = provider
+    spans = [
+        native_span("usage", "recv", "handle_responses",
+                    [attr(k, v) for k, v in usage.items()]),
+        native_span("recv", "try", "receiving_stream", [attr("thread.id", 9)]),
+        native_span("try", "run", "try_run_sampling_request",
+                    [attr("turn_id", "turn"), attr("model", model),
+                     *[attr(k, v) for k, v in inherited.items()]]),
+        native_span("run", "turn" if include_run_turn else None,
+                    "run_sampling_request",
+                    [attr("turn_id", "turn"), attr("model", model)]),
+        native_span("sampling", "try", "codex.sampling",
+                    [attr("conversation.id", "session"), attr("turn.id", "turn")]),
+        # Native 0.167.0/0.177.4 repeats thread.id on this non-generation span.
+        native_span("exec", None, "codex.exec",
+                    [attr("thread.id", 1), attr("thread.id", 2)]),
+    ]
+    if include_run_turn:
+        spans.append(native_span(
+            "turn", "session-task", "run_turn",
+            [attr("conversation.id", "session"), attr("turn.id", "turn")],
+        ))
+    return otlp(*spans)
+
+
+def test_native_shape_maps_actual_attributes_and_ancestor_identity():
+    observations, excluded = otlp_observations(native_trace())
+    assert excluded == 0
+    assert len(observations) == 1
+    item = observations[0]
+    assert item.key == ("session", "turn", "a1")
+    assert item.source == "otlp"
+    assert item.model_provider == "openai"
+    assert item.model == "gpt-6.3-astra"
+    assert item.input_tokens == 100
+    assert item.output_tokens == 20
+    assert item.cached_input_tokens == 10
+    assert item.cache_write_input_tokens == 0
+    assert item.reasoning_output_tokens == 3
+
+
+def test_native_missing_provider_is_excluded_not_rejected():
+    result = reconcile([], native_trace(provider=None))
+    assert result["observations"] == []
+    assert result["excluded_without_proven_identity"] == 1
+    assert result["excluded_with_incomplete_breakdown"] == 0
+
+
+def test_native_without_attempt_cannot_reconcile_a_known_hook_attempt():
+    result = reconcile([hook(attempt="a1")], native_trace(attempt=None))
+    assert [item.source for item in result["observations"]] == ["hook"]
+    assert result["conflicts"] == []
+    assert result["excluded_without_proven_identity"] == 1
+    assert result["eligible_total_input_tokens"] == 100
+
+
+def test_native_matching_attempt_is_one_observation_and_conflict_quarantines():
+    matched = reconcile([hook(attempt="a1")], native_trace(attempt="a1"))
+    assert [item.source for item in matched["observations"]] == ["hook"]
+    assert matched["conflicts"] == []
+    assert matched["excluded_without_proven_identity"] == 0
+    assert matched["eligible_total_input_tokens"] == 100
+    conflict = reconcile([hook(attempt="a1")], native_trace(attempt="a1", cached=9))
+    assert conflict["observations"] == []
+    assert conflict["conflicts"] == [("session", "turn", "a1")]
+    assert conflict["eligible_total_input_tokens"] == 0
+
+
+def test_native_correlation_uses_codex_sampling_child_when_run_turn_is_absent():
+    observations, excluded = otlp_observations(native_trace(include_run_turn=False))
+    assert excluded == 0
+    assert [item.key for item in observations] == [("session", "turn", "a1")]
+
+
+def test_native_unrelated_model_span_is_not_used_for_correlation():
+    payload = native_trace()
+    payload["resourceSpans"][0]["scopeSpans"][0]["spans"].append({
+        "traceId": "native-trace", "spanId": "unrelated", "name": "get_model_info",
+        "attributes": [attr("model", "wrong-model")],
+    })
+    observations, _ = otlp_observations(payload)
+    assert observations[0].model == "gpt-6.3-astra"
+
+
+def test_native_duplicate_irrelevant_attribute_is_ignored_on_generation_span():
+    payload = native_trace()
+    usage_span = payload["resourceSpans"][0]["scopeSpans"][0]["spans"][0]
+    usage_span["attributes"] += [attr("thread.id", 5), attr("thread.id", 6)]
+    observations, excluded = otlp_observations(payload)
+    assert excluded == 0
+    assert len(observations) == 1
+
+
+def test_native_duplicate_relevant_attribute_on_generation_span_still_fails():
+    payload = native_trace()
+    usage_span = payload["resourceSpans"][0]["scopeSpans"][0]["spans"][0]
+    usage_span["attributes"].append(attr("gen_ai.usage.cache_read.input_tokens", 10))
+    with pytest.raises(ValueError, match="ambiguous"):
+        otlp_observations(payload)
+
+
+def test_native_and_preview_usage_names_must_agree_when_both_are_present():
+    item = span()
+    item["attributes"] += [
+        attr("gen_ai.usage.cache_read.input_tokens", 10),
+        attr("gen_ai.usage.cache_write.input_tokens", 0),
+        attr("codex.usage.reasoning_output_tokens", 3),
+    ]
+    observations, _ = otlp_observations(otlp(item))
+    assert len(observations) == 1
+    conflicting = span()
+    conflicting["attributes"].append(attr("codex.usage.reasoning_output_tokens", 4))
+    with pytest.raises(ValueError, match="conflicting_otlp_usage_attributes"):
+        otlp_observations(otlp(conflicting))
+
+
+def test_native_conflicting_ancestor_identity_is_not_guessed():
+    payload = native_trace()
+    for item in payload["resourceSpans"][0]["scopeSpans"][0]["spans"]:
+        if item["name"] == "codex.sampling":
+            item["attributes"] = [
+                {"key": "conversation.id", "value": {"stringValue": "session"}},
+                {"key": "turn.id", "value": {"stringValue": "other-turn"}},
+            ]
+    with pytest.raises(ValueError, match="ambiguous_span_identity"):
+        otlp_observations(payload)
+
+
+def test_native_conflicting_duplicate_identity_attribute_on_ancestor_fails():
+    payload = native_trace()
+    try_span = payload["resourceSpans"][0]["scopeSpans"][0]["spans"][2]
+    try_span["attributes"].append(attr("gen_ai.provider.name", "deepseek"))
+    with pytest.raises(ValueError, match="ambiguous"):
+        otlp_observations(payload)

@@ -14,16 +14,34 @@ not requiring permission. Hook errors/missing hook trust might permit actions.
 Require external GitHub protections/least privilege for real boundaries.
 
 `otlp_preview.py` only parses supplied offline OTLP JSON. It rejects ambiguous
-metadata and accepts preview observations with complete session, turn,
-attempt ID, provider, model and attempt-delta token usage, even if only one
-source supplies the observation. Stable provider identity is an assumption of
-the synthetic fixture; this preview does not attest it or authorize billing. The existing capture currently sets `native_attempt_id=None`, so native
-production traffic remains excluded from cross-source reconciliation until a
-stable provider attempt ID is proven. Missing IDs MUST NOT be inferred from
-identical token counts, nearby timestamps, request text or trace IDs alone.
-The bridge discards prompt/response text and refuses session-level totals to
-avoid overlapping generation-level token totals. It does not import into the
-production event schema, export to a collector or make external requests.
+metadata and accepts observations with complete session, turn, attempt ID,
+provider, model and attempt-delta token usage, even if only one source supplies
+the observation. Stable provider identity is an assumption of either a synthetic
+fixture or an explicitly injected test attribute; this preview does not attest
+it or authorize billing.
+
+The parser maps both the original preview names and the names emitted by native
+Codex 0.167.0/0.177.4 traces (see the [native acceptance
+note](native-acceptance-2026-12-20.md)). Native usage has no identity on its
+`handle_responses` span. The only correlation rule is the observed parent chain
+(`try_run_sampling_request`, `run_sampling_request`, optional `run_turn`) plus
+the `codex.sampling` child of `try_run_sampling_request`; unrelated spans in
+the same trace never contribute identity or model data. Duplicate attributes on
+unrelated spans (for example native `codex.exec` `thread.id`) are ignored, while
+duplicate attribution keys still fail closed. Native spans carry no provider or
+request/attempt identifier, so their usage is counted as excluded, never
+attributed. The preview does not read OTLP log records
+(`codex.sse_event` counts) either.
+
+`agentops-capture codex` records `native_attempt_id` as
+`<request_id>.<attempt_number>` when `PostModelRequest` supplies both fields
+(observed on Codex 0.177.4); older builds leave it null. Codex documents
+`request_id` as stable across retries and `attempt_number` as one-based per
+attempt. Missing or malformed values MUST NOT be inferred from identical token
+counts, nearby timestamps, request text or trace IDs alone. The bridge discards
+prompt/response text and refuses session-level totals to avoid overlapping
+generation-level token totals. It does not import into the production event
+schema, export to a collector or make external requests.
 
 ## Verification
 
@@ -62,6 +80,7 @@ unbounded concurrency or a production durable dedup ledger.
 ```sh
 PYTHONPATH=src python verification/codex-plugin-otel/check_formal.py
 PYTHONPATH=src python verification/codex-plugin-otel/mutation_controls.py
+PYTHONPATH=src python verification/codex-plugin-otel/check_native_mapping.py
 ```
 
 Negative controls include double sum of two sources, deduplication of
@@ -147,7 +166,14 @@ Codex home, the plugin `PostModelRequest` hook stored one event per attempt
 matching synthetic loopback usage, and the deny-only `PermissionRequest`
 gate rejected a synthetic `git push --help` escalation. Windows needs the
 `cmd.exe /d /c` wrapper now in `hooks.json` because Codex starts hook
-commands directly, so `%PLUGIN_ROOT%` is not expanded otherwise. Actual
-Codex OTLP attribute names and attempt identity still differ from this
-preview's offline assumptions; those gaps are tracked in
+commands directly, so `%PLUGIN_ROOT%` is not expanded otherwise.
+
+### Native shape follow-up (2026-12-22)
+
+`otlp_preview.py` now accepts the observed native attribute names, ignores the
+duplicate `thread.id` on `codex.exec`, and resolves session/turn/model only
+through the observed span chain and `codex.sampling` child. Native hook capture
+records `native_attempt_id` from `request_id` + `attempt_number`. Native OTLP
+spans still expose no request/attempt or provider identity, so cross-source
+attribution remains excluded rather than guess-correlated; see
 [issue #93](https://github.com/altsun/agent-ops/issues/93).
