@@ -13,7 +13,7 @@ from uuid import uuid4
 import yaml
 
 from agentops.capture_settings import load_settings
-from agentops.contract import validate_event
+from agentops.contract import is_wire_identifier, validate_event
 from agentops.paths import data_root
 from agentops.storage import Outbox
 
@@ -93,13 +93,12 @@ def native_attempt_id(raw: Any) -> str | None:
         return None
     request_id = raw.get("request_id")
     attempt = raw.get("attempt_number")
-    if (not isinstance(request_id, str) or not request_id
-            or not re.fullmatch(r"[A-Za-z0-9_.-]+", request_id)):
+    if not isinstance(request_id, str) or not request_id:
         return None
     if type(attempt) is not int or not 1 <= attempt <= 2**31 - 1:
         return None
     value = f"{request_id}.{attempt}"
-    return value if len(value) <= 128 else None
+    return value if len(value) <= 128 and is_wire_identifier(value) else None
 
 
 def project_at(cwd: Path) -> dict[str, Any]:

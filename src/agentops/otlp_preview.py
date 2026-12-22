@@ -43,6 +43,12 @@ _RELEVANT_ATTRIBUTES = frozenset(
                     PROVIDER_ATTRIBUTES, MODEL_ATTRIBUTES)
     for attr in aliases
 )
+_OBSERVED_INHERITED_ATTRIBUTES: dict[str, frozenset[str]] = {
+    _TRY_SPAN: frozenset({"turn_id", "model"}),
+    "run_sampling_request": frozenset({"turn_id", "model"}),
+    "run_turn": frozenset({"conversation.id", "turn.id"}),
+    _SAMPLING_SPAN: frozenset({"conversation.id", "turn.id"}),
+}
 
 
 @dataclass(frozen=True)
@@ -212,31 +218,43 @@ def _span_chain(candidate: _Span, parents: dict[tuple[str, str], _Span | None]) 
     return chain
 
 
-def _correlated_spans(chain: list[_Span],
-                      children: dict[tuple[str, str], list[_Span]]) -> list[_Span]:
-    """Add the observed Codex ``codex.sampling`` child of an attempt ancestor.
+def _attribution_spans(
+    candidate: _Span,
+    chain: list[_Span],
+    children: dict[tuple[str, str], list[_Span]],
+) -> list[tuple[_Span, frozenset[str]]]:
+    """Return spans allowed to contribute identity, provider and model.
 
     Native 0.167.0/0.177.4 puts ``conversation.id``/``turn.id`` on the
     ``codex.sampling`` child of ``try_run_sampling_request`` (and sometimes on
-    an exported ``run_turn`` ancestor). Only that observed child relationship is
-    used; unrelated spans in the same trace are never consulted.
+    an exported ``run_turn`` ancestor), ``turn_id``/``model`` on the two
+    sampling-request ancestors, and usage only on the candidate. Each observed
+    span role may contribute only the keys observed on that role. Unrelated
+    spans and unexpected keys on ancestors are never consulted.
     """
-    related = list(chain)
+    related: list[tuple[_Span, frozenset[str]]] = [(candidate, _RELEVANT_ATTRIBUTES)]
+    for span in chain[1:]:
+        allowed = _OBSERVED_INHERITED_ATTRIBUTES.get(span.name or "")
+        if allowed is not None:
+            related.append((span, allowed))
     for span in chain:
         if (span.name != _TRY_SPAN or span.trace_id is None
                 or span.span_id is None):
             continue
         for child in children.get((span.trace_id, span.span_id), ()):
             if child.name == _SAMPLING_SPAN:
-                related.append(child)
+                related.append((child, _OBSERVED_INHERITED_ATTRIBUTES[_SAMPLING_SPAN]))
     return related
 
 
-def _field(spans: list[_Span], aliases: tuple[str, ...]) -> str | None:
+def _field(spans: list[tuple[_Span, frozenset[str]]],
+           aliases: tuple[str, ...]) -> str | None:
     """Take one non-empty string value shared by all annotated related spans."""
     values: set[str] = set()
-    for span in spans:
+    for span, allowed in spans:
         for attr in aliases:
+            if attr not in allowed:
+                continue
             if attr in span.ambiguous:
                 raise ValueError("ambiguous_otlp_attribute")
             value = span.attrs.get(attr)
@@ -298,12 +316,16 @@ def _collect_otlp(payload: dict[str, Any]) -> tuple[list[Observation], int, int]
         # both session/agent and generation levels.
         if not all(key in span.attrs for key in TOTAL_ATTRIBUTES):
             continue
+        if span.trace_id is not None and span.span_id is not None:
+            identity = (span.trace_id, span.span_id)
+            if identity in parents and parents[identity] is None:
+                raise ValueError("ambiguous_otlp_span_identity")
         # Only keys used for attribution are ambiguous on a candidate span.
         if span.ambiguous & _RELEVANT_ATTRIBUTES:
             raise ValueError("ambiguous_otlp_attribute")
         counts = _native_counts(span)
         chain = _span_chain(span, parents)
-        related = _correlated_spans(chain, children)
+        related = _attribution_spans(span, chain, children)
         values = {name: _field(related, aliases)
                   for name, aliases in IDENTITY_ALIASES.items()}
         provider = _field(related, PROVIDER_ATTRIBUTES)

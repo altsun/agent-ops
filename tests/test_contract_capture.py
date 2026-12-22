@@ -134,6 +134,27 @@ def test_native_attempt_identity_is_unknown_without_observed_fields():
     assert native_attempt_id({"request_id": "request-1", "attempt_number": 1}) == "request-1.1"
 
 
+@pytest.mark.parametrize("request_id", [
+    "sk-test", "ghp_synthetic", "github_pat_synthetic", "xoxb-1",
+    "AKIA1234567890ABCDEF", "eyJabc.eyJdef", "ya29.synthetic",
+])
+def test_native_attempt_identity_must_pass_wire_identifier_constraint(request_id):
+    assert native_attempt_id({"request_id": request_id, "attempt_number": 1}) is None
+
+
+def test_rejected_attempt_identity_does_not_drop_an_otherwise_valid_callback(tmp_path, event):
+    _write_manifest(tmp_path, event)
+    raw = json.loads(
+        Path("tests/fixtures/codex-post-model-request.json").read_text()
+    )["payload"]
+    raw = {**raw, "cwd": str(tmp_path), "session_id": "session", "turn_id": "turn",
+           "request_id": "sk-synthetic-secret", "attempt_number": 1}
+    normalized = normalize_native(raw, event["device_id"])
+    assert normalized["native_attempt_id"] is None
+    assert normalized["usage"]["input_tokens"] == 12000
+    validate_event(normalized)
+
+
 def test_lifecycle_events_never_get_attempt_identity(tmp_path, event):
     _write_manifest(tmp_path, event)
     raw = {"hook_event_name": "Stop", "cwd": str(tmp_path), "session_id": "session",

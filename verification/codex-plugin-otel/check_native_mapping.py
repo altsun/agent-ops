@@ -52,15 +52,15 @@ def payload(native_names: bool, run_turn: bool, sampling_child: bool,
         usage_attributes += [attr("thread.id", 20), attr("thread.id", 21)]
     if reverse_attributes:
         usage_attributes.reverse()
-    inherited = {}
+    own = {}
     if inject_identity:
-        inherited = {"codex.attempt.id": "attempt-1", "gen_ai.provider.name": "openai"}
+        own = {"codex.attempt.id": "attempt-1", "gen_ai.provider.name": "openai"}
     spans = [
-        span("usage", "recv", "handle_responses", usage_attributes),
+        span("usage", "recv", "handle_responses",
+             usage_attributes + [attr(k, v) for k, v in own.items()]),
         span("recv", "try", "receiving_stream", [attr("thread.id", 9)]),
-        span("try", "run" if run_turn else None, "try_run_sampling_request",
-             [attr("turn_id", "turn"), attr("model", "gpt-6.3-astra")]
-             + [attr(k, v) for k, v in inherited.items()]),
+        span("try", "run", "try_run_sampling_request",
+             [attr("turn_id", "turn"), attr("model", "gpt-6.3-astra")]),
         span("run", "turn" if run_turn else None, "run_sampling_request",
              [attr("turn_id", "turn"), attr("model", "gpt-6.3-astra")]),
     ]
@@ -76,6 +76,8 @@ def payload(native_names: bool, run_turn: bool, sampling_child: bool,
         spans.append(span("decoy", None, "get_model_info",
                           [attr("conversation.id", "other-session"),
                            attr("turn.id", "other-turn"), attr("model", "wrong-model")]))
+        spans.append(span("unconnected-run", None, "run_sampling_request",
+                          [attr("turn_id", "other-turn"), attr("model", "wrong-model")]))
     return {"resourceSpans": [{"scopeSpans": [{"spans": spans}]}]}
 
 

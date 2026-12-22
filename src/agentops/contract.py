@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
@@ -23,6 +24,17 @@ def schema(name: str) -> dict[str, Any]:
     if not root.exists():
         root = Path(__file__).parents[2] / "schemas"
     return dict(json.loads((root / f"{name}.v1.schema.json").read_text(encoding="utf-8")))
+
+
+@lru_cache
+def _wire_identifier_pattern() -> re.Pattern[str]:
+    pattern = schema("telemetry-event")["properties"]["native_attempt_id"]["anyOf"][0]["pattern"]
+    return re.compile(pattern)
+
+
+def is_wire_identifier(value: object) -> bool:
+    """Whether a value satisfies the canonical nullable identifier string pattern."""
+    return isinstance(value, str) and _wire_identifier_pattern().fullmatch(value) is not None
 
 
 @lru_cache

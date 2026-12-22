@@ -157,9 +157,13 @@ The captured payloads and the pinned upstream Codex 0.177.4 source
   and `turn.id` are on `run_turn` when that span is in the same batch, and on
   the `codex.sampling` child of `try_run_sampling_request` in every captured
   batch where `run_turn` was absent. Only this observed chain and child may
-  contribute session/turn/model attributes; other spans in the trace (for
-  example `codex.exec`, `get_model_info`) are ignored. Conflicting values on
-  the correlated spans are rejected as ambiguous.
+  contribute session/turn/model attributes, and each role may supply only its
+  observed keys (`try_run_sampling_request`/`run_sampling_request`: `turn_id`,
+  `model`; `run_turn`/`codex.sampling`: `conversation.id`, `turn.id`). Other
+  spans in the trace (for example `codex.exec`, `get_model_info`), unknown
+  ancestor roles, and unexpected keys on ancestors are ignored. Conflicting
+  values on the correlated spans are rejected as ambiguous, as are conflicting
+  duplicate records for one trace/span ID.
 - A duplicate `thread.id` on `codex.exec` (or any non-attribution key on a
   non-generation span) no longer rejects the whole payload. A duplicate or
   conflicting key that the mapping actually uses still fails closed.

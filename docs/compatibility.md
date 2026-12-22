@@ -139,8 +139,9 @@ composite as `native_attempt_id`; older payloads without both fields stay null.
 `codex.usage.reasoning_output_tokens` (while retaining the original preview
 aliases), ignores duplicate non-attribution attributes such as `thread.id` on
 `codex.exec`, and resolves session/turn/model only through the observed span
-chain plus the `codex.sampling` child of `try_run_sampling_request`. Native
-OTLP spans still contain no request/attempt identity or canonical provider, so
-their usage is excluded from attribution rather than guessed. See the
+chain plus the `codex.sampling` child of `try_run_sampling_request`, with each
+role limited to its observed keys. Native OTLP spans still contain no
+request/attempt identity or canonical provider, so their usage is excluded
+from attribution rather than guessed. See the
 [native acceptance note](../verification/codex-plugin-otel/native-acceptance-2026-12-20.md)
 for the observed evidence and limits.

@@ -1,5 +1,6 @@
 """Offline native-hook/OTLP reconciliation tests, including independent oracle."""
 
+import copy
 from itertools import product
 
 import pytest
@@ -210,20 +211,20 @@ def native_trace(attempt="a1", provider="openai", include_run_turn=True,
         "gen_ai.usage.cache_write.input_tokens": 0,
         "codex.usage.reasoning_output_tokens": 3,
     }
-    # Observed native traces carry no attempt or provider here; tests put them
-    # on an ancestor to exercise attribution without relying on usage totals.
-    inherited = {}
+    # Observed native traces carry no attempt or provider here; tests inject
+    # them on the candidate usage span so attribution never relies on totals.
+    own = {}
     if attempt is not None:
-        inherited["codex.attempt.id"] = attempt
+        own["codex.attempt.id"] = attempt
     if provider is not None:
-        inherited["gen_ai.provider.name"] = provider
+        own["gen_ai.provider.name"] = provider
     spans = [
         native_span("usage", "recv", "handle_responses",
-                    [attr(k, v) for k, v in usage.items()]),
+                    [attr(k, v) for k, v in usage.items()]
+                    + [attr(k, v) for k, v in own.items()]),
         native_span("recv", "try", "receiving_stream", [attr("thread.id", 9)]),
         native_span("try", "run", "try_run_sampling_request",
-                    [attr("turn_id", "turn"), attr("model", model),
-                     *[attr(k, v) for k, v in inherited.items()]]),
+                    [attr("turn_id", "turn"), attr("model", model)]),
         native_span("run", "turn" if include_run_turn else None,
                     "run_sampling_request",
                     [attr("turn_id", "turn"), attr("model", model)]),
@@ -347,6 +348,53 @@ def test_native_conflicting_ancestor_identity_is_not_guessed():
 def test_native_conflicting_duplicate_identity_attribute_on_ancestor_fails():
     payload = native_trace()
     try_span = payload["resourceSpans"][0]["scopeSpans"][0]["spans"][2]
-    try_span["attributes"].append(attr("gen_ai.provider.name", "deepseek"))
+    try_span["attributes"].append(attr("model", "other-model"))
     with pytest.raises(ValueError, match="ambiguous"):
         otlp_observations(payload)
+
+
+def test_native_unexpected_identity_keys_on_observed_ancestors_are_ignored():
+    payload = native_trace(attempt=None, provider=None)
+    for item in payload["resourceSpans"][0]["scopeSpans"][0]["spans"]:
+        if item["name"] == "run_turn":
+            item["attributes"] += [attr("codex.attempt.id", "a1"),
+                                   attr("gen_ai.provider.name", "openai")]
+    observations, excluded = otlp_observations(payload)
+    assert observations == []
+    assert excluded == 1
+
+
+def test_native_unknown_ancestor_role_cannot_supply_identity():
+    payload = native_trace(attempt=None, provider=None)
+    spans = payload["resourceSpans"][0]["scopeSpans"][0]["spans"]
+    usage_span = spans[0]
+    usage_span["parentSpanId"] = "mystery"
+    spans.append(native_span(
+        "mystery", "recv", "mystery_parent",
+        [attr("codex.attempt.id", "a1"), attr("gen_ai.provider.name", "openai"),
+         attr("conversation.id", "other-session"), attr("turn_id", "turn"),
+         attr("model", "wrong-model")],
+    ))
+    observations, excluded = otlp_observations(payload)
+    assert observations == []
+    assert excluded == 1
+
+
+def test_native_duplicate_span_identity_with_different_records_fails():
+    payload = native_trace()
+    spans = payload["resourceSpans"][0]["scopeSpans"][0]["spans"]
+    duplicate = copy.deepcopy(spans[0])
+    duplicate["attributes"].append(attr("codex.attempt.id", "a2"))
+    spans.append(duplicate)
+    with pytest.raises(ValueError, match="ambiguous_otlp_span_identity"):
+        otlp_observations(payload)
+
+
+def test_native_equal_duplicate_span_records_reconcile_once():
+    payload = native_trace()
+    spans = payload["resourceSpans"][0]["scopeSpans"][0]["spans"]
+    spans.append(copy.deepcopy(spans[0]))
+    result = reconcile([], payload)
+    assert [item.source for item in result["observations"]] == ["otlp"]
+    assert result["conflicts"] == []
+    assert result["eligible_total_input_tokens"] == 100

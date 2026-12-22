@@ -26,7 +26,12 @@ note](native-acceptance-2026-12-20.md)). Native usage has no identity on its
 `handle_responses` span. The only correlation rule is the observed parent chain
 (`try_run_sampling_request`, `run_sampling_request`, optional `run_turn`) plus
 the `codex.sampling` child of `try_run_sampling_request`; unrelated spans in
-the same trace never contribute identity or model data. Duplicate attributes on
+the same trace never contribute identity or model data. Each observed role may
+contribute only its observed keys: the two sampling-request spans supply
+`turn_id`/`model`, `run_turn` and `codex.sampling` supply
+`conversation.id`/`turn.id`, and only the candidate usage span may supply
+attempt, provider or legacy fixture identity. Conflicting duplicate span
+records for the same trace/span ID are rejected. Duplicate attributes on
 unrelated spans (for example native `codex.exec` `thread.id`) are ignored, while
 duplicate attribution keys still fail closed. Native spans carry no provider or
 request/attempt identifier, so their usage is counted as excluded, never
@@ -37,7 +42,9 @@ attributed. The preview does not read OTLP log records
 `<request_id>.<attempt_number>` when `PostModelRequest` supplies both fields
 (observed on Codex 0.177.4); older builds leave it null. Codex documents
 `request_id` as stable across retries and `attempt_number` as one-based per
-attempt. Missing or malformed values MUST NOT be inferred from identical token
+attempt. The composite must also satisfy the canonical wire identifier
+constraint; otherwise the optional ID is null so the callback is still queued.
+Missing or malformed values MUST NOT be inferred from identical token
 counts, nearby timestamps, request text or trace IDs alone. The bridge discards
 prompt/response text and refuses session-level totals to avoid overlapping
 generation-level token totals. It does not import into the production event
