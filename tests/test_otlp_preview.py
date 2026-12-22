@@ -398,3 +398,66 @@ def test_native_equal_duplicate_span_records_reconcile_once():
     assert [item.source for item in result["observations"]] == ["otlp"]
     assert result["conflicts"] == []
     assert result["eligible_total_input_tokens"] == 100
+
+
+def test_hook_with_unresolved_provider_is_excluded_without_dropping_batch():
+    unresolved = hook(attempt="a1")
+    unresolved["model_provider"] = None
+    assert hook_observation(unresolved) is None
+    result = reconcile([unresolved, hook(attempt="a2")], otlp())
+    assert [item.key for item in result["observations"]] == [("session", "turn", "a2")]
+    assert result["excluded_without_proven_identity"] == 1
+    assert result["excluded_with_incomplete_breakdown"] == 0
+    assert result["eligible_total_input_tokens"] == 100
+
+
+@pytest.mark.parametrize("field", ["input_tokens", "output_tokens"])
+def test_hook_missing_required_total_is_incomplete_without_dropping_batch(field):
+    incomplete = hook(attempt="a1")
+    incomplete["usage"][field] = None
+    assert hook_observation(incomplete) is None
+    result = reconcile([incomplete, hook(attempt="a2")], otlp())
+    assert [item.key for item in result["observations"]] == [("session", "turn", "a2")]
+    assert result["excluded_with_incomplete_breakdown"] == 1
+    assert result["excluded_without_proven_identity"] == 0
+    assert result["eligible_total_input_tokens"] == 100
+
+
+def test_native_codex_sampling_ancestor_is_not_a_substitute_for_observed_child():
+    payload = native_trace(include_run_turn=False)
+    spans = payload["resourceSpans"][0]["scopeSpans"][0]["spans"]
+    for item in spans:
+        if item["name"] == "codex.sampling":
+            item.pop("parentSpanId", None)
+        if item["name"] == "run_sampling_request":
+            item["parentSpanId"] = "sampling"
+    observations, excluded = otlp_observations(payload)
+    assert observations == []
+    assert excluded == 1
+
+
+def test_native_conflicting_duplicate_sampling_child_fails():
+    payload = native_trace(include_run_turn=False)
+    spans = payload["resourceSpans"][0]["scopeSpans"][0]["spans"]
+    sampling = next(item for item in spans if item["name"] == "codex.sampling")
+    duplicate = copy.deepcopy(sampling)
+    duplicate["parentSpanId"] = "unrelated"
+    duplicate["attributes"] = [
+        attr("conversation.id", "other-session"), attr("turn.id", "turn"),
+    ]
+    spans.append(duplicate)
+    with pytest.raises(ValueError, match="ambiguous_otlp_span_identity"):
+        otlp_observations(payload)
+
+
+def test_native_conflicting_duplicate_run_turn_ancestor_fails():
+    payload = native_trace()
+    spans = payload["resourceSpans"][0]["scopeSpans"][0]["spans"]
+    run_turn = next(item for item in spans if item["name"] == "run_turn")
+    duplicate = copy.deepcopy(run_turn)
+    duplicate["attributes"] = [
+        attr("conversation.id", "other-session"), attr("turn.id", "turn"),
+    ]
+    spans.append(duplicate)
+    with pytest.raises(ValueError, match="ambiguous_otlp_span_identity"):
+        otlp_observations(payload)

@@ -47,8 +47,8 @@ _OBSERVED_INHERITED_ATTRIBUTES: dict[str, frozenset[str]] = {
     _TRY_SPAN: frozenset({"turn_id", "model"}),
     "run_sampling_request": frozenset({"turn_id", "model"}),
     "run_turn": frozenset({"conversation.id", "turn.id"}),
-    _SAMPLING_SPAN: frozenset({"conversation.id", "turn.id"}),
 }
+_SAMPLING_CHILD_ATTRIBUTES = frozenset({"conversation.id", "turn.id"})
 
 
 @dataclass(frozen=True)
@@ -127,8 +127,16 @@ def _hook_observation(event: dict[str, Any]) -> Observation | None:
     usage = event.get("usage")
     if not isinstance(usage, dict) or usage.get("semantics") != "attempt_delta":
         return None
-    return _make(cast(tuple[str, str, str], key), "hook",
-                 event.get("model_provider"), event.get("model"), usage)
+    provider = event.get("model_provider")
+    model = event.get("model")
+    # Schema-valid capture may persist a null provider/model when config cannot
+    # attribute them. Exclude that hook without discarding the rest of the batch.
+    if not isinstance(provider, str) or not provider or not isinstance(model, str) or not model:
+        return None
+    # Missing required totals are also schema-valid in stored native events.
+    if usage.get("input_tokens") is None or usage.get("output_tokens") is None:
+        raise _IncompleteBreakdown("unknown_total_tokens")
+    return _make(cast(tuple[str, str, str], key), "hook", provider, model, usage)
 
 
 def hook_observation(event: dict[str, Any]) -> Observation | None:
@@ -208,9 +216,12 @@ def _span_chain(candidate: _Span, parents: dict[tuple[str, str], _Span | None]) 
         if key in seen:
             raise ValueError("cyclic_otlp_parentage")
         seen.add(key)
-        parent = parents.get(key)
-        if parent is None:
+        if key not in parents:
             break
+        parent = parents[key]
+        if parent is None:
+            # Distinguish a conflicting duplicate record from a missing ancestor.
+            raise ValueError("ambiguous_otlp_span_identity")
         chain.append(parent)
         if len(chain) > MAX_SPAN_DEPTH:
             raise ValueError("otlp_parentage_too_deep")
@@ -222,6 +233,7 @@ def _attribution_spans(
     candidate: _Span,
     chain: list[_Span],
     children: dict[tuple[str, str], list[_Span]],
+    parents: dict[tuple[str, str], _Span | None],
 ) -> list[tuple[_Span, frozenset[str]]]:
     """Return spans allowed to contribute identity, provider and model.
 
@@ -243,7 +255,11 @@ def _attribution_spans(
             continue
         for child in children.get((span.trace_id, span.span_id), ()):
             if child.name == _SAMPLING_SPAN:
-                related.append((child, _OBSERVED_INHERITED_ATTRIBUTES[_SAMPLING_SPAN]))
+                if (child.trace_id is not None and child.span_id is not None
+                        and (child.trace_id, child.span_id) in parents
+                        and parents[(child.trace_id, child.span_id)] is None):
+                    raise ValueError("ambiguous_otlp_span_identity")
+                related.append((child, _SAMPLING_CHILD_ATTRIBUTES))
     return related
 
 
@@ -325,7 +341,7 @@ def _collect_otlp(payload: dict[str, Any]) -> tuple[list[Observation], int, int]
             raise ValueError("ambiguous_otlp_attribute")
         counts = _native_counts(span)
         chain = _span_chain(span, parents)
-        related = _attribution_spans(span, chain, children)
+        related = _attribution_spans(span, chain, children, parents)
         values = {name: _field(related, aliases)
                   for name, aliases in IDENTITY_ALIASES.items()}
         provider = _field(related, PROVIDER_ATTRIBUTES)

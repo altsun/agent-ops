@@ -36,7 +36,9 @@ unrelated spans (for example native `codex.exec` `thread.id`) are ignored, while
 duplicate attribution keys still fail closed. Native spans carry no provider or
 request/attempt identifier, so their usage is counted as excluded, never
 attributed. The preview does not read OTLP log records
-(`codex.sse_event` counts) either.
+(`codex.sse_event` counts) either. Schema-valid hook events with a null
+provider/model or missing required token totals are counted as excluded too,
+so one incomplete callback cannot abort the rest of a batch.
 
 `agentops-capture codex` records `native_attempt_id` as
 `<request_id>.<attempt_number>` when `PostModelRequest` supplies both fields
