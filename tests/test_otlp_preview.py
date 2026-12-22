@@ -494,6 +494,48 @@ def test_legacy_identity_contract_ignores_distinct_native_identity_aliases():
     assert [observation.key for observation in observations] == [("session", "turn", "a1")]
 
 
+def test_legacy_identity_keys_must_have_nonempty_values_to_take_precedence():
+    item = span()
+    for attribute in item["attributes"]:
+        if attribute["key"] == "codex.session.id":
+            attribute["value"] = {"stringValue": ""}
+    item["attributes"].append(attr("conversation.id", "native-session"))
+    observations, excluded = otlp_observations(otlp(item))
+    assert excluded == 0
+    assert [observation.key for observation in observations] == [
+        ("native-session", "turn", "a1")
+    ]
+
+
+def test_native_usage_span_local_aliases_must_agree_with_linked_sampling_child():
+    payload = native_trace(include_run_turn=False, attempt=None, provider=None)
+    usage_span = payload["resourceSpans"][0]["scopeSpans"][0]["spans"][0]
+    usage_span["attributes"] += [
+        attr("conversation.id", "session"),
+        attr("turn.id", "other-turn"),
+        attr("gen_ai.response.model", "gpt-6.3-astra"),
+        attr("gen_ai.provider.name", "openai"),
+        attr("codex.attempt.id", "a1"),
+    ]
+    with pytest.raises(ValueError, match="ambiguous_span_identity"):
+        otlp_observations(payload)
+
+
+def test_legacy_duplicate_spans_differing_only_in_discarded_text_are_accepted():
+    first = span()
+    first.update(traceId="legacy-trace", spanId="legacy-span")
+    first["attributes"].append(attr("gen_ai.prompt", "PRIVATE-ONE"))
+    duplicate = copy.deepcopy(first)
+    for attribute in duplicate["attributes"]:
+        if attribute["key"] == "gen_ai.prompt":
+            attribute["value"] = {"stringValue": "PRIVATE-TWO"}
+    result = reconcile([], otlp(first, duplicate))
+    assert [observation.source for observation in result["observations"]] == ["otlp"]
+    assert result["conflicts"] == []
+    assert result["eligible_total_input_tokens"] == 100
+    assert "PRIVATE" not in repr(result)
+
+
 def test_legacy_complete_span_with_overlong_trace_is_still_accepted():
     item = span()
     item.update(traceId="deep-trace", spanId="s0", parentSpanId="s1")

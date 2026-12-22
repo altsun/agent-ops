@@ -97,9 +97,23 @@ class _Span:
 
 def _candidate_scope(span: _Span) -> frozenset[str]:
     """Prefer the canonical legacy attributes when that identity triple is present."""
-    if _LEGACY_IDENTITY_KEYS.issubset(span.attrs):
+    if _complete_legacy_identity(span):
         return _LEGACY_CANDIDATE_ATTRIBUTES
     return _CANDIDATE_ATTRIBUTES
+
+
+def _complete_legacy_identity(span: _Span) -> bool:
+    return all(isinstance(span.attrs.get(key), str) and span.attrs.get(key)
+               for key in _LEGACY_IDENTITY_KEYS)
+
+
+def _attribution_evidence(span: _Span) -> tuple[object, ...]:
+    """Ignore discarded text when deciding whether duplicate span records conflict."""
+    attributes = tuple(sorted(
+        (key, value) for key, value in span.attrs.items() if key in _RELEVANT_ATTRIBUTES
+    ))
+    ambiguous = frozenset(key for key in span.ambiguous if key in _RELEVANT_ATTRIBUTES)
+    return (span.trace_id, span.span_id, span.parent_id, span.name, attributes, ambiguous)
 
 
 def strict_count(value: object) -> int:
@@ -210,9 +224,12 @@ def _span_parents(records: list[_Span]) -> dict[tuple[str, str], _Span | None]:
         key = (record.trace_id, record.span_id)
         if key not in index:
             index[key] = record
-        elif index[key] != record:
-            # Two different spans claiming one identity cannot be used for correlation.
-            index[key] = None
+        else:
+            existing = index[key]
+            if (existing is not None
+                    and _attribution_evidence(existing) != _attribution_evidence(record)):
+                # Two different spans claiming one identity cannot be used for correlation.
+                index[key] = None
     return index
 
 
@@ -362,12 +379,21 @@ def _collect_otlp(payload: dict[str, Any]) -> tuple[list[Observation], int, int]
         if span.ambiguous & candidate_attributes:
             raise ValueError("ambiguous_otlp_attribute")
         counts = _native_counts(span)
-        own: list[tuple[_Span, frozenset[str]]] = [(span, candidate_attributes)]
-        values = {name: _field(own, aliases)
-                  for name, aliases in IDENTITY_ALIASES.items()}
-        provider = _field(own, PROVIDER_ATTRIBUTES)
-        model = _field(own, MODEL_ATTRIBUTES)
-        if any(value is None for value in values.values()) or provider is None or model is None:
+        values: dict[str, str | None] = {}
+        provider: str | None = None
+        model: str | None = None
+        complete = False
+        # Only the complete canonical legacy triple keeps the merge-base
+        # span-local shortcut. Native attribution always validates its links.
+        if _complete_legacy_identity(span):
+            own: list[tuple[_Span, frozenset[str]]] = [(span, candidate_attributes)]
+            values = {name: _field(own, aliases)
+                      for name, aliases in IDENTITY_ALIASES.items()}
+            provider = _field(own, PROVIDER_ATTRIBUTES)
+            model = _field(own, MODEL_ATTRIBUTES)
+            complete = (not any(value is None for value in values.values())
+                        and provider is not None and model is not None)
+        if not complete:
             chain = _span_chain(span, parents)
             related = _attribution_spans(span, chain, children, parents)
             values = {name: _field(related, aliases)
