@@ -2,6 +2,10 @@
 
 No transport, credentials, network, migrations or production activation.
 This deliberately refuses to infer attempt identity from token totals or times.
+
+The usage attribute names and cross-span relationship below cover both the
+original preview fixture and the native Codex 0.167.0/0.177.4 traces recorded
+in ``verification/codex-plugin-otel/native-acceptance-2026-12-20.md``.
 """
 
 from __future__ import annotations
@@ -11,15 +15,52 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 MAX_TOKENS = 2**53 - 1
-# Preview allowlist, not a claim about every native Codex OTLP exporter version.
-COUNT_KEYS = {
-    "gen_ai.usage.input_tokens": "input_tokens",
-    "gen_ai.usage.output_tokens": "output_tokens",
-    "gen_ai.usage.input_tokens.cache_read": "cached_input_tokens",
-    "gen_ai.usage.input_tokens.cache_write": "cache_write_input_tokens",
-    "gen_ai.usage.output_tokens.reasoning": "reasoning_output_tokens",
+MAX_SPAN_DEPTH = 128
+_TRY_SPAN = "try_run_sampling_request"
+_SAMPLING_SPAN = "codex.sampling"
+# Preview fixture names first, then native names emitted by Codex 0.167.0/0.177.4.
+COUNT_ALIASES: dict[str, tuple[str, ...]] = {
+    "input_tokens": ("gen_ai.usage.input_tokens",),
+    "output_tokens": ("gen_ai.usage.output_tokens",),
+    "cached_input_tokens": ("gen_ai.usage.input_tokens.cache_read",
+                            "gen_ai.usage.cache_read.input_tokens"),
+    "cache_write_input_tokens": ("gen_ai.usage.input_tokens.cache_write",
+                                 "gen_ai.usage.cache_write.input_tokens"),
+    "reasoning_output_tokens": ("gen_ai.usage.output_tokens.reasoning",
+                                "codex.usage.reasoning_output_tokens"),
 }
-IDENTITY_KEYS = ("codex.session.id", "codex.turn.id", "codex.attempt.id")
+TOTAL_ATTRIBUTES = ("gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens")
+IDENTITY_ALIASES: dict[str, tuple[str, ...]] = {
+    "session": ("codex.session.id", "conversation.id"),
+    "turn": ("codex.turn.id", "turn.id", "turn_id"),
+    "attempt": ("codex.attempt.id",),
+}
+PROVIDER_ATTRIBUTES = ("gen_ai.provider.name",)
+MODEL_ATTRIBUTES = ("gen_ai.response.model", "model")
+_USAGE_ATTRIBUTES = frozenset(
+    attr for aliases in COUNT_ALIASES.values() for attr in aliases
+)
+_LEGACY_IDENTITY_KEYS = frozenset({"codex.session.id", "codex.turn.id", "codex.attempt.id"})
+_RELEVANT_ATTRIBUTES = frozenset(
+    attr
+    for aliases in (*COUNT_ALIASES.values(), *IDENTITY_ALIASES.values(),
+                    PROVIDER_ATTRIBUTES, MODEL_ATTRIBUTES)
+    for attr in aliases
+)
+# ``gen_ai.response.model`` belongs to a legacy span-local observation; the
+# generic native ``model`` key is only accepted on the observed ancestor roles.
+_CANDIDATE_ATTRIBUTES = _RELEVANT_ATTRIBUTES - {"model"}
+# A complete legacy identity triple keeps the original span-local attribute contract.
+_LEGACY_CANDIDATE_ATTRIBUTES = (
+    _USAGE_ATTRIBUTES | _LEGACY_IDENTITY_KEYS | frozenset(PROVIDER_ATTRIBUTES)
+    | {"gen_ai.response.model"}
+)
+_OBSERVED_INHERITED_ATTRIBUTES: dict[str, frozenset[str]] = {
+    _TRY_SPAN: frozenset({"turn_id", "model"}),
+    "run_sampling_request": frozenset({"turn_id", "model"}),
+    "run_turn": frozenset({"conversation.id", "turn.id"}),
+}
+_SAMPLING_CHILD_ATTRIBUTES = frozenset({"conversation.id", "turn.id"})
 
 
 @dataclass(frozen=True)
@@ -44,6 +85,37 @@ class _IncompleteBreakdown(ValueError):
     """An otherwise attributable source did not report every breakdown."""
 
 
+@dataclass(frozen=True)
+class _Span:
+    trace_id: str | None
+    span_id: str | None
+    parent_id: str | None
+    name: str | None
+    attrs: dict[str, object]
+    ambiguous: frozenset[str]
+
+
+def _candidate_scope(span: _Span) -> frozenset[str]:
+    """Prefer the canonical legacy attributes when that identity triple is present."""
+    if _complete_legacy_identity(span):
+        return _LEGACY_CANDIDATE_ATTRIBUTES
+    return _CANDIDATE_ATTRIBUTES
+
+
+def _complete_legacy_identity(span: _Span) -> bool:
+    return all(isinstance(span.attrs.get(key), str) and span.attrs.get(key)
+               for key in _LEGACY_IDENTITY_KEYS)
+
+
+def _attribution_evidence(span: _Span) -> tuple[object, ...]:
+    """Ignore discarded text when deciding whether duplicate span records conflict."""
+    attributes = tuple(sorted(
+        (key, value) for key, value in span.attrs.items() if key in _RELEVANT_ATTRIBUTES
+    ))
+    ambiguous = frozenset(key for key in span.ambiguous if key in _RELEVANT_ATTRIBUTES)
+    return (span.trace_id, span.span_id, span.parent_id, span.name, attributes, ambiguous)
+
+
 def strict_count(value: object) -> int:
     if type(value) is not int or not 0 <= value <= MAX_TOKENS:
         raise ValueError("invalid_token_count")
@@ -61,14 +133,14 @@ def _make(key: tuple[str, str, str], source: str, provider: object,
         raise ValueError("unknown_total_tokens")
     number: dict[str, int] = {}
     incomplete = False
-    for name in COUNT_KEYS.values():
+    for name in COUNT_ALIASES:
         value = counts.get(name)
         if value is None:
             # Native usage emits present-but-unknown optional counters as None.
             incomplete = True
             continue
         number[name] = strict_count(value)
-    if incomplete or len(number) != len(COUNT_KEYS):
+    if incomplete or len(number) != len(COUNT_ALIASES):
         raise _IncompleteBreakdown("unknown_token_breakdown")
     if (number["cached_input_tokens"] + number["cache_write_input_tokens"]
             > number["input_tokens"]
@@ -78,7 +150,7 @@ def _make(key: tuple[str, str, str], source: str, provider: object,
 
 
 def _hook_observation(event: dict[str, Any]) -> Observation | None:
-    """Existing native capture has attempt_id=None; do not fabricate one."""
+    """Use only a native_attempt_id actually supplied by the source."""
     if event.get("event_kind") != "model.request.finished":
         return None
     key = tuple(event.get(field) for field in
@@ -88,8 +160,16 @@ def _hook_observation(event: dict[str, Any]) -> Observation | None:
     usage = event.get("usage")
     if not isinstance(usage, dict) or usage.get("semantics") != "attempt_delta":
         return None
-    return _make(cast(tuple[str, str, str], key), "hook",
-                 event.get("model_provider"), event.get("model"), usage)
+    provider = event.get("model_provider")
+    model = event.get("model")
+    # Schema-valid capture may persist a null provider/model when config cannot
+    # attribute them. Exclude that hook without discarding the rest of the batch.
+    if not isinstance(provider, str) or not provider or not isinstance(model, str) or not model:
+        return None
+    # Missing required totals are also schema-valid in stored native events.
+    if usage.get("input_tokens") is None or usage.get("output_tokens") is None:
+        raise _IncompleteBreakdown("unknown_total_tokens")
+    return _make(cast(tuple[str, str, str], key), "hook", provider, model, usage)
 
 
 def hook_observation(event: dict[str, Any]) -> Observation | None:
@@ -100,16 +180,19 @@ def hook_observation(event: dict[str, Any]) -> Observation | None:
         return None
 
 
-def _attributes(attributes: object) -> dict[str, object]:
+def _attributes(attributes: object) -> tuple[dict[str, object], frozenset[str]]:
+    """Parse scalar attributes; remember duplicated keys instead of using both."""
     if not isinstance(attributes, list):
         raise ValueError("invalid_otlp_attributes")
     result: dict[str, object] = {}
+    ambiguous: set[str] = set()
     for item in attributes:
         if not isinstance(item, dict) or not isinstance(item.get("key"), str):
             raise ValueError("invalid_otlp_attribute")
         key = item["key"]
-        if key in result:
-            raise ValueError("ambiguous_otlp_attribute")
+        if key in result or key in ambiguous:
+            ambiguous.add(key)
+            continue
         value = item.get("value")
         if not isinstance(value, dict) or len(value) != 1:
             raise ValueError("invalid_otlp_value")
@@ -126,7 +209,130 @@ def _attributes(attributes: object) -> dict[str, object]:
             # Ignore unrelated OTLP attribute types, but never turn bool into a token count.
             parsed = None
         result[key] = parsed
+    return result, frozenset(ambiguous)
+
+
+def _optional_string(value: object) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
+def _span_parents(records: list[_Span]) -> dict[tuple[str, str], _Span | None]:
+    index: dict[tuple[str, str], _Span | None] = {}
+    for record in records:
+        if record.trace_id is None or record.span_id is None:
+            continue
+        key = (record.trace_id, record.span_id)
+        if key not in index:
+            index[key] = record
+        else:
+            existing = index[key]
+            if (existing is not None
+                    and _attribution_evidence(existing) != _attribution_evidence(record)):
+                # Two different spans claiming one identity cannot be used for correlation.
+                index[key] = None
+    return index
+
+
+def _children(records: list[_Span]) -> dict[tuple[str, str], list[_Span]]:
+    result: dict[tuple[str, str], list[_Span]] = {}
+    for record in records:
+        if (record.trace_id is not None and record.span_id is not None
+                and record.parent_id is not None):
+            result.setdefault((record.trace_id, record.parent_id), []).append(record)
     return result
+
+
+def _span_chain(candidate: _Span, parents: dict[tuple[str, str], _Span | None]) -> list[_Span]:
+    """Return candidate first, then its resolvable ancestors in the same trace."""
+    chain = [candidate]
+    seen: set[tuple[str, str]] = set()
+    current = candidate
+    while current.trace_id is not None and current.span_id is not None \
+            and current.parent_id is not None:
+        key = (current.trace_id, current.parent_id)
+        if key in seen:
+            raise ValueError("cyclic_otlp_parentage")
+        seen.add(key)
+        if key not in parents:
+            break
+        parent = parents[key]
+        if parent is None:
+            # Distinguish a conflicting duplicate record from a missing ancestor.
+            raise ValueError("ambiguous_otlp_span_identity")
+        chain.append(parent)
+        if len(chain) >= MAX_SPAN_DEPTH:
+            # Correlation beyond the bounded traversal simply remains unresolved.
+            break
+        current = parent
+    return chain
+
+
+def _attribution_spans(
+    candidate: _Span,
+    chain: list[_Span],
+    children: dict[tuple[str, str], list[_Span]],
+    parents: dict[tuple[str, str], _Span | None],
+) -> list[tuple[_Span, frozenset[str]]]:
+    """Return spans allowed to contribute identity, provider and model.
+
+    Native 0.167.0/0.177.4 puts ``conversation.id``/``turn.id`` on the
+    ``codex.sampling`` child of ``try_run_sampling_request`` (and sometimes on
+    an exported ``run_turn`` ancestor), ``turn_id``/``model`` on the two
+    sampling-request ancestors, and usage only on the candidate. Each observed
+    span role may contribute only the keys observed on that role. Unrelated
+    spans and unexpected keys on ancestors are never consulted.
+    """
+    related: list[tuple[_Span, frozenset[str]]] = [(candidate, _candidate_scope(candidate))]
+    for span in chain[1:]:
+        allowed = _OBSERVED_INHERITED_ATTRIBUTES.get(span.name or "")
+        if allowed is not None:
+            related.append((span, allowed))
+    for span in chain:
+        if (span.name != _TRY_SPAN or span.trace_id is None
+                or span.span_id is None):
+            continue
+        for child in children.get((span.trace_id, span.span_id), ()):
+            if child.name == _SAMPLING_SPAN:
+                if (child.trace_id is not None and child.span_id is not None
+                        and (child.trace_id, child.span_id) in parents
+                        and parents[(child.trace_id, child.span_id)] is None):
+                    raise ValueError("ambiguous_otlp_span_identity")
+                related.append((child, _SAMPLING_CHILD_ATTRIBUTES))
+    return related
+
+
+def _field(spans: list[tuple[_Span, frozenset[str]]],
+           aliases: tuple[str, ...]) -> str | None:
+    """Take one non-empty string value shared by all annotated related spans."""
+    values: set[str] = set()
+    for span, allowed in spans:
+        for attr in aliases:
+            if attr not in allowed:
+                continue
+            if attr in span.ambiguous:
+                raise ValueError("ambiguous_otlp_attribute")
+            value = span.attrs.get(attr)
+            if isinstance(value, str) and value:
+                values.add(value)
+    if len(values) > 1:
+        raise ValueError("ambiguous_span_identity")
+    return next(iter(values), None)
+
+
+def _native_counts(span: _Span) -> dict[str, object]:
+    counts: dict[str, object] = {}
+    for name, aliases in COUNT_ALIASES.items():
+        reported: list[object] = []
+        for attr in aliases:
+            if attr in span.ambiguous:
+                raise ValueError("ambiguous_otlp_attribute")
+            if attr in span.attrs:
+                reported.append(span.attrs[attr])
+        if len(reported) > 1 and any(value != reported[0] for value in reported[1:]):
+            raise ValueError("conflicting_otlp_usage_attributes")
+        if reported:
+            counts[name] = reported[0]
+    return counts
 
 
 def _collect_otlp(payload: dict[str, Any]) -> tuple[list[Observation], int, int]:
@@ -137,8 +343,7 @@ def _collect_otlp(payload: dict[str, Any]) -> tuple[list[Observation], int, int]
     """
     if not isinstance(payload, dict) or not isinstance(payload.get("resourceSpans"), list):
         raise ValueError("invalid_otlp_json")
-    accepted: list[Observation] = []
-    skipped = incomplete = 0
+    records: list[_Span] = []
     for resource in payload["resourceSpans"]:
         if not isinstance(resource, dict):
             raise ValueError("invalid_resource")
@@ -148,24 +353,64 @@ def _collect_otlp(payload: dict[str, Any]) -> tuple[list[Observation], int, int]
             for span in scope.get("spans", []):
                 if not isinstance(span, dict):
                     raise ValueError("invalid_span")
-                attrs = _attributes(span.get("attributes", []))
-                # Ignore ordinary non-generation spans; do not count the same total at
-                # both session/agent and generation levels.
-                if not all(k in attrs for k in COUNT_KEYS if k in
-                           ("gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens")):
-                    continue
-                key = tuple(attrs.get(k) for k in IDENTITY_KEYS)
-                if any(not isinstance(v, str) or not v for v in key):
-                    skipped += 1
-                    continue
-                counts = {name: attrs[attr] for attr, name in COUNT_KEYS.items()
-                          if attr in attrs}
-                try:
-                    accepted.append(_make(cast(tuple[str, str, str], key), "otlp",
-                                          attrs.get("gen_ai.provider.name"),
-                                          attrs.get("gen_ai.response.model"), counts))
-                except _IncompleteBreakdown:
-                    incomplete += 1
+                attrs, ambiguous = _attributes(span.get("attributes", []))
+                records.append(_Span(
+                    _optional_string(span.get("traceId")),
+                    _optional_string(span.get("spanId")),
+                    _optional_string(span.get("parentSpanId")),
+                    _optional_string(span.get("name")),
+                    attrs, ambiguous,
+                ))
+    parents = _span_parents(records)
+    children = _children(records)
+    accepted: list[Observation] = []
+    skipped = incomplete = 0
+    for span in records:
+        # Ignore ordinary non-generation spans; do not count the same total at
+        # both session/agent and generation levels.
+        if not all(key in span.attrs for key in TOTAL_ATTRIBUTES):
+            continue
+        if span.trace_id is not None and span.span_id is not None:
+            identity = (span.trace_id, span.span_id)
+            if identity in parents and parents[identity] is None:
+                raise ValueError("ambiguous_otlp_span_identity")
+        # Only keys used from this candidate (legacy or native contract) matter.
+        candidate_attributes = _candidate_scope(span)
+        if span.ambiguous & candidate_attributes:
+            raise ValueError("ambiguous_otlp_attribute")
+        counts = _native_counts(span)
+        values: dict[str, str | None] = {}
+        provider: str | None = None
+        model: str | None = None
+        complete = False
+        # Only the complete canonical legacy triple keeps the merge-base
+        # span-local shortcut. Native attribution always validates its links.
+        if _complete_legacy_identity(span):
+            own: list[tuple[_Span, frozenset[str]]] = [(span, candidate_attributes)]
+            values = {name: _field(own, aliases)
+                      for name, aliases in IDENTITY_ALIASES.items()}
+            provider = _field(own, PROVIDER_ATTRIBUTES)
+            model = _field(own, MODEL_ATTRIBUTES)
+            complete = (not any(value is None for value in values.values())
+                        and provider is not None and model is not None)
+        if not complete:
+            chain = _span_chain(span, parents)
+            related = _attribution_spans(span, chain, children, parents)
+            values = {name: _field(related, aliases)
+                      for name, aliases in IDENTITY_ALIASES.items()}
+            provider = _field(related, PROVIDER_ATTRIBUTES)
+            model = _field(related, MODEL_ATTRIBUTES)
+        key = (values["session"], values["turn"], values["attempt"])
+        if (any(value is None for value in key) or provider is None or model is None):
+            skipped += 1
+            continue
+        try:
+            accepted.append(_make(
+                cast(tuple[str, str, str], key), "otlp",
+                provider, model, counts,
+            ))
+        except _IncompleteBreakdown:
+            incomplete += 1
     return accepted, skipped, incomplete
 
 
