@@ -186,3 +186,32 @@ records `native_attempt_id` from `request_id` + `attempt_number`. Native OTLP
 spans still expose no request/attempt or provider identity, so cross-source
 attribution remains excluded rather than guess-correlated; see
 [issue #93](https://github.com/altsun/agent-ops/issues/93).
+
+## Bounded native linked-role admission (L3 draft)
+
+Baseline: 2d6e7bc204f83aeb3a4d927b76d0577d136da35c, Agent Ops #115.
+The native-only path requires the four adjacent observed role names and
+proven linked session, turn and model; optional run_turn may be absent
+if its evidence is provided by the eligible sampling child. Provider and
+attempt remain explicit on the usage record. A canonical legacy identity
+retains its original fixture path. Conflicting relevant evidence is
+rejected, and unknown identity does not add to counts.
+
+    PYTHONPATH=src python -B verification/codex-plugin-otel/check_native_mapping.py
+    PYTHONPATH=src python -B verification/codex-plugin-otel/check_native_role_path.py
+
+Independent specification enumerates nine path shapes, four evidence
+locations, and three binary fixture features (explicit identity, local
+aliases and conflicting child). The 288 reachable cases partition into
+6 admissions, 278 exclusions, and 4 conflicts. Controls cover a
+canonically anchored hybrid fixture, label-only alias rejection, and
+non-inference from retry/provider/attempt hints. The existing verifier
+passed 128 states across two sources and four controls. Three targeted
+mutations produced 50, 4 and 4 counterexamples, respectively. Accepted
+and excluded cases preserve and account for a separate valid hook.
+
+Limits: these are synthetic bounded properties over the offline preview
+implementation; no live trace, transport, billing, production or refreshed
+HEAD/base CI. The strict adjacent path is scoped to the documented
+0.167/0.177 source observations; other native exporters may be excluded
+until separately proven. Review before publication.
