@@ -37,6 +37,10 @@ IDENTITY_ALIASES: dict[str, tuple[str, ...]] = {
 }
 PROVIDER_ATTRIBUTES = ("gen_ai.provider.name",)
 MODEL_ATTRIBUTES = ("gen_ai.response.model", "model")
+_USAGE_ATTRIBUTES = frozenset(
+    attr for aliases in COUNT_ALIASES.values() for attr in aliases
+)
+_LEGACY_IDENTITY_KEYS = frozenset({"codex.session.id", "codex.turn.id", "codex.attempt.id"})
 _RELEVANT_ATTRIBUTES = frozenset(
     attr
     for aliases in (*COUNT_ALIASES.values(), *IDENTITY_ALIASES.values(),
@@ -46,6 +50,11 @@ _RELEVANT_ATTRIBUTES = frozenset(
 # ``gen_ai.response.model`` belongs to a legacy span-local observation; the
 # generic native ``model`` key is only accepted on the observed ancestor roles.
 _CANDIDATE_ATTRIBUTES = _RELEVANT_ATTRIBUTES - {"model"}
+# A complete legacy identity triple keeps the original span-local attribute contract.
+_LEGACY_CANDIDATE_ATTRIBUTES = (
+    _USAGE_ATTRIBUTES | _LEGACY_IDENTITY_KEYS | frozenset(PROVIDER_ATTRIBUTES)
+    | {"gen_ai.response.model"}
+)
 _OBSERVED_INHERITED_ATTRIBUTES: dict[str, frozenset[str]] = {
     _TRY_SPAN: frozenset({"turn_id", "model"}),
     "run_sampling_request": frozenset({"turn_id", "model"}),
@@ -84,6 +93,13 @@ class _Span:
     name: str | None
     attrs: dict[str, object]
     ambiguous: frozenset[str]
+
+
+def _candidate_scope(span: _Span) -> frozenset[str]:
+    """Prefer the canonical legacy attributes when that identity triple is present."""
+    if _LEGACY_IDENTITY_KEYS.issubset(span.attrs):
+        return _LEGACY_CANDIDATE_ATTRIBUTES
+    return _CANDIDATE_ATTRIBUTES
 
 
 def strict_count(value: object) -> int:
@@ -249,7 +265,7 @@ def _attribution_spans(
     span role may contribute only the keys observed on that role. Unrelated
     spans and unexpected keys on ancestors are never consulted.
     """
-    related: list[tuple[_Span, frozenset[str]]] = [(candidate, _CANDIDATE_ATTRIBUTES)]
+    related: list[tuple[_Span, frozenset[str]]] = [(candidate, _candidate_scope(candidate))]
     for span in chain[1:]:
         allowed = _OBSERVED_INHERITED_ATTRIBUTES.get(span.name or "")
         if allowed is not None:
@@ -341,11 +357,12 @@ def _collect_otlp(payload: dict[str, Any]) -> tuple[list[Observation], int, int]
             identity = (span.trace_id, span.span_id)
             if identity in parents and parents[identity] is None:
                 raise ValueError("ambiguous_otlp_span_identity")
-        # Only keys used from the candidate are ambiguous on a candidate span.
-        if span.ambiguous & _CANDIDATE_ATTRIBUTES:
+        # Only keys used from this candidate (legacy or native contract) matter.
+        candidate_attributes = _candidate_scope(span)
+        if span.ambiguous & candidate_attributes:
             raise ValueError("ambiguous_otlp_attribute")
         counts = _native_counts(span)
-        own: list[tuple[_Span, frozenset[str]]] = [(span, _CANDIDATE_ATTRIBUTES)]
+        own: list[tuple[_Span, frozenset[str]]] = [(span, candidate_attributes)]
         values = {name: _field(own, aliases)
                   for name, aliases in IDENTITY_ALIASES.items()}
         provider = _field(own, PROVIDER_ATTRIBUTES)

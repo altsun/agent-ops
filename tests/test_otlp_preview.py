@@ -482,6 +482,18 @@ def test_legacy_span_local_model_is_not_redefined_by_generic_model_attribute():
     assert [observation.model for observation in observations] == ["gpt-6.3-astra"]
 
 
+def test_legacy_identity_contract_ignores_distinct_native_identity_aliases():
+    item = span()
+    item["attributes"] += [
+        attr("conversation.id", "other-session"),
+        attr("turn.id", "other-turn"),
+        attr("turn_id", "third-turn"),
+    ]
+    observations, excluded = otlp_observations(otlp(item))
+    assert excluded == 0
+    assert [observation.key for observation in observations] == [("session", "turn", "a1")]
+
+
 def test_legacy_complete_span_with_overlong_trace_is_still_accepted():
     item = span()
     item.update(traceId="deep-trace", spanId="s0", parentSpanId="s1")
