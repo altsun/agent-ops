@@ -472,3 +472,26 @@ def test_native_conflicting_duplicate_run_turn_ancestor_fails():
     spans.append(duplicate)
     with pytest.raises(ValueError, match="ambiguous_otlp_span_identity"):
         otlp_observations(payload)
+
+
+def test_legacy_span_local_model_is_not_redefined_by_generic_model_attribute():
+    item = span()
+    item["attributes"].append(attr("model", "generic-model"))
+    observations, excluded = otlp_observations(otlp(item))
+    assert excluded == 0
+    assert [observation.model for observation in observations] == ["gpt-6.3-astra"]
+
+
+def test_legacy_complete_span_with_overlong_trace_is_still_accepted():
+    item = span()
+    item.update(traceId="deep-trace", spanId="s0", parentSpanId="s1")
+    spans = [item]
+    for index in range(1, 140):
+        parent = {"traceId": "deep-trace", "spanId": f"s{index}", "name": "unrelated",
+                  "attributes": [attr("sequence", index)]}
+        if index < 139:
+            parent["parentSpanId"] = f"s{index + 1}"
+        spans.append(parent)
+    observations, excluded = otlp_observations(otlp(*spans))
+    assert excluded == 0
+    assert [observation.key for observation in observations] == [("session", "turn", "a1")]

@@ -43,6 +43,9 @@ _RELEVANT_ATTRIBUTES = frozenset(
                     PROVIDER_ATTRIBUTES, MODEL_ATTRIBUTES)
     for attr in aliases
 )
+# ``gen_ai.response.model`` belongs to a legacy span-local observation; the
+# generic native ``model`` key is only accepted on the observed ancestor roles.
+_CANDIDATE_ATTRIBUTES = _RELEVANT_ATTRIBUTES - {"model"}
 _OBSERVED_INHERITED_ATTRIBUTES: dict[str, frozenset[str]] = {
     _TRY_SPAN: frozenset({"turn_id", "model"}),
     "run_sampling_request": frozenset({"turn_id", "model"}),
@@ -224,8 +227,9 @@ def _span_chain(candidate: _Span, parents: dict[tuple[str, str], _Span | None]) 
             # Distinguish a conflicting duplicate record from a missing ancestor.
             raise ValueError("ambiguous_otlp_span_identity")
         chain.append(parent)
-        if len(chain) > MAX_SPAN_DEPTH:
-            raise ValueError("otlp_parentage_too_deep")
+        if len(chain) >= MAX_SPAN_DEPTH:
+            # Correlation beyond the bounded traversal simply remains unresolved.
+            break
         current = parent
     return chain
 
@@ -245,7 +249,7 @@ def _attribution_spans(
     span role may contribute only the keys observed on that role. Unrelated
     spans and unexpected keys on ancestors are never consulted.
     """
-    related: list[tuple[_Span, frozenset[str]]] = [(candidate, _RELEVANT_ATTRIBUTES)]
+    related: list[tuple[_Span, frozenset[str]]] = [(candidate, _CANDIDATE_ATTRIBUTES)]
     for span in chain[1:]:
         allowed = _OBSERVED_INHERITED_ATTRIBUTES.get(span.name or "")
         if allowed is not None:
@@ -337,16 +341,22 @@ def _collect_otlp(payload: dict[str, Any]) -> tuple[list[Observation], int, int]
             identity = (span.trace_id, span.span_id)
             if identity in parents and parents[identity] is None:
                 raise ValueError("ambiguous_otlp_span_identity")
-        # Only keys used for attribution are ambiguous on a candidate span.
-        if span.ambiguous & _RELEVANT_ATTRIBUTES:
+        # Only keys used from the candidate are ambiguous on a candidate span.
+        if span.ambiguous & _CANDIDATE_ATTRIBUTES:
             raise ValueError("ambiguous_otlp_attribute")
         counts = _native_counts(span)
-        chain = _span_chain(span, parents)
-        related = _attribution_spans(span, chain, children, parents)
-        values = {name: _field(related, aliases)
+        own: list[tuple[_Span, frozenset[str]]] = [(span, _CANDIDATE_ATTRIBUTES)]
+        values = {name: _field(own, aliases)
                   for name, aliases in IDENTITY_ALIASES.items()}
-        provider = _field(related, PROVIDER_ATTRIBUTES)
-        model = _field(related, MODEL_ATTRIBUTES)
+        provider = _field(own, PROVIDER_ATTRIBUTES)
+        model = _field(own, MODEL_ATTRIBUTES)
+        if any(value is None for value in values.values()) or provider is None or model is None:
+            chain = _span_chain(span, parents)
+            related = _attribution_spans(span, chain, children, parents)
+            values = {name: _field(related, aliases)
+                      for name, aliases in IDENTITY_ALIASES.items()}
+            provider = _field(related, PROVIDER_ATTRIBUTES)
+            model = _field(related, MODEL_ATTRIBUTES)
         key = (values["session"], values["turn"], values["attempt"])
         if (any(value is None for value in key) or provider is None or model is None):
             skipped += 1
