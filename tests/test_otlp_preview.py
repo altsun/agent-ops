@@ -450,6 +450,17 @@ def test_native_conflicting_duplicate_sampling_child_fails():
         otlp_observations(payload)
 
 
+def test_native_sampling_child_without_span_identity_cannot_supply_session():
+    payload = native_trace(include_run_turn=False)
+    spans = payload["resourceSpans"][0]["scopeSpans"][0]["spans"]
+    for item in spans:
+        if item["name"] == "codex.sampling":
+            del item["spanId"]
+    observations, excluded = otlp_observations(payload)
+    assert observations == []
+    assert excluded == 1
+
+
 def test_native_conflicting_duplicate_run_turn_ancestor_fails():
     payload = native_trace()
     spans = payload["resourceSpans"][0]["scopeSpans"][0]["spans"]

@@ -200,7 +200,8 @@ def _span_parents(records: list[_Span]) -> dict[tuple[str, str], _Span | None]:
 def _children(records: list[_Span]) -> dict[tuple[str, str], list[_Span]]:
     result: dict[tuple[str, str], list[_Span]] = {}
     for record in records:
-        if record.trace_id is not None and record.parent_id is not None:
+        if (record.trace_id is not None and record.span_id is not None
+                and record.parent_id is not None):
             result.setdefault((record.trace_id, record.parent_id), []).append(record)
     return result
 
