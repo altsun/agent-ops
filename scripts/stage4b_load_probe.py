@@ -132,6 +132,23 @@ def verification_passed(code, cases, expected, complete):
             and all(c['result'] == 'passed' for c in cases) and complete is True)
 
 
+def build_probe_env(source, repo, out, events, samples):
+    """Return a minimal POSIX child environment, without forwarding arbitrary variables."""
+    env = {key: source[key] for key in ('PATH', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TZ')
+           if key in source}
+    env.setdefault('PATH', os.defpath)
+    home, temp = out / 'probe-home', out / 'probe-tmp'
+    env.update(HOME=str(home), XDG_CONFIG_HOME=str(home / 'config'),
+               XDG_DATA_HOME=str(home / 'data'), XDG_CACHE_HOME=str(home / 'cache'),
+               XDG_STATE_HOME=str(home / 'state'), TMPDIR=str(temp),
+               TMP=str(temp), TEMP=str(temp),
+               AGENTOPS_STAGE4B_LOAD_EVENTS=str(events),
+               STAGE4B_PROBE_OUTPUT=str(out), STAGE4B_PROBE_SAMPLES=str(samples),
+               PYTHONPATH=os.pathsep.join([str(repo / 'tests'), str(repo / 'src')]),
+               PYTEST_DISABLE_PLUGIN_AUTOLOAD='1')
+    return env
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--repo', type=Path, required=True)
@@ -146,12 +163,9 @@ def main():
     if out == repo or repo in out.parents:
         raise SystemExit('Output must be outside the disposable checkout.')
     out.mkdir(parents=True, exist_ok=False)
-    env = {k: v for k, v in os.environ.items() if not k.startswith('PG')
-           and k not in ('DATABASE_URL', 'PYTEST_ADDOPTS', 'PYTHONPATH')}
-    env.update(AGENTOPS_STAGE4B_LOAD_EVENTS=str(args.events),
-               STAGE4B_PROBE_OUTPUT=str(out), STAGE4B_PROBE_SAMPLES=str(args.samples),
-               PYTHONPATH=os.pathsep.join([str(repo / 'tests'), str(repo / 'src')]),
-               PYTEST_DISABLE_PLUGIN_AUTOLOAD='1')
+    (out / 'probe-home').mkdir()
+    (out / 'probe-tmp').mkdir()
+    env = build_probe_env(os.environ, repo, out, args.events, args.samples)
     targets = ([] if args.probe_only else [ORIGINAL]) + [
         str(Path(__file__).resolve()) + '::test_stage4b_probe']
     command = [sys.executable, '-m', 'pytest', '-q', '-s', '-rs',
