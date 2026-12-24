@@ -102,6 +102,8 @@ def bridge_controls() -> None:
 
 
 def main() -> None:
+    if not __debug__:
+        raise SystemExit("native role-path verification requires assertions enabled")
     counts, failures = check(reconcile)
     assert counts == {"accept": 6, "exclude": 278, "conflict": 4}, counts
     assert not failures, failures[:8]
