@@ -1,0 +1,17 @@
+Python 3.12.16
+4096 synthetic worlds: {('INSUFFICIENT_EVIDENCE', False): 728, ('INSUFFICIENT_EVIDENCE', True): 3304, ('COMPLETE_SYNTHETIC_SCOPE_ONLY', False): 1, ('COMPLETE_SYNTHETIC_SCOPE_ONLY', True): 63}
+11 negative controls, 3 non-vacuity witnesses
+NO LIVE EVIDENCE VERIFIED; NO MERGE OR POLICY MUTATION AUTHORITY
+4096 synthetic worlds: {('INSUFFICIENT_EVIDENCE', False): 728, ('INSUFFICIENT_EVIDENCE', True): 3304, ('COMPLETE_SYNTHETIC_SCOPE_ONLY', False): 1, ('COMPLETE_SYNTHETIC_SCOPE_ONLY', True): 63}
+11 negative controls, 3 non-vacuity witnesses
+NO LIVE EVIDENCE VERIFIED; NO MERGE OR POLICY MUTATION AUTHORITY
+wrong_revision REJECTED by intended counterexample
+stale REJECTED by intended counterexample
+unbound REJECTED by intended counterexample
+incomplete REJECTED by intended counterexample
+duplicate_scope REJECTED by intended counterexample
+duplicate_evidence REJECTED by intended counterexample
+missing_digest REJECTED by intended counterexample
+missing_scope REJECTED by intended counterexample
+hide_findings REJECTED by intended counterexample
+9/9 mutations rejected
