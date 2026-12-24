@@ -5,6 +5,7 @@ NO LIVE EVIDENCE VERIFIED; NO MERGE OR POLICY MUTATION AUTHORITY
 4096 synthetic worlds: {('INSUFFICIENT_EVIDENCE', False): 728, ('INSUFFICIENT_EVIDENCE', True): 3304, ('COMPLETE_SYNTHETIC_SCOPE_ONLY', False): 1, ('COMPLETE_SYNTHETIC_SCOPE_ONLY', True): 63}
 11 negative controls, 3 non-vacuity witnesses
 NO LIVE EVIDENCE VERIFIED; NO MERGE OR POLICY MUTATION AUTHORITY
+32 environment projection states, 1 native isolation witness, 6 negative controls
 wrong_revision REJECTED by intended counterexample
 stale REJECTED by intended counterexample
 unbound REJECTED by intended counterexample
@@ -15,3 +16,19 @@ missing_digest REJECTED by intended counterexample
 missing_scope REJECTED by intended counterexample
 hide_findings REJECTED by intended counterexample
 9/9 mutations rejected
+32 environment projection states, 1 native isolation witness, 6 negative controls
+wrong_revision REJECTED by intended counterexample
+stale REJECTED by intended counterexample
+unbound REJECTED by intended counterexample
+incomplete REJECTED by intended counterexample
+duplicate_scope REJECTED by intended counterexample
+duplicate_evidence REJECTED by intended counterexample
+missing_digest REJECTED by intended counterexample
+missing_scope REJECTED by intended counterexample
+hide_findings REJECTED by intended counterexample
+9/9 mutations rejected
+Native Windows CPython 3.12.0, SHA-256 verified Python inputs:
+check.py 3c7d0c41265b2a9967fa9141ca7398c780e1fcd73d9cb26d33dae1d360f572b9
+check_mutations.py 9fc6a7d62b3a339575cd70c4244cd1953020c061e34b372d885162ead2873ee7
+check.py: 4096 states, 11 negatives, 3 witnesses; PASS.
+check_mutations.py and optimized mode: each 32 projection states, native witness, 6 negative controls, 9/9 mutants rejected; PASS.

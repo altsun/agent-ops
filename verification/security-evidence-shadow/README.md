@@ -90,3 +90,27 @@ results in optimized Python. See `verification.txt`.
 Not verified: real receipt parsing or signatures, actual scope enumeration,
 scanner equivalence, integrated CI, deployment, or authorization. No real
 evidence is emitted or considered equivalent to an existing required check.
+
+## Local mutation-runner isolation
+
+The mutation harness intentionally launches only locally generated, synthetic
+Python variants. Broad static audit rules may still report its subprocess calls;
+these are expected review targets, not automatic proof of a vulnerability. Do not
+suppress the rules. The production runner uses an explicit interpreter, no shell,
+isolated/no-site/no-bytecode flags, a temporary working directory, closed stdin,
+bounded execution time and a minimal environment (Windows SYSTEMROOT only when
+required; nothing inherited on POSIX). Unexpected failures do not emit raw child
+stderr. No untrusted source or real secret is a test input.
+
+The independent environment-set oracle covers all 32 combinations of two
+platforms and four synthetic keys, including missing mandatory Windows system
+directory. A real benign child probe corroborates flag, environment, stdin and
+working-directory behavior. Six intentionally relaxed single-guard probe
+configurations must produce the corresponding contrary observation; a crash
+does not satisfy a control. This validates the stated local harness contract,
+not a sandbox for malicious code. Linux native evidence and explicit Windows
+model bounds are distinct; native Windows evidence is listed separately if run.
+
+Native Windows CPython 3.12.0: the exact two Python files were independently
+hashed before acceptance; both mutation modes and the bounded model passed.
+The local outputs in verification.txt distinguish platform and optimization mode.
