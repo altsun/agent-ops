@@ -5,7 +5,7 @@ from unittest.mock import patch
 ROOT=pathlib.Path(__file__).resolve().parents[2]
 PATHS=["verification/codex-plugin-otel/check_native_role_execution.py","tests/test_native_role_execution.py"]
 ENTRIES=["main","test_native_role_execution_modes"]
-SHA256=["b67fb058b4c4ab4e28049bc24c0c0610696ad478aa4d8e908032c2d7825899b2","17e322073c8b831a2985a52f65ac14d33b8cc7fd4407d71f019954c369f5afd8"]
+SHA256=["b9073b390cb438de0f37162c0e64926c167d3ad79456477a135ef74e83815fee","17e322073c8b831a2985a52f65ac14d33b8cc7fd4407d71f019954c369f5afd8"]
 def need(x,m):
  if not x:raise RuntimeError(m)
 keys=('SYSTEMROOT','WINDIR','PATH','PYTHONPATH','PYTHONOPTIMIZE','PYTHONUSERBASE','LD_PRELOAD','MANA_SYNTHETIC_SECRET')
@@ -43,6 +43,10 @@ for mutant in (False, True):
    actual=kw.get('env')
    effective=dict(os.environ) if actual is None else actual
    calls.append({'marker':'MANA_SYNTHETIC_SECRET' in effective,'keys':sorted(effective),'absolute_python':pathlib.Path(a[0][0]).is_absolute(),'shell':kw.get('shell',False)})
+   if f.startswith('verification/'):
+    source_root=pathlib.Path(a[0][-1]).resolve(strict=True).parents[2]
+    need(pathlib.Path(effective.get('PYTHONPATH',''))==source_root/'src' and pathlib.Path(kw['cwd'])==source_root,'child fixture source binding')
+    calls[-1]['fixture_root']=str(source_root)
    return real(*a,**kw)
   with patch.dict(os.environ,parent,clear=True):
    with patch.object(subprocess,'run',capture):
@@ -52,6 +56,9 @@ for mutant in (False, True):
     fn()
   expected_calls=12 if f.startswith('verification/') else 1
   need(len(calls)==expected_calls and all(x['absolute_python'] and not x['shell'] for x in calls),'actual call shape '+f)
+  if f.startswith('verification/'):
+   roots=[x['fixture_root'] for x in calls]
+   need(len(set(roots))==2 and roots.count(str(ROOT))==10,'fixture substitution nonvacuity')
   need(all(x['marker']==mutant for x in calls),'marker outcome '+f)
   if not mutant:
    allowed=set(root_env)|({'PYTHONPATH','PYTHONDONTWRITEBYTECODE','PYTHONOPTIMIZE'} if 'check_native_role_execution' in f else {'PYTHONOPTIMIZE'} if f.endswith('check-runtime.py') else set())

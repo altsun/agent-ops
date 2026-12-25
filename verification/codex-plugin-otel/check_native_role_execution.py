@@ -38,13 +38,14 @@ def child_bootstrap():
 
 def invoke(path: Path, flags: tuple[str, ...], optimize: str | None):
     env = child_bootstrap()
-    env["PYTHONPATH"] = str(ROOT / "src")
+    fixture_root = path.resolve(strict=True).parents[2]
+    env["PYTHONPATH"] = str(fixture_root / "src")
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     if optimize is not None:
         env["PYTHONOPTIMIZE"] = optimize
     return subprocess.run(
         [sys.executable, "-B", *flags, str(path)],
-        cwd=ROOT, env=env, capture_output=True, text=True, timeout=30,
+        cwd=fixture_root, env=env, capture_output=True, text=True, timeout=30,
         check=False,
     )
 
