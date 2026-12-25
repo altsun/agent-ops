@@ -29,6 +29,6 @@
   },
   "rpc_refusal": true,
   "scope": "bounded literal IP/port/token and mocked HTTP requests only; no real DSH, socket, DNS, credentials or service identity",
-  "source_sha256": "a356e5d366fca4d5936bfd170ae7523166562225dd648f1cd4a9e33a3af14526",
+  "source_sha256": "4b3d5d8c558b78a65cb0134b8724c4c413e3a50ed77f3417e996b74c53c04b90",
   "unchanged_launch_functions": 2
 }

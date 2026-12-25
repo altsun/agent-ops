@@ -18,7 +18,7 @@ import httpx
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 BASE_SHA = 'b260f1653d77d89f0428192ea6f03af257d5ba7d0c6a560dcb0914637b189d89'
-CAND_SHA = 'a356e5d366fca4d5936bfd170ae7523166562225dd648f1cd4a9e33a3af14526'
+CAND_SHA = '4b3d5d8c558b78a65cb0134b8724c4c413e3a50ed77f3417e996b74c53c04b90'
 NAMES = {'_local_origin', '_admit_owner_url', '_origin', '_open_owner_client', '_rpc'}
 def need(ok, why):
     if not ok:

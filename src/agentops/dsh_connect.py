@@ -461,7 +461,11 @@ def _local_origin(url: str) -> tuple[str, ipaddress.IPv4Address | ipaddress.IPv6
         raise DshConnectError("DSH advertised an invalid local URL.")
     try:
         parsed = urlsplit(url)
-        if parsed.scheme not in ("http", "https") or parsed.username is not None or parsed.password is not None:
+        if (
+            parsed.scheme not in ("http", "https")
+            or parsed.username is not None
+            or parsed.password is not None
+        ):
             raise ValueError("invalid origin")
         address = ipaddress.ip_address(parsed.hostname or "")
         port = parsed.port if parsed.port is not None else (443 if parsed.scheme == "https" else 80)
@@ -478,7 +482,9 @@ def _admit_owner_url(url: str, expected_host: str, expected_port: int) -> str | 
         _, address, port = _local_origin(url)
         parsed = urlsplit(url)
         expected = ipaddress.ip_address(expected_host)
-        if address != expected and address not in (ipaddress.ip_address("127.0.0.1"), ipaddress.ip_address("::1")):
+        if address != expected and address not in (
+            ipaddress.ip_address("127.0.0.1"), ipaddress.ip_address("::1")
+        ):
             return None
         if expected_port != 0 and port != expected_port:
             return None

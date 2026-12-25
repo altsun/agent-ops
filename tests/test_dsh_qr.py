@@ -665,7 +665,10 @@ def test_run_dsh_qr_launches_the_isolated_phone_host(tmp_path, monkeypatch):
     captured: dict[str, Any] = {}
 
     class FakeHost:
-        def __init__(self, launch: LaunchCommand, startup_timeout: float, *, expected_host: str, expected_port: int) -> None:
+        def __init__(
+            self, launch: LaunchCommand, startup_timeout: float, *,
+            expected_host: str, expected_port: int,
+        ) -> None:
             assert expected_host == "192.168.1.20" and expected_port == 3123
             captured["launch"] = launch
             self.base_url = BASE
