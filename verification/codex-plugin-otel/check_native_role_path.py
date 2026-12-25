@@ -104,11 +104,18 @@ def bridge_controls() -> None:
 def main() -> None:
     if not __debug__:
         raise SystemExit("native role-path verification requires assertions enabled")
+    path = Path(__file__).resolve().parents[2] / "src/agentops/otlp_preview.py"
+    try:
+        actual_source = Path(reconcile.__code__.co_filename).resolve(strict=True)
+        expected_source = path.resolve(strict=True)
+    except (OSError, RuntimeError):
+        raise SystemExit("native role-path verification source identity mismatch") from None
+    if actual_source != expected_source or expected_source != path:
+        raise SystemExit("native role-path verification source identity mismatch")
     counts, failures = check(reconcile)
     assert counts == {"accept": 6, "exclude": 278, "conflict": 4}, counts
     assert not failures, failures[:8]
     bridge_controls()
-    path = Path(__file__).resolve().parents[2] / "src/agentops/otlp_preview.py"
     source = path.read_text(encoding="utf-8")
     changes = {
         "out-of-order-roles": (
