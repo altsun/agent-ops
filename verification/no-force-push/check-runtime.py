@@ -59,6 +59,12 @@ def model():
     return len(observed), len(killed)
 
 
+def child_bootstrap():
+    # The subprocess is an absolute Python executable and uses local fixtures.
+    return {key: os.environ[key] for key in ("SYSTEMROOT", "WINDIR")
+            if os.name == "nt" and key in os.environ}
+
+
 def verify_entrypoints():
     count = 0
     accepted = 0
@@ -66,8 +72,7 @@ def verify_entrypoints():
     for entrypoint in ENTRYPOINTS:
         for name, flags, optimize, admitted in MODES:
             # Avoid inherited interpreter environment affecting fixture results.
-            env = {k: v for k, v in os.environ.items()
-                   if not k.upper().startswith("PYTHON")}
+            env = child_bootstrap()
             if optimize is not None:
                 env["PYTHONOPTIMIZE"] = optimize
             result = subprocess.run(

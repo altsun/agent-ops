@@ -1,6 +1,13 @@
+import os
 import subprocess
 import sys
 from pathlib import Path
+
+
+def child_bootstrap():
+    # The subprocess is an absolute Python executable and uses local fixtures.
+    return {key: os.environ[key] for key in ("SYSTEMROOT", "WINDIR")
+            if os.name == "nt" and key in os.environ}
 
 
 def test_no_force_push_runtime_admission() -> None:
@@ -8,7 +15,7 @@ def test_no_force_push_runtime_admission() -> None:
     verifier = root / "verification" / "no-force-push" / "check-runtime.py"
     result = subprocess.run(
         [sys.executable, "-B", str(verifier)],
-        cwd=root,
+        cwd=root, env=child_bootstrap(),
         capture_output=True,
         text=True,
         encoding="utf-8",
