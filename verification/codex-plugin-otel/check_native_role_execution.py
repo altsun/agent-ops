@@ -30,8 +30,14 @@ CASES = (
 )
 
 
+def child_bootstrap():
+    # The subprocess is an absolute Python executable and uses local fixtures.
+    return {key: os.environ[key] for key in ("SYSTEMROOT", "WINDIR")
+            if os.name == "nt" and key in os.environ}
+
+
 def invoke(path: Path, flags: tuple[str, ...], optimize: str | None):
-    env = {k: v for k, v in os.environ.items() if k.upper() != "PYTHONOPTIMIZE"}
+    env = child_bootstrap()
     env["PYTHONPATH"] = str(ROOT / "src")
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     if optimize is not None:
