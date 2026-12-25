@@ -12,7 +12,7 @@ import sys
 import time
 from collections import Counter
 from contextlib import contextmanager
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from tempfile import TemporaryDirectory
 
 from deepseek_review_pilot import (
@@ -205,15 +205,61 @@ def bounded_command(command, env, max_bytes, timeout=30):
                 pass
 
 
-def git(repo, *args, max_bytes=MAX_GIT_METADATA_BYTES, object_directory=None):
-    # Do not allow lazy fetch, external transport, replace refs, or external diff drivers.
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_ATTR_NOSYSTEM="1",
+def git_executable(source):
+    """Select only an explicit absolute PATH entry, never an implicit cwd."""
+    windows = os.name == "nt"
+    name = "git.exe" if windows else "git"
+    for field in source.get("PATH", "").split(os.pathsep):
+        directory = Path(field.strip('"') if windows else field)
+        if not directory.is_absolute() or (windows and directory.anchor.startswith("\\\\")):
+            continue
+        try:
+            candidate = (directory / name).resolve(strict=True)
+        except (OSError, RuntimeError):
+            continue
+        if (candidate.is_file() and os.access(candidate, os.X_OK)
+                and os.pathsep not in str(candidate.parent)
+                and (not windows or (candidate.suffix.casefold() == ".exe"
+                                     and not candidate.anchor.startswith("\\\\")))):
+            return candidate
+    raise PilotError("absolute local Git executable unavailable")
+
+
+def git_environment(source, executable, windows, object_directory=None):
+    """Explicit bootstrap and fixed Git restrictions; no ambient user tokens/config."""
+    path_type = PureWindowsPath if windows else PurePosixPath
+    path = path_type(str(executable))
+    require(path.is_absolute() and (not windows or not path.anchor.startswith("\\\\")),
+            "Git executable must be absolute and local")
+    separator = ";" if windows else ":"
+    require(separator not in str(path.parent), "Git executable parent contains PATH separator")
+    if windows:
+        system_root = path_type(source.get("SYSTEMROOT", ""))
+        require(system_root.is_absolute() and not system_root.anchor.startswith("\\\\"),
+                "Windows system root required")
+        require(separator not in str(system_root), "Windows system root contains PATH separator")
+        env = {"SYSTEMROOT": str(system_root), "WINDIR": str(system_root),
+               "PATH": str(path.parent) + ";" + str(system_root / "System32")}
+        null = "NUL"
+    else:
+        env = {"PATH": str(path.parent) + ":/usr/bin:/bin"}
+        null = "/dev/null"
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=null, GIT_ATTR_NOSYSTEM="1",
                GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="", GIT_TERMINAL_PROMPT="0")
     if object_directory is not None:
-        env["GIT_OBJECT_DIRECTORY"] = str(object_directory)
+        objects = path_type(str(object_directory))
+        require(objects.is_absolute() and (not windows or not objects.anchor.startswith("\\\\")),
+                "Git object directory must be absolute and local")
+        env["GIT_OBJECT_DIRECTORY"] = str(objects)
+    return env
+
+
+def git(repo, *args, max_bytes=MAX_GIT_METADATA_BYTES, object_directory=None):
+    # Do not allow lazy fetch, external transport, replace refs, or external diff drivers.
+    executable = git_executable(os.environ)
+    env = git_environment(os.environ, executable, os.name == "nt", object_directory)
     return bounded_command(
-        ["git", "--no-replace-objects", "--literal-pathspecs", "-c",
+        [str(executable), "--no-replace-objects", "--literal-pathspecs", "-c",
          f"core.attributesFile={os.devnull}", "-C", str(repo), *args],
         env, max_bytes,
     )

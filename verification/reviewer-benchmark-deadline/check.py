@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / 'scripts' / 'build_deepseek_review_benchmark.py'
-SOURCE_SHA256 = 'd13952d7c25f7dc45d9461ef6b4c301cf99371718080cdedcd9b3b66cbff16d1'
+SOURCE_SHA256 = '8acf41578fa6ae211124de44dcad90bcbb5772a24abfe913221caa85d8f94c72'
 
 def need(value, reason):
     if not value:
