@@ -102,7 +102,11 @@ function checkWorkflow(text) {
   for (const [job, os, tail] of [
     ['api-database', 'ubuntu-latest', [
       '      - uses: astral-sh/setup-uv@v7', '        with:', "          python-version: '3.12'",
-      '      - run: uv sync --locked', '      - run: npm ci', '      - run: npm run verify:node-types',
+      "          version: '0.14.0'", '          checksum: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9',
+      "          enable-cache: 'false'", '      - run: python -B verification/build-toolchain/check.py --uv-binary',
+      '      - run: uv sync --locked --no-cache --require-build-hashes',
+      '      - run: uv run --locked --no-sync python -B verification/build-toolchain/check.py',
+      '      - run: npm ci', '      - run: npm run verify:node-types',
       '      - run: npm run db:migrate:local', '      - run: npm test', '      - run: npm run build',
       '      - run: git diff --exit-code -- services/api/src/validation', '      - run: npm run test:e2e']],
     ['node-windows', 'windows-latest', ['      - run: npm ci', '      - run: npm run verify:node-types', '      - run: npm run typecheck']],
