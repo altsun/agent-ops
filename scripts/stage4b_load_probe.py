@@ -197,7 +197,8 @@ def read_junit_cases(path, expected_names):
     result = []
     for node in nodes:
         states = [child.tag for child in node if child.tag in ('failure', 'error', 'skipped')]
-        if len(states) > 1:
+        descendants = [child.tag for child in node.iter() if child is not node and child.tag in ('failure', 'error', 'skipped')]
+        if len(states) != len(descendants) or len(states) > 1:
             raise ValueError('junit_case_state')
         seconds = node.get('time')
         try:

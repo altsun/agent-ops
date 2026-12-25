@@ -108,20 +108,26 @@ def main():
             compare(kw["env"],oracle(values,r,o,10001,2))
             require(kw["cwd"]==r and not kw.get("shell",False),"child invocation")
             require((o/"probe-home").is_dir() and (o/"probe-tmp").is_dir(),"isolated dirs")
-            (o/"junit.xml").write_text("<testsuite><testcase name='synthetic' time='0'/></testsuite>")
+            (o/"junit.xml").write_text("<testsuite><testcase name='test_stage4b_probe' time='0'/></testsuite>")
             (o/"metrics.json").write_text('{"complete":true}')
             seen.append(True)
             return SimpleNamespace(stdout=iter(["synthetic\n"]),wait=lambda:0)
         fn=scope["main"]; g=fn.__globals__
         with patch.dict(g,{"preflight":lambda repo,expected:HEAD,
                             "os":SimpleNamespace(environ=Tracked(values),defpath=os.defpath,
-                                pathsep=os.pathsep,cpu_count=lambda:1),
+                                pathsep=os.pathsep,cpu_count=lambda:1, open=os.open, fdopen=os.fdopen,
+                                fstat=os.fstat, O_RDONLY=os.O_RDONLY,
+                                O_NOFOLLOW=os.O_NOFOLLOW, O_NONBLOCK=os.O_NONBLOCK),
                             "subprocess":SimpleNamespace(Popen=fake_process,PIPE=-1,STDOUT=-2)}):
             with patch.object(sys,"argv",["probe","--repo",str(r),"--expected-head",HEAD,
                                        "--output",str(o),"--events","10001","--samples","2","--probe-only"]):
                 code=fn()
         require(code==0 and seen==[True],"main wrapper result")
-        require(json.loads((o/"run.json").read_text())["verified"] is True,"main result receipt")
+        receipt=json.loads((o/"run.json").read_text())
+        require(receipt["verified"] is True and receipt["junit_error"] is None,
+                "main result receipt")
+        require(receipt["cases"]==[{"name":"test_stage4b_probe","result":"passed","seconds":"0"}],
+                "main case identity")
     print("PASS",count,"bounded cases, 5 negative controls, synthetic child and main wrapper")
 
 if __name__=="__main__": main()

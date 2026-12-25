@@ -57,7 +57,8 @@ def read_junit_cases(path, expected_names):
     result = []
     for node in nodes:
         states = [child.tag for child in node if child.tag in ('failure', 'error', 'skipped')]
-        if len(states) > 1:
+        descendants = [child.tag for child in node.iter() if child is not node and child.tag in ('failure', 'error', 'skipped')]
+        if len(states) != len(descendants) or len(states) > 1:
             raise ValueError('junit_case_state')
         seconds = node.get('time')
         try:
@@ -89,7 +90,7 @@ req(s.count('import shutil\n')==1 and s.count('\ndef main():')==1 and s.count(ol
 candidate=s.replace('import shutil\n','import shutil\nimport stat\n',1).replace('\ndef main():','\n'+helper+'\ndef main():',1).replace(oldblock,newblock,1)
 candidate=candidate.replace('meta.update(pytest_exit_code=code, cases=cases, verified=ok,','meta.update(pytest_exit_code=code, cases=cases, verified=ok, junit_error=junit_error,',1)
 actual=args.candidate.read_bytes()
-req(actual==candidate.encode('utf-8') and sha(actual)=='ee6c4e80ec3b26bf01bc71299a1328a5f6483b2459978976daef541125c44df0','candidate identity')
+req(actual==candidate.encode('utf-8') and sha(actual)=='853227b2c8e8947a3f3d25126d97b111e1bb7a3ec52908140862807c5f7cb0fd','candidate identity')
 bt=ast.parse(s);ct=ast.parse(actual)
 bf={n.name:n for n in bt.body if isinstance(n,ast.FunctionDef)};cf={n.name:n for n in ct.body if isinstance(n,ast.FunctionDef)}
 req(set(cf)-set(bf)=={'read_junit_cases'},'new helper')
@@ -148,6 +149,7 @@ with tempfile.TemporaryDirectory(prefix='mana-junit-fixture-') as td:
  reject('invalid time',doc([(names[0],'passed','NaN')]),'junit_case_time')
  reject('negative time',doc([(names[0],'passed','-1')]),'junit_case_time')
  reject('multiple status tags',b'<testsuite><testcase name="test_stage4b_probe" time="0"><failure/><skipped/></testcase></testsuite>','junit_case_state')
+ reject('nested status',b'<testsuite><testcase name="test_stage4b_probe" time="0"><wrapper><failure/></wrapper></testcase></testsuite>','junit_case_state')
  reject('nested testcase',b'<testsuite><wrapper><testcase name="test_stage4b_probe" time="0"/></wrapper></testsuite>','junit_schema')
  reject('invalid expected duplicate',good,'junit_expected_identity',(names[0],names[0]))
  p.unlink()
@@ -185,7 +187,7 @@ with tempfile.TemporaryDirectory(prefix='mana-junit-fixture-') as td:
       gate_worlds+=1;gate_pass+=actual_pass
     worlds+=1
  req(worlds==3770 and admitted==36 and gate_worlds==144 and gate_pass==3,'bounded nonvacuity')
-req(pos==41 and gate_rejects==36 and len(neg)==16,'nonvacuity')
+req(pos==41 and gate_rejects==36 and len(neg)==17,'nonvacuity')
 patch=''.join(difflib.unified_diff(s.splitlines(True),candidate.splitlines(True),fromfile='a/scripts/stage4b_load_probe.py',tofile='b/scripts/stage4b_load_probe.py'))
 
 print(json.dumps({'base_head':'ed5849a91b61445ed9a32f4f416f676292f58641','base_sha256':sha(raw),'candidate_sha256':sha(candidate.encode()),'patch_sha256':sha(patch.encode()),'actual_parser_cases':pos,'identity_worlds':worlds,'identity_admitted':admitted,'gate_worlds':gate_worlds,'gate_pass':gate_pass,'nonpassing_status_gate_cases':gate_rejects,'negative_controls':neg,'scope':'synthetic exact parser and gate predicate, DOM oracle; no DB/actual probe or real inputs run by checker; bounded read, no claim of arbitrary filesystem race immunity.'},sort_keys=True,separators=(',',':')))
