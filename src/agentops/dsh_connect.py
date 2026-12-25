@@ -440,10 +440,11 @@ def build_launch(
         if desktop is not None:
             return desktop
         if dsh_command.suffix.lower() in (".cmd", ".bat"):
-            command_line = subprocess.list2cmdline([str(dsh_command), *web_args])
-            comspec = os.environ.get("COMSPEC", "cmd.exe")
-            return LaunchCommand(
-                argv=(comspec, "/d", "/s", "/c", command_line), tree_kill=True
+            # Unknown shell wrappers are not equivalent to direct process argv.
+            # The supported Desktop wrapper is resolved above without a shell.
+            raise DshConnectError(
+                "Unsupported DSH shell wrapper. Select a native DSH executable "
+                "or a supported DeepSeek Harness Desktop installation."
             )
     return LaunchCommand(argv=(str(dsh_command), *web_args))
 

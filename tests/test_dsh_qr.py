@@ -4,6 +4,7 @@ import re
 import sys
 from contextlib import nullcontext
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -164,7 +165,7 @@ def test_connect_host_rejects_hostname():
         validate_connect_host("my-pc.local")
 
 
-def test_desktop_launcher_bypasses_cmd_wrapper(tmp_path):
+def test_desktop_launcher_bypasses_cmd_wrapper(tmp_path, monkeypatch):
     app = tmp_path / "DeepSeek Harness"
     exe = app / "DeepSeek Harness.exe"
     exe.parent.mkdir(parents=True)
@@ -187,6 +188,20 @@ def test_desktop_launcher_bypasses_cmd_wrapper(tmp_path):
     assert launch.argv[3:] == tuple(args)
     assert launch.env_overrides == (("ELECTRON_RUN_AS_NODE", "1"),)
     assert launch.tree_kill is False
+    monkeypatch.setattr(dsh_connect, "os", SimpleNamespace(name="nt", environ={}))
+    assert build_launch(cmd, "192.168.1.20", 3080) == launch
+
+
+@pytest.mark.parametrize("suffix", [".cmd", ".bat"])
+def test_build_launch_rejects_unfamiliar_windows_shell_wrapper(tmp_path, monkeypatch, suffix):
+    wrapper = tmp_path / "generic" / "resources" / "runtime" / "cli" / "bin" / f"dsh{suffix}"
+    wrapper.parent.mkdir(parents=True)
+    wrapper.write_text("synthetic", encoding="ascii")
+    monkeypatch.setattr(
+        dsh_connect, "os", SimpleNamespace(name="nt", environ={"COMSPEC": "synthetic-cmd.exe"})
+    )
+    with pytest.raises(DshConnectError, match="Unsupported DSH shell wrapper"):
+        build_launch(wrapper, "192.168.1.20", 3080)
 
 
 def test_build_launch_uses_concrete_host_and_no_open(tmp_path):
