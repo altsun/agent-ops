@@ -46,7 +46,7 @@ fi
 printf 'DATABASE_URL=postgresql://agentops:local-test-only@127.0.0.1:%s/agentops_test\\n' "$POSTGRES_HOST_PORT" >> "$GITHUB_ENV"
 """
 step={"name":"Bind the assigned PostgreSQL test port","shell":"bash","env":{"POSTGRES_HOST_PORT":CONTEXT},"run":bash_expected}
-j["steps"].insert(0,step)
+j["steps"].insert(2,step)
 def validate(candidate):
     return candidate==expected
 need(validate(actual),"workflow semantic delta differs")
@@ -57,8 +57,8 @@ def structural_worlds():
         candidate=copy.deepcopy(actual);k=candidate["jobs"]["api-database"]
         if not mapping:k["services"]["postgres"]["ports"]=["55432:5432"]
         if not old_url_absent:k["env"]["DATABASE_URL"]=LINE+"55432"+TAIL.strip()
-        if not binding:k["steps"][0]["env"]["POSTGRES_HOST_PORT"]=CONTEXT.replace("5432","5433")
-        if not first:k["steps"].append(k["steps"].pop(0))
+        if not binding:k["steps"][2]["env"]["POSTGRES_HOST_PORT"]=CONTEXT.replace("5432","5433")
+        if not first:k["steps"].append(k["steps"].pop(2))
         if not rest:k["services"]["postgres"]["image"]="postgres:17.4"
         need(validate(candidate)==all(flags),"structural oracle discrepancy")
     return 32
@@ -88,7 +88,7 @@ def shell_cases(body,bash):
     need(accepted and refused,"nonvacuity")
     return {"accepted":accepted,"refused":refused}
 def mutants(bash):
-    body=actual["jobs"]["api-database"]["steps"][0]["run"]
+    body=actual["jobs"]["api-database"]["steps"][2]["run"]
     changes=[('[[ ! "${POSTGRES_HOST_PORT:-}" =~ ^[1-9][0-9]{0,4}$ ]]','false'),
              ('(( POSTGRES_HOST_PORT > 65535 ))','false'),
              ('"$POSTGRES_HOST_PORT" >> "$GITHUB_ENV"','"55432" >> "$GITHUB_ENV"'),
