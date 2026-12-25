@@ -96,6 +96,7 @@ def main() -> None:
         shutil.copyfile(FOLDER / MAPPING, fixtures / MAPPING)
         src = sandbox / "src" / "agentops"
         src.mkdir(parents=True)
+        shutil.copyfile(ROOT / "src/agentops/__init__.py", src / "__init__.py")
         shutil.copyfile(ROOT / "src/agentops/otlp_preview.py", src / "otlp_preview.py")
         for flags, optimize in ((("-O",), None), ((), "1")):
             mutant = invoke(fixtures / ROLE, flags, optimize)

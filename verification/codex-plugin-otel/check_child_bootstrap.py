@@ -5,7 +5,7 @@ from unittest.mock import patch
 ROOT=pathlib.Path(__file__).resolve().parents[2]
 PATHS=["verification/codex-plugin-otel/check_native_role_execution.py","tests/test_native_role_execution.py"]
 ENTRIES=["main","test_native_role_execution_modes"]
-SHA256=["b9073b390cb438de0f37162c0e64926c167d3ad79456477a135ef74e83815fee","17e322073c8b831a2985a52f65ac14d33b8cc7fd4407d71f019954c369f5afd8"]
+SHA256=["f1d785712aa019d1d22d234b158ae76a729f10ecc3496104bddaa40726658fc0","17e322073c8b831a2985a52f65ac14d33b8cc7fd4407d71f019954c369f5afd8"]
 def need(x,m):
  if not x:raise RuntimeError(m)
 keys=('SYSTEMROOT','WINDIR','PATH','PYTHONPATH','PYTHONOPTIMIZE','PYTHONUSERBASE','LD_PRELOAD','MANA_SYNTHETIC_SECRET')
