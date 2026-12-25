@@ -13,6 +13,7 @@ import os
 import platform
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -149,6 +150,66 @@ def build_probe_env(source, repo, out, events, samples):
     return env
 
 
+
+JUNIT_MAX_BYTES = 2 * 1024 * 1024
+
+
+class _JUnitTreeBuilder(ET.TreeBuilder):
+    def doctype(self, name, pubid, system):
+        raise ValueError('junit_doctype')
+
+
+def read_junit_cases(path, expected_names):
+    # Pytest writes an isolated UTF-8 report. Accept exactly the selected
+    # test identities, not merely a matching count of passing cases.
+    expected = tuple(expected_names)
+    if not 1 <= len(expected) <= 2 or len(set(expected)) != len(expected):
+        raise ValueError('junit_expected_identity')
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, 'rb') as stream:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                raise ValueError('junit_invalid_file')
+            raw = stream.read(JUNIT_MAX_BYTES + 1)
+    except OSError as exc:
+        raise ValueError('junit_invalid_file') from exc
+    if len(raw) > JUNIT_MAX_BYTES:
+        raise ValueError('junit_size')
+    try:
+        text = raw.decode('utf-8', 'strict')
+        root = ET.fromstring(text, parser=ET.XMLParser(target=_JUnitTreeBuilder()))
+    except (UnicodeError, ET.ParseError) as exc:
+        raise ValueError('junit_invalid_xml') from exc
+    if root.tag == 'testsuite':
+        suites = [root]
+    elif root.tag == 'testsuites':
+        suites = root.findall('testsuite')
+        if not suites or len(suites) != len(root):
+            raise ValueError('junit_schema')
+    else:
+        raise ValueError('junit_schema')
+    nodes = [node for suite in suites for node in suite.findall('testcase')]
+    if len(nodes) != sum(1 for _ in root.iter('testcase')):
+        raise ValueError('junit_schema')
+    names = [node.get('name') for node in nodes]
+    if len(names) != len(expected) or len(set(names)) != len(names) or set(names) != set(expected):
+        raise ValueError('junit_case_identity')
+    result = []
+    for node in nodes:
+        states = [child.tag for child in node if child.tag in ('failure', 'error', 'skipped')]
+        if len(states) > 1:
+            raise ValueError('junit_case_state')
+        seconds = node.get('time')
+        try:
+            if seconds is None or not math.isfinite(float(seconds)) or float(seconds) < 0:
+                raise ValueError('junit_case_time')
+        except (TypeError, ValueError) as exc:
+            raise ValueError('junit_case_time') from exc
+        result.append({'name': node.get('name'), 'result': states[0] if states else 'passed',
+                       'seconds': seconds})
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--repo', type=Path, required=True)
@@ -184,18 +245,17 @@ def main():
             log.flush()
             print(line, end='', flush=True)
         code = proc.wait()
-    cases = []
-    if (out / 'junit.xml').is_file():
-        root = ET.parse(out / 'junit.xml').getroot()
-        for case in root.iter('testcase'):
-            result = next((k for k in ('failure', 'error', 'skipped')
-                           if case.find(k) is not None), 'passed')
-            cases.append({'name': case.get('name'), 'result': result, 'seconds': case.get('time')})
+    junit_error = None
+    try:
+        cases = read_junit_cases(out / 'junit.xml', [target.rsplit('::', 1)[-1] for target in targets])
+    except ValueError as exc:
+        cases = []
+        junit_error = str(exc)
     expected = 1 if args.probe_only else 2
     complete = ((out / 'metrics.json').is_file()
                 and json.loads((out / 'metrics.json').read_text(encoding='utf-8')).get('complete'))
     ok = verification_passed(code, cases, expected, complete)
-    meta.update(pytest_exit_code=code, cases=cases, verified=ok,
+    meta.update(pytest_exit_code=code, cases=cases, verified=ok, junit_error=junit_error,
                 original_100k_verified=bool(ok and not args.probe_only and args.events == 100000))
     save_json(out / 'run.json', meta)
     return 0 if ok else 1
