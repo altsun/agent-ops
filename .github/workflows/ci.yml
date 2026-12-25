@@ -12,6 +12,7 @@ concurrency:
 
 jobs:
   client:
+    name: client (${{ matrix.os }})
     strategy:
       matrix:
         include:

@@ -5,7 +5,7 @@ range, and its editable hook also requested `editables`. The setup-uv action
 identity was pinned in the preceding PR, but its installer defaulted to the
 latest release. This patch pins the uv release and Linux/Windows x64 archive
 checksums, checks the actual executable before sync, requires fresh cache and
-hashed build constraints, prohibits implicit sync in later direct uv-run steps, and preserves the existing 63-package runtime lock.
+hashed build constraints, prohibits implicit sync in later direct uv-run steps, preserves the existing client CI check names and 63-package runtime lock.
 
 ## Verification
 
@@ -13,8 +13,8 @@ hashed build constraints, prohibits implicit sync in later direct uv-run steps, 
   project and lock build constraints, then selected uv executable bytes for the two supported CI platforms before use.
 - `uv run --locked --no-sync python -B verification/build-toolchain/check.py`
   checks project, lock manifest, workflow inputs and step ordering. The bounded
-  model enumerates 11 independent invalid-config mutations: 1 admissible and
-  2,047 rejected combinations. Normal and optimized Python agree. SHA-256
+  model enumerates 12 independent invalid-config mutations: 1 admissible and
+  4,095 rejected combinations. Normal and optimized Python agree. SHA-256
   corruption of the actual Linux uv executable is refused without executing it.
 - Run `python -B verification/build-toolchain/check_preflight.py` (and `-O`) with the pinned uv on PATH to exercise the actual pre-sync command: valid project/lock accepted; missing hash flag, dynamic pin and lock pin refused before binary check/build execution.
 - Obtain the exact preceding workflow with

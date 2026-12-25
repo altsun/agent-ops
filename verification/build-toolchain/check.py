@@ -68,6 +68,7 @@ def validate(project, lock, workflow):
     jobs = workflow.get("jobs", {})
     matrix = jobs.get("client",{}).get("strategy",{}).get("matrix",{})
     require(matrix == {"include":[{"os":n,"uv_checksum":h} for n,h in ARCHIVES.items()]}, "matrix pin mapping")
+    require(jobs.get("client",{}).get("name") == "client (${{ matrix.os }})", "stable client check name")
     require(jobs.get("client",{}).get("runs-on") == "${{ matrix.os }}" and jobs.get("api-database",{}).get("runs-on") == "ubuntu-latest", "runner scope")
     scopes = []
     for name, job in jobs.items():
@@ -121,6 +122,7 @@ def model(project,lock,workflow):
         lambda p,l,w:workflow_sync(w,"api-database").update(run="uv sync --locked"),
         lambda p,l,w:step(w,"client")["with"].update({"enable-cache":"true"}),
         lambda p,l,w:next(x for x in w["jobs"]["client"]["steps"] if x.get("run","").startswith("uv run --locked --no-sync ruff")).update(run="uv run ruff check src tests"),
+        lambda p,l,w:w["jobs"]["client"].pop("name"),
     ]
     accepted=rejected=0
     for mask in range(1<<len(cases)):
@@ -132,7 +134,7 @@ def model(project,lock,workflow):
         require(actual==(mask==0),f"finite gate model mismatch {mask}")
         if actual:accepted+=1
         else:rejected+=1
-    require((accepted,rejected)==(1,2047),"non-vacuity")
+    require((accepted,rejected)==(1,4095),"non-vacuity")
     return accepted,rejected
 
 def main():

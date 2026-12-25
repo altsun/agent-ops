@@ -67,12 +67,27 @@
   },
   "editable_receipt_sha256": "db93095e9b591acd5852d68968eb43e74e2cc19bddf4801603b6b059bd9456cf",
   "full_uv_sync": "NOT COMPLETED: offline direct registry artifact unavailable from uv cache; no inference from pip target proof",
+  "hosted_first_attempt": {
+    "api_database": "runner service failed before checkout, port 55432 already occupied",
+    "base": "ed3344c0cbffc2a64995263723339b4a6decc0dd",
+    "head": "3cb4803f73f70f1b9785c7fbc4ffffeaf031fdbc",
+    "merge_commit": "2e0b366510949e0bb81e62031a0ba5c08592882e",
+    "node_windows": "success",
+    "osv_image_fixture": "success",
+    "run": 51784351331,
+    "scope": "prior revision corroboration only; not new head evidence",
+    "tree": "1ed1c517633d9e10b1d27f67bd59032f9551495b",
+    "ubuntu_client": "success: preflight, hash-checked locked sync 61 installed, 749 tests",
+    "ubuntu_job": 160090903517,
+    "windows_client": "success: preflight, hash-checked locked sync 58 installed, 735 tests and 14 skipped",
+    "windows_job": 160090903490
+  },
   "lock_check": "PASS exact candidate lock, package rows unchanged",
   "native_windows_uv": "PASS exact uv.exe SHA and --version, pre-sync CLI normal/-O 1 positive +3 negatives; Windows full editable build NOT RUN",
   "normal_optimized_equal": true,
   "scope": "Local offline proof for manifest+lock and toolchain policy, not hosted CI or full gate; source payload unchanged from main.",
   "static_model": {
-    "invalid": 2047,
+    "invalid": 4095,
     "valid": 1
   },
   "tool_archive": [

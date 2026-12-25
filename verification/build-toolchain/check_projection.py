@@ -21,6 +21,7 @@ def projection(base):
     expected=copy.deepcopy(base)
     linux="5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"
     windows="4599e5fcab7f4eb1c1524c2ead0a95f825971b5d32015cdc22477193b4b7e27f"
+    expected["jobs"]["client"]["name"]="client (${{ matrix.os }})"
     expected["jobs"]["client"]["strategy"]["matrix"]={"include":[{"os":"windows-latest","uv_checksum":windows},{"os":"ubuntu-latest","uv_checksum":linux}]}
     for job,sha in [("client","${{ matrix.uv_checksum }}"),("api-database",linux)]:
         steps=expected["jobs"][job]["steps"]
