@@ -10,9 +10,16 @@ import time
 import unittest
 from contextlib import closing
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from agentops.callback_probe import PROMPT, ProbeError, open_readonly, run_cli
+from agentops.callback_probe import (
+    MAX_CLI_STDOUT,
+    PROMPT,
+    ProbeError,
+    _capture_cli_stdout,
+    open_readonly,
+    run_cli,
+)
 from agentops.storage import DDL
 
 SOURCE = Path(__file__).resolve().parents[1] / "src"
@@ -185,12 +192,12 @@ print(json.dumps({{"type":"turn.completed", "usage":{SYNTHETIC_USAGE!r}}}))
 import os, subprocess
 from unittest.mock import patch
 from agentops.callback_probe import PROMPT, main
-run = subprocess.run
+popen = subprocess.Popen
 def fake(command, **kwargs):
     assert command == ["fake-codex", "exec", "--ephemeral", "--json", "--sandbox",
                        "read-only", "-c", 'approval_policy="never"', PROMPT]
-    return run([__import__("sys").executable, "-c", os.environ["FAKE_CODEX_CHILD"]], **kwargs)
-with patch("agentops.callback_probe.subprocess.run", side_effect=fake):
+    return popen([__import__("sys").executable, "-c", os.environ["FAKE_CODEX_CHILD"]], **kwargs)
+with patch("agentops.callback_probe.subprocess.Popen", side_effect=fake):
     raise SystemExit(main(["cli", "--codex", "fake-codex", "--live", "--settle", "0"]))
 """
         result = subprocess.run([sys.executable, "-c", harness], cwd=self.work, env=env,
@@ -219,7 +226,152 @@ with patch("agentops.callback_probe.subprocess.run", side_effect=fake):
         logs = b'{"type":"thread.started","thread_id":"id"}\n' + (
             b'{"type":"turn.completed","usage":{}}\n' * 2
         )
-        with patch("agentops.callback_probe.subprocess.run",
-                   return_value=subprocess.CompletedProcess([], 0, logs)):
+        with patch("agentops.callback_probe._capture_cli_stdout", return_value=logs):
             with self.assertRaisesRegex(ProbeError, "exactly one completed turn"):
                 run_cli("fake-codex", 1)
+
+
+class CallbackOutputBoundTest(unittest.TestCase):
+    def test_invalid_limits_never_launch(self):
+        with patch("agentops.callback_probe.subprocess.Popen") as launch:
+            for limit, timeout in ((0, 1), (-1, 1), (MAX_CLI_STDOUT + 1, 1),
+                                   (True, 1), (10, 0), (10, float("nan")), (10, 301)):
+                with self.subTest(limit=limit, timeout=timeout):
+                    with self.assertRaisesRegex(ProbeError, "Invalid Codex output or time budget"):
+                        _capture_cli_stdout(["never-start"], timeout, limit=limit)
+            launch.assert_not_called()
+
+    def test_real_synthetic_child_exact_limit_and_overflow(self):
+        for length in (0, 1, 63, 64, 65, 128 * 1024 + 1):
+            with self.subTest(length=length):
+                limit = 64 if length <= 65 else 128 * 1024
+                command = [
+                    sys.executable, "-c",
+                    f"import sys; sys.stdout.buffer.write(b'x' * {length}); "
+                    "sys.stderr.write('PRIVATE_SYNTHETIC_STDERR')",
+                ]
+                if length <= limit:
+                    result = _capture_cli_stdout(command, 5, limit=limit)
+                    self.assertEqual(result, b"x" * length)
+                else:
+                    with self.assertRaisesRegex(ProbeError, "exceeded the byte limit"):
+                        _capture_cli_stdout(command, 5, limit=limit)
+
+    def test_multiple_chunks_exact_limit(self):
+        length = 128 * 1024
+        command = [
+            sys.executable, "-c",
+            f"import sys; sys.stdout.buffer.write(b'a' * {length - 1} + b'z')",
+        ]
+        self.assertEqual(
+            _capture_cli_stdout(command, 5, limit=length), b"a" * (length - 1) + b"z"
+        )
+
+    def test_timeout_terminates_direct_synthetic_child(self):
+        started = time.monotonic()
+        children = []
+        popen = subprocess.Popen
+
+        def capture(*args, **kwargs):
+            child = popen(*args, **kwargs)
+            children.append(child)
+            return child
+
+        with patch("agentops.callback_probe.subprocess.Popen", side_effect=capture):
+            with self.assertRaisesRegex(ProbeError, "did not start or finish in time"):
+                _capture_cli_stdout([sys.executable, "-c", "import time; time.sleep(15)"],
+                                    0.5, limit=64)
+        self.assertLess(time.monotonic() - started, 4)
+        self.assertEqual(len(children), 1)
+        self.assertIsNotNone(children[0].poll())
+
+    def test_nonzero_exit_does_not_return_valid_looking_output(self):
+        command = [
+            sys.executable, "-c",
+            "import sys; sys.stdout.write('PRIVATE_SYNTHETIC_STDOUT'); sys.exit(7)",
+        ]
+        with self.assertRaisesRegex(ProbeError, "did not complete successfully") as exc:
+            _capture_cli_stdout(command, 5, limit=64)
+        self.assertNotIn("PRIVATE_SYNTHETIC_STDOUT", str(exc.exception))
+
+    def test_spawn_failure_has_safe_diagnostic(self):
+        with patch("agentops.callback_probe.subprocess.Popen",
+                   side_effect=OSError("PRIVATE_SYNTHETIC_PATH")):
+            with self.assertRaisesRegex(ProbeError, "did not start or finish in time") as exc:
+                _capture_cli_stdout(["never-start"], 1, limit=64)
+        self.assertNotIn("PRIVATE_SYNTHETIC_PATH", str(exc.exception))
+
+    def test_run_cli_rejects_valid_prefix_followed_by_overflow(self):
+        prefix = (b'{"type":"thread.started","thread_id":"fixture"}\n'
+                  b'{"type":"turn.completed","usage":{}}\n')
+        payload = prefix + b"synthetic trailing output"
+        capture = _capture_cli_stdout
+
+        def synthetic(command, timeout):
+            self.assertEqual(command[0], "fake-codex")
+            return capture(
+                [sys.executable, "-c", f"import sys; sys.stdout.buffer.write({payload!r})"],
+                timeout, limit=len(prefix),
+            )
+
+        with patch("agentops.callback_probe._capture_cli_stdout", side_effect=synthetic):
+            with self.assertRaisesRegex(ProbeError, "exceeded the byte limit"):
+                run_cli("fake-codex", 5)
+
+
+    def test_held_open_writer_after_child_exit_does_not_retain_pipe(self):
+        # Use a real anonymous pipe, not a real Codex process. The simulated
+        # direct child already exited, but another writer still holds the pipe.
+        for _ in range(3):
+            read_fd, write_fd = os.pipe()
+            stream = os.fdopen(read_fd, "rb", buffering=0)
+            proc = Mock(stdout=stream)
+            proc.poll.return_value = 0
+            try:
+                os.write(write_fd, b"synthetic prefix")
+                with patch("agentops.callback_probe.subprocess.Popen", return_value=proc):
+                    with self.assertRaisesRegex(ProbeError, "did not start or finish in time"):
+                        _capture_cli_stdout(["fake-codex"], 0.1, limit=64)
+                self.assertTrue(stream.closed)
+                proc.kill.assert_not_called()
+                proc.wait.assert_not_called()
+            finally:
+                stream.close()
+                os.close(write_fd)
+
+    def test_eof_before_exit_still_enforces_deadline(self):
+        read_fd, write_fd = os.pipe()
+        os.close(write_fd)
+        stream = os.fdopen(read_fd, "rb", buffering=0)
+        proc = Mock(stdout=stream)
+        proc.poll.return_value = None
+        proc.wait.side_effect = [subprocess.TimeoutExpired(["fixture"], 1), -9]
+        with patch("agentops.callback_probe.subprocess.Popen", return_value=proc):
+            with self.assertRaisesRegex(ProbeError, "did not start or finish in time"):
+                _capture_cli_stdout(["fake-codex"], 1, limit=64)
+        self.assertTrue(stream.closed)
+        proc.kill.assert_called_once()
+        self.assertEqual(proc.wait.call_count, 2)
+
+    def test_nonblocking_setup_failure_and_interrupt_close_pipe(self):
+        for failure in (OSError("PRIVATE_SYNTHETIC_PATH"), KeyboardInterrupt()):
+            read_fd, write_fd = os.pipe()
+            stream = os.fdopen(read_fd, "rb", buffering=0)
+            proc = Mock(stdout=stream)
+            proc.poll.return_value = None
+            try:
+                with patch("agentops.callback_probe.subprocess.Popen", return_value=proc), \
+                     patch("agentops.callback_probe.os.set_blocking", side_effect=failure):
+                    if isinstance(failure, KeyboardInterrupt):
+                        with self.assertRaises(KeyboardInterrupt):
+                            _capture_cli_stdout(["fake-codex"], 1, limit=64)
+                    else:
+                        with self.assertRaisesRegex(ProbeError, "could not be read") as exc:
+                            _capture_cli_stdout(["fake-codex"], 1, limit=64)
+                        self.assertNotIn("PRIVATE_SYNTHETIC_PATH", str(exc.exception))
+                self.assertTrue(stream.closed)
+                proc.kill.assert_called_once()
+                proc.wait.assert_called_once()
+            finally:
+                stream.close()
+                os.close(write_fd)
