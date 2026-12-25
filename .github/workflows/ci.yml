@@ -94,14 +94,24 @@ jobs:
           POSTGRES_USER: agentops
           POSTGRES_PASSWORD: local-test-only
           POSTGRES_DB: agentops_test
-        ports: ['55432:5432']
+        ports: ['5432/tcp']
         options: >-
           --health-cmd "pg_isready -U agentops -d agentops_test"
           --health-interval 2s --health-timeout 2s --health-retries 30
     env:
       ENVIRONMENT: test
-      DATABASE_URL: postgresql://agentops:local-test-only@127.0.0.1:55432/agentops_test
     steps:
+      - name: Bind the assigned PostgreSQL test port
+        shell: bash
+        env:
+          POSTGRES_HOST_PORT: ${{ job.services.postgres.ports['5432'] }}
+        run: |
+          if [[ ! "${POSTGRES_HOST_PORT:-}" =~ ^[1-9][0-9]{0,4}$ ]] ||
+             (( POSTGRES_HOST_PORT > 65535 )); then
+            printf '%s\n' 'Invalid PostgreSQL service port' >&2
+            exit 1
+          fi
+          printf 'DATABASE_URL=postgresql://agentops:local-test-only@127.0.0.1:%s/agentops_test\n' "$POSTGRES_HOST_PORT" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

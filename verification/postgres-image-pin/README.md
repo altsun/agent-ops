@@ -62,3 +62,9 @@ future intentional changes to Compose/CI. Upgrade and revalidate future minor
 releases rather than blindly updating the digest. AMD64 smoke is not arm64
 native acceptance. No claim of complete OS vulnerability clearance, publisher
 attestation, production deployment or repository-wide security-gate PASS.
+
+The later CI dynamic-port migration preserves this original pin proof by replaying
+the CI workflow from exact #139 Git object and checking current Compose.
+Current CI semantics and preserved image pin are independently checked in
+verification/postgres-ci-port/; this historical verifier is not current CI
+non-image equivalence evidence after that intentional change.
