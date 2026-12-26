@@ -19,8 +19,8 @@ checks agreement on structural cases and keeps those runtime-only denials
 separate.
 
 One canonical minified UTF-8 JSON document (up to 65,536 bytes), no extra
-fields, containing current Vietnam calendar month only and model-family
-aggregation only. Example is entirely synthetic:
+fields, containing current Vietnam calendar month only. Version 1 aggregates
+by model family; opt-in version 2 adds enumerated reported-model IDs. Example is entirely synthetic:
 
 ```json
 {"schema_version":1,"month":"2026-12","captured_at":"2026-12-15T07:45:00.000Z","published_at":"2026-12-15T07:49:00.000Z","usage":{"totals":{"usage_events":"5","input_tokens":"1200","output_tokens":null},"rows":[{"model":"GPT","usage_events":"5","input_tokens":"1200","output_tokens":null}]},"costs":{"totals":{"unpriced_events":"2"},"rows":[{"model":"GPT","known_amount":"0.005","currency":"USD","priced_events":"3","unpriced_events":"2"}]}}
@@ -43,11 +43,18 @@ previously published snapshot, but it must pass each read's freshness check;
 this does not promise global read-after-write consistency. The display shows
 capture start, not exact DB transaction time or complete ingestion.
 
-To avoid sending raw identifiers, only the fixed model-family labels GPT,
-Claude, Gemini, DeepSeek and Khác are accepted. No project view, regions,
-device indexes, exact source model keys, raw cost/telemetry records, previous
-months or pagination. At most five unique family usage rows and at most 100
-cost rows unique by family and currency. A future publisher must refuse an
+To avoid sending arbitrary source identifiers, version 1 accepts only the fixed
+model-family labels GPT, Claude, Gemini, DeepSeek and Khác. Version 2 accepts
+those same fallback labels and 12 exact, checked-in catalog model IDs (see
+[`dashboard-snapshot.v2.schema.json`](../../schemas/dashboard-snapshot.v2.schema.json)).
+Only exact membership is eligible: unlisted labels, case variants, private
+suffixes and unknown values still collapse to the existing family buckets.
+A displayed ID is the reported label, not verified provider/model execution
+identity. No project view, regions, device indexes, raw cost/telemetry
+records, previous months, or pagination. Version 1 has at most five unique
+usage rows, version 2 at most 17; both have at most 100 cost rows unique by
+model label and currency. Version 2 additionally reconciles each usage label's
+event count against priced plus unpriced cost events, without combining currencies. A future publisher must refuse an
 incomplete, oversize or paged result instead of exporting a truncated report.
 Amounts and counts are exact canonical decimal strings; unknown token totals
 are null rather than zero. Each section's totals are recomputed from its own
@@ -95,6 +102,22 @@ local report key, and remove the one object through approved storage
 administration. Disabling a Vercel alias alone does not revoke object access
 or retrospectively clear bytes.
 
+## Opt-in named-model rollout and rollback
+
+The existing publisher invocation still generates exactly v1 bytes. Both the
+new Worker and Vercel reader accept v1 and v2 while preserving the same single
+KV key, URL, role boundaries, freshness and byte limits. The **local** opt-in
+`--model-names` switches only publication to v2. Do not activate it until the
+owner has separately approved and verified the dual-version reader and store
+in their protected environment. Deploy the compatible reader and store first;
+then, if approved, change the existing publisher invocation to opt in. An old
+store rejects v2; an old reader refuses v2 instead of showing stale or sample
+data. Do not create a second writer, force a publication, or retry an uncertain
+PUT. A rollback first removes the publisher opt-in; after a normal successful
+fresh v1 snapshot, the owner can separately roll back the reader/store if
+necessary. KV propagation is eventual; this is not instantaneous rollback.
+Do not issue or broaden any credential. This candidate performs no activation.
+
 ## Verification
 
 Risk L3: private aggregate admission and failure behavior. Run
@@ -115,3 +138,5 @@ Candidate receipt (Node v24.24.0): **PASS** for isolated nine-file module load,
 26 wire/freshness classes, eight rejected targeted mutants, explicit stale-month
 rollover, and the non-cooperative loader deadline. Artifact and commands above.
 Private hosted identity and storage tests are **NOT RUN** in this scaffold.
+
+Named-model L3 evidence: [model-name verifier receipt](../../verification/private-dashboard/snapshot-model-names.md). The 13 existing v1 standalone schema generator inputs are unchanged; the v2 schema is compiled independently for structural verification, and runtime admission remains the authority.

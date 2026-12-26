@@ -53,18 +53,19 @@ async function boundedJson(response,url,signal) {
   }
 }
 export function publisherArgs(argv) {
-  const isolatedSource=argv.includes('--isolated-source');
-  const args=isolatedSource?argv.filter(arg=>arg!=='--isolated-source'):argv;
-  if(argv.length-args.length>1)return null;
-  if(args.length===1&&args[0]==='--dry-run-source')return {dryRun:true,hostname:null,isolatedSource};
-  if(args.length===2&&args[0]==='--snapshot-host'&&validHost(args[1]))return {dryRun:false,hostname:args[1],isolatedSource};
+  const isolatedSource=argv.includes('--isolated-source'), modelNames=argv.includes('--model-names');
+  const args=argv.filter(arg=>arg!=='--isolated-source'&&arg!=='--model-names');
+  if(argv.length-args.length!==Number(isolatedSource)+Number(modelNames))return null;
+  const mode=modelNames?{modelNames:true}:{};
+  if(args.length===1&&args[0]==='--dry-run-source')return {dryRun:true,hostname:null,isolatedSource,...mode};
+  if(args.length===2&&args[0]==='--snapshot-host'&&validHost(args[1]))return {dryRun:false,hostname:args[1],isolatedSource,...mode};
   return null;
 }
 
 // One local pass. Unlock never retries an uncertain write. Production callers
 // must supply a fixed operator-pinned hostname and the Windows Vault adapter.
-export async function publishOnce({hostname,dryRun,isolatedSource=false,acquire,vault,transport,now=()=>new Date()}) {
-  if (typeof isolatedSource!=='boolean' || dryRun!==true && dryRun!==false ||
+export async function publishOnce({hostname,dryRun,isolatedSource=false,modelNames=false,acquire,vault,transport,now=()=>new Date()}) {
+  if (typeof isolatedSource!=='boolean' || typeof modelNames!=='boolean' || dryRun!==true && dryRun!==false ||
       dryRun&&hostname!==null || !dryRun&&!validHost(hostname))return state('configuration_unavailable');
   let release, startedWrite=false;
   try {
@@ -88,7 +89,7 @@ export async function publishOnce({hostname,dryRun,isolatedSource=false,acquire,
     // dashboard's explicit api_equivalent selector; cost rows select the
     // separate api_estimate metric and never mix the two.
     const usage=await read('usage','api_equivalent','usage'), costs=await read('costs','api_estimate','api_estimate');
-    const draft=projectSnapshot(window.key,capturedAt,usage,costs);
+    const draft=projectSnapshot(window.key,capturedAt,usage,costs,modelNames);
     const prepare=()=>{
       const publish=new Date(now().getTime());
       const bytes=new TextEncoder().encode(JSON.stringify({...draft,published_at:publish.toISOString()}));

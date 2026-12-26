@@ -48,7 +48,7 @@ const cases = [
     x.costs = {totals: {unpriced_events: "5"},
       rows: [{model: "GPT", known_amount: null, currency: null, priced_events: "0", unpriced_events: "5"}]};
   }), true],
-  ["foreign schema version", change(x => { x.schema_version = 2; }), false],
+  ["foreign schema version", change(x => { x.schema_version = 3; }), false],
   ["string schema version", change(x => { x.schema_version = "1"; }), false],
   ["missing schema version", change(x => { delete x.schema_version; }), false],
   ["missing costs", change(x => { delete x.costs; }), false],
@@ -146,3 +146,36 @@ widened.definitions.usageRow.additionalProperties = true;
 assert.equal(new Ajv({strict: true}).compile(widened)(extra), true);
 assert.equal(canonical(extra), false);
 console.log(`Dashboard snapshot schema: ${count} structural agreement cases; ${semanticCount} runtime-only denials; widened-projection negative control rejected.`);
+
+// v2 retains all structural constraints, but accepts only enumerated names as
+// well as legacy families. It has its own schema; v1 standalone stays frozen.
+const v2Schema=JSON.parse(readFileSync(new URL('../../schemas/dashboard-snapshot.v2.schema.json',import.meta.url),'utf8'));
+const v2Canonical=new Ajv({strict:true}).compile(v2Schema);
+const named=change(x=>{x.schema_version=2;x.usage.rows[0].model='gpt-6.2-astra';x.costs.rows[0].model='gpt-6.2-astra';});
+const modify2=fn=>{const x=structuredClone(named);fn(x);return x;};
+const v2Cases=[
+  ['named',named,true,true],
+  ['all approved model labels',modify2(x=>{
+    const models=v2Schema.definitions.model.enum;
+    x.usage={totals:{usage_events:String(models.length),input_tokens:null,output_tokens:null},rows:models.map(model=>({model,usage_events:'1',input_tokens:null,output_tokens:null}))};
+    x.costs={totals:{unpriced_events:'0'},rows:models.map(model=>({model,known_amount:'0',currency:'USD',priced_events:'1',unpriced_events:'0'}))};
+  }),true,true],
+  ['zero rows',modify2(x=>{x.usage={totals:{usage_events:'0',input_tokens:null,output_tokens:null},rows:[]};x.costs={totals:{unpriced_events:'0'},rows:[]};}),true,true],
+  ['raw label',modify2(x=>{x.usage.rows[0].model='gpt-6.2-astra-private-fixture';}),false,false],
+  ['raw cost label',modify2(x=>{x.costs.rows[0].model='fixture-private';}),false,false],
+  ['too many rows',modify2(x=>{x.usage.rows=Array.from({length:18},()=>x.usage.rows[0]);}),false,false],
+  ['extra field',modify2(x=>{x.usage.rows[0].project_label='fixture';}),false,false],
+  ['count drift',modify2(x=>{x.costs.rows[0].priced_events='4';}),true,false],
+  ['label drift',modify2(x=>{x.costs.rows[0].model='Claude';}),true,false],
+  ['unknown version',modify2(x=>{x.schema_version=3;}),false,false],
+  ['stale',modify2(x=>{x.captured_at='2026-12-15T07:00:00.000Z';x.published_at='2026-12-15T07:01:00.000Z';}),true,false],
+];
+for(const [name,payload,structure,admission] of v2Cases){
+  assert.equal(v2Canonical(payload),structure,`v2 structural ${name}`);
+  assert.equal(admitSnapshot(encode(payload),NOW)!==null,admission,`v2 runtime ${name}`);
+  assert.equal(canonical(payload),false,`v1 does not accept v2 ${name}`);
+  assert.equal(compiled(payload),false,`v1 standalone does not accept v2 ${name}`);
+}
+assert.equal(v2Canonical(baseline),false,'v2 structural contract does not silently reinterpret v1');
+assert.ok(admitSnapshot(encode(baseline),NOW),'new reader still reads the old v1 data');
+console.log(`Dashboard snapshot v2 schema: ${v2Cases.length} structural/runtime agreement and intentional runtime-only denial cases; v1 unchanged.`);

@@ -36,7 +36,11 @@ observability rather than accidentally logging private request details.
 Provider account administrators retain control of their own namespace.
 
 Both paths stream at most 65,536 bytes through the same strict versioned
-snapshot validator as the Vercel reader. The validator rejects extra fields,
+snapshot validator as the Vercel reader. The new validator admits both the
+legacy v1 family contract and the opt-in v2 enumerated reported-model contract.
+Both versions use the same existing fixed `snapshot-v1` KV key; this historical
+key name is not the document version. A separate owner-approved rollout must
+make both readers compatible before switching publication. The validator rejects extra fields,
 unknown model groups, noncanonical JSON, future/expired timestamps and an
 out-of-window ICT month. The store gives KV a rounded-down absolute expiration
 of capture + 60 minutes; PUT rejects less than 65 seconds of remaining

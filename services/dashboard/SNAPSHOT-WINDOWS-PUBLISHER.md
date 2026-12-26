@@ -48,6 +48,14 @@ authorization, run only the offline verification below.
 
 ## Explicit single write
 
+The default remains v1 family groups. The optional `--model-names` flag enables
+v2 with only the 12 explicitly reviewed catalog model IDs and generic fallback
+families. It also works with `--dry-run-source` for source-only validation.
+Before any v2 write, separately approve and verify the dual-version Worker and
+Vercel reader; see [rollout and rollback](VERCEL-SNAPSHOT.md#opt-in-named-model-rollout-and-rollback).
+Do not modify the installed schedule automatically. Leaving the flag absent
+preserves v1, including the current production publisher command.
+
 ```powershell
 node scripts/publish-dashboard-snapshot.mjs --snapshot-host <approved-hostname>
 ```
@@ -59,7 +67,7 @@ Full input projection is required before reading the writer key. Immediately
 before PUT, a fresh UTC-ms publication timestamp is added, canonical bytes
 are validated, and the remaining Worker expiration and month/transport
 margins are checked. The single 2.5-second PUT sends only aggregate bytes and
-the separate storage capability. Source report raw names and input bodies
+the separate storage capability. Arbitrary source report names and input bodies
 are never written to files or sent to storage. Independent usage/cost GETs
 are not a single DB snapshot; checked mismatch fails closed.
 
