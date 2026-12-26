@@ -2,6 +2,8 @@
 
 import argparse
 import json
+import math
+import os
 import sqlite3
 import subprocess
 import sys
@@ -22,6 +24,10 @@ COUNTERS = (
     "reasoning_output_tokens", "cache_write_input_tokens",
 )
 MAX_ROWS = 256
+MAX_CLI_STDOUT = 8 * 1024 * 1024
+CLI_READ_CHUNK = 64 * 1024
+CLI_CLEANUP_TIMEOUT = 1.0
+CLI_POLL_INTERVAL = 0.01
 SQL = """
 SELECT json_extract(payload_json,'$.native_session_id') AS session_id,
        json_extract(payload_json,'$.native_turn_id') AS turn_id,
@@ -61,22 +67,95 @@ def open_readonly(path: Path) -> sqlite3.Connection:
     return db
 
 
-def run_cli(executable: str, timeout: float) -> tuple[str, dict[str, Any]]:
+def _append_bounded(buffer: bytearray, chunk: bytes, limit: int) -> bool:
+    """Admit a complete chunk without ever keeping more than limit bytes."""
+    if len(chunk) > limit - len(buffer):
+        return False
+    buffer.extend(chunk)
+    return True
+
+
+def _capture_cli_stdout(
+    command: list[str], timeout: float, *, limit: int = MAX_CLI_STDOUT
+) -> bytes:
+    """Capture one direct child in memory, with a finite byte and time budget."""
+    if (type(limit) is not int or not 0 < limit <= MAX_CLI_STDOUT
+            or not math.isfinite(timeout) or not 0 < timeout <= 300):
+        raise ProbeError("Invalid Codex output or time budget.")
+    deadline = time.monotonic() + timeout
     try:
-        result = subprocess.run(
-            [executable, "exec", "--ephemeral", "--json", "--sandbox", "read-only",
-             "-c", 'approval_policy="never"', PROMPT],
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            timeout=timeout, check=False,
+        proc = subprocess.Popen(
+            command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, bufsize=0,
         )
-    except (OSError, subprocess.TimeoutExpired) as exc:
+    except (OSError, ValueError) as exc:
         raise ProbeError("Codex did not start or finish in time.") from exc
-    if result.returncode != 0:
-        raise ProbeError("Codex did not complete successfully. Child output was discarded.")
+
+    stream = proc.stdout
+    output = bytearray()
+    try:
+        if stream is None:
+            raise ProbeError("Codex JSON output could not be read. Child output was discarded.")
+        try:
+            # Python 3.12+ supports nonblocking pipes on Windows as well as POSIX.
+            # A single reader owns the handle; no background thread can retain
+            # the buffer if a descendant keeps its write end open after timeout.
+            os.set_blocking(stream.fileno(), False)
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise ProbeError("Codex did not start or finish in time.")
+                try:
+                    chunk = stream.read(min(CLI_READ_CHUNK, limit - len(output) + 1))
+                except BlockingIOError:
+                    chunk = None
+                if chunk is None:
+                    time.sleep(min(CLI_POLL_INTERVAL, remaining))
+                    continue
+                if not chunk:
+                    break
+                if not _append_bounded(output, chunk, limit):
+                    raise ProbeError(
+                        "Codex JSON output exceeded the byte limit. Child output was discarded."
+                    )
+        except (OSError, ValueError) as exc:
+            raise ProbeError(
+                "Codex JSON output could not be read. Child output was discarded."
+            ) from exc
+        try:
+            returncode = proc.wait(timeout=max(0.0, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired as exc:
+            raise ProbeError("Codex did not start or finish in time.") from exc
+        if time.monotonic() > deadline:
+            raise ProbeError("Codex did not start or finish in time.")
+        if returncode != 0:
+            raise ProbeError("Codex did not complete successfully. Child output was discarded.")
+        return bytes(output)
+    finally:
+        output.clear()
+        if stream is not None:
+            try:
+                stream.close()
+            except OSError:
+                pass
+        if proc.poll() is None:
+            try:
+                proc.kill()
+                proc.wait(timeout=CLI_CLEANUP_TIMEOUT)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+
+
+def run_cli(executable: str, timeout: float) -> tuple[str, dict[str, Any]]:
+    output = _capture_cli_stdout(
+        [executable, "exec", "--ephemeral", "--json", "--sandbox", "read-only",
+         "-c", 'approval_policy="never"', PROMPT],
+        timeout,
+    )
 
     sessions = []
     turns = []
-    for line in result.stdout.splitlines():
+    for line in output.splitlines():
         try:
             event = json.loads(line)
         except ValueError:
