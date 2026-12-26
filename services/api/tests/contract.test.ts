@@ -142,12 +142,13 @@ describe('canonical contract and security boundary',()=>{
     expect(query).not.toHaveBeenCalled();
   });
   it('rejects same-batch conflicting IDs before DB and collapses equal ones',async()=>{
-    const query=vi.fn().mockResolvedValue([{results:[]}]); const handler=createHandler({query});
-    const env=await environment(); const a=event();
+    const a=event();
+    const query=vi.fn().mockResolvedValue([{results:[{event_id:a.event_id,status:'accepted'}]}]);
+    const handler=createHandler({query}); const env=await environment();
     const conflict=await (await handler(batch([a,{...a,model:'different'}]),env)).json();
     expect(conflict.results[0].code).toBe('event_id_conflict');
     expect(query).not.toHaveBeenCalled();
-    await handler(batch([a,a]),env);
+    expect((await handler(batch([a,a]),env)).status).toBe(200);
     expect(JSON.parse(query.mock.calls[0]![1][0])).toHaveLength(1);
   });
   it('returns no ACK when commit fails and does not expose error text',async()=>{
