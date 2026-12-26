@@ -9,11 +9,11 @@ import os
 import re
 import subprocess
 import sys
+import time
 from collections import Counter
 from contextlib import contextmanager
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from tempfile import TemporaryDirectory
-from threading import Event, Timer
 
 from deepseek_review_pilot import (
     GUIDANCE,
@@ -147,47 +147,119 @@ def eligibility(row):
 
 
 def bounded_command(command, env, max_bytes, timeout=30):
-    # Read at most one sentinel byte beyond the cap; never buffer stderr.
-    with subprocess.Popen(
+    # A single caller owns this pipe. Killing the immediate child does not
+    # close an inherited writer in a descendant. Never block reading EOF.
+    require(type(max_bytes) is int and 0 <= max_bytes <= MAX_GIT_BLOB_BYTES,
+            "invalid local git byte budget")
+    require(type(timeout) in (int, float) and 0 < timeout <= 300,
+            "invalid local git time budget")
+    deadline = time.monotonic() + timeout
+    child = subprocess.Popen(
         command, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-    ) as child:
-        expired = Event()
-
-        def expire():
-            expired.set()
-            if child.poll() is None:
-                child.kill()
-
-        timer = Timer(timeout, expire)
-        timer.start()
+        stderr=subprocess.DEVNULL, bufsize=0,
+    )
+    stream = child.stdout
+    output = bytearray()
+    try:
+        require(stream is not None, "local git stdout unavailable")
         try:
-            assert child.stdout is not None
-            output = child.stdout.read(max_bytes + 1)
-            if len(output) > max_bytes:
-                raise PilotError("local git output exceeds limit")
-            code = child.wait()
-        finally:
-            timer.cancel()
-            timer.join()
-            if child.poll() is None:
-                child.kill()
-                child.wait()
-        if expired.is_set():
+            # Python 3.12+ supports nonblocking stdout pipes on Windows and POSIX.
+            os.set_blocking(stream.fileno(), False)
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise subprocess.TimeoutExpired(command, timeout)
+                try:
+                    chunk = stream.read(min(8192, max_bytes - len(output) + 1))
+                except BlockingIOError:
+                    chunk = None
+                if chunk is None:
+                    time.sleep(min(0.01, remaining))
+                    continue
+                if not chunk:
+                    break
+                if len(chunk) > max_bytes - len(output):
+                    raise PilotError("local git output exceeds limit")
+                output.extend(chunk)
+        except PilotError:
+            raise
+        except (OSError, ValueError) as exc:
+            raise PilotError("local git stdout unavailable") from exc
+        code = child.wait(timeout=max(0.0, deadline - time.monotonic()))
+        if time.monotonic() > deadline:
             raise subprocess.TimeoutExpired(command, timeout)
         require(code == 0, "local git object or command unavailable")
-        return output
+        return bytes(output)
+    finally:
+        output.clear()
+        if stream is not None:
+            try:
+                stream.close()
+            except OSError:
+                pass
+        if child.poll() is None:
+            try:
+                child.kill()
+                child.wait(timeout=1)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+
+
+def git_executable(source):
+    """Select only an explicit absolute PATH entry, never an implicit cwd."""
+    windows = os.name == "nt"
+    name = "git.exe" if windows else "git"
+    for field in source.get("PATH", "").split(os.pathsep):
+        directory = Path(field.strip('"') if windows else field)
+        if not directory.is_absolute() or (windows and directory.anchor.startswith("\\\\")):
+            continue
+        try:
+            candidate = (directory / name).resolve(strict=True)
+        except (OSError, RuntimeError):
+            continue
+        if (candidate.is_file() and os.access(candidate, os.X_OK)
+                and os.pathsep not in str(candidate.parent)
+                and (not windows or (candidate.suffix.casefold() == ".exe"
+                                     and not candidate.anchor.startswith("\\\\")))):
+            return candidate
+    raise PilotError("absolute local Git executable unavailable")
+
+
+def git_environment(source, executable, windows, object_directory=None):
+    """Explicit bootstrap and fixed Git restrictions; no ambient user tokens/config."""
+    path_type = PureWindowsPath if windows else PurePosixPath
+    path = path_type(str(executable))
+    require(path.is_absolute() and (not windows or not path.anchor.startswith("\\\\")),
+            "Git executable must be absolute and local")
+    separator = ";" if windows else ":"
+    require(separator not in str(path.parent), "Git executable parent contains PATH separator")
+    if windows:
+        system_root = path_type(source.get("SYSTEMROOT", ""))
+        require(system_root.is_absolute() and not system_root.anchor.startswith("\\\\"),
+                "Windows system root required")
+        require(separator not in str(system_root), "Windows system root contains PATH separator")
+        env = {"SYSTEMROOT": str(system_root), "WINDIR": str(system_root),
+               "PATH": str(path.parent) + ";" + str(system_root / "System32")}
+        null = "NUL"
+    else:
+        env = {"PATH": str(path.parent) + ":/usr/bin:/bin"}
+        null = "/dev/null"
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=null, GIT_ATTR_NOSYSTEM="1",
+               GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="", GIT_TERMINAL_PROMPT="0")
+    if object_directory is not None:
+        objects = path_type(str(object_directory))
+        require(objects.is_absolute() and (not windows or not objects.anchor.startswith("\\\\")),
+                "Git object directory must be absolute and local")
+        env["GIT_OBJECT_DIRECTORY"] = str(objects)
+    return env
 
 
 def git(repo, *args, max_bytes=MAX_GIT_METADATA_BYTES, object_directory=None):
     # Do not allow lazy fetch, external transport, replace refs, or external diff drivers.
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_ATTR_NOSYSTEM="1",
-               GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="", GIT_TERMINAL_PROMPT="0")
-    if object_directory is not None:
-        env["GIT_OBJECT_DIRECTORY"] = str(object_directory)
+    executable = git_executable(os.environ)
+    env = git_environment(os.environ, executable, os.name == "nt", object_directory)
     return bounded_command(
-        ["git", "--no-replace-objects", "--literal-pathspecs", "-c",
+        [str(executable), "--no-replace-objects", "--literal-pathspecs", "-c",
          f"core.attributesFile={os.devnull}", "-C", str(repo), *args],
         env, max_bytes,
     )

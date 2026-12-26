@@ -1,4 +1,8 @@
 """Bounded documentary oracle, exact CLI, and targeted fault controls."""
+
+# Assertions are part of this standalone verification contract.
+if not __debug__:
+    raise SystemExit("Verification requires assertions; rerun without Python optimization.")
 import base64
 import hashlib
 import itertools

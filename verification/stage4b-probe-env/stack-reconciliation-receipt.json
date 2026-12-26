@@ -1,0 +1,73 @@
+{
+  "actual_interface": {
+    "case": {
+      "name": "test_stage4b_probe",
+      "result": "passed",
+      "seconds": "23.649"
+    },
+    "complete": true,
+    "events": 10001,
+    "junit_error": null,
+    "probe_only": true,
+    "pytest_exit": 0,
+    "pytest_wall_seconds": "23.76",
+    "receipt_sha256": "a13eb46b0808c3dad4b52fcd756ac734da393789dfcbd7312bea007fbf62fa40",
+    "samples": 2,
+    "temp_cleanup": true,
+    "verified": true,
+    "wrapper_exit": 0
+  },
+  "archive_sha256": "b452272be92c0e7d42118a52c392c112c45a6a9aef502b7d0b27b3c982a7fc2e",
+  "fixture": {
+    "cached_wheel_count": 6,
+    "cap_drop": "ALL",
+    "container_sha256": "7abab9a9ae79e6a7f2408a1a812f009d37335570a9f4fb9c015ebefbffd18024",
+    "network": "none",
+    "no_new_privileges": true,
+    "pip_check_exit": 0,
+    "postgresql": "17.12",
+    "pull": "never",
+    "python": "3.12.16",
+    "read_only_root": true,
+    "requirements_sha256": "1b4e9dce927b2df87e586a979ced8c6d11deb4019a58c6ae87a43b62b3e062e8",
+    "uid": 997
+  },
+  "fixture_commit": "77294a9fb04b7c752322441fc5926c13fe30e982",
+  "fixture_commit_publishable": false,
+  "initial_combined_run_exit": 1,
+  "initial_combined_run_exit_reason": "expanded direct script lint E501 pre-existing; real database and unit tests passed before lint",
+  "initial_combined_run_log_sha256": "90b341a76950795a8311ec8576f43f4c7ba651ebadee1fbb31bab17910477c77",
+  "parents": {
+    "latest_pr125": "3bdf5b517a4f1ac622995ffcd95f0207aa0e767c",
+    "previous_pr144": "011f6aeb97b2f43a119c3c8a94aa0276926821a3"
+  },
+  "ruff": {
+    "ci_exit": 0,
+    "ci_scope": "src tests",
+    "comparison_fields": [
+      "code",
+      "message",
+      "offending_source_line"
+    ],
+    "expanded_script_exit": 1,
+    "expanded_warnings_candidate": 9,
+    "expanded_warnings_code": "E501",
+    "expanded_warnings_latest_pr125": 9,
+    "expanded_warnings_old_pr144": 9,
+    "identical_diagnostic_multisets": true,
+    "version": "0.17.8"
+  },
+  "scope_limits": [
+    "synthetic database fixture only",
+    "100000-event and original two-case workloads not run",
+    "no actual release/production/security-gate authority",
+    "source tree precedes documentation-only receipt update"
+  ],
+  "source_sha256": "236e2b3a079bc94e6ac661cfec5be89afb4d9ad4dfbf50ece7a9ef028b9c5fcf",
+  "tested_tree": "d7ccd9933ff9ae7ec0cddd1d50e4d716f1073d31",
+  "unit_tests": {
+    "exit": 0,
+    "passed": 12,
+    "total": 12
+  }
+}
