@@ -2,7 +2,7 @@ import Ajv from 'ajv';
 import addFormats from 'ajv-formats';
 import standalone from 'ajv/dist/standalone/index.js';
 import {readFileSync, mkdirSync, writeFileSync} from 'node:fs';
-const ajv = new Ajv({code: {source: true}, allErrors: true, strict: true});
+const ajv = new Ajv({code: {source: true}, allErrors: false, strict: true});
 addFormats(ajv);
 mkdirSync('services/api/src/validation', {recursive:true});
 for (const name of ['telemetry-event', 'ingest-request', 'ingest-response',

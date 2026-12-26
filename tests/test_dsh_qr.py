@@ -1,9 +1,11 @@
 import hashlib
+import io
 import json
 import re
 import sys
 from contextlib import nullcontext
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -164,7 +166,7 @@ def test_connect_host_rejects_hostname():
         validate_connect_host("my-pc.local")
 
 
-def test_desktop_launcher_bypasses_cmd_wrapper(tmp_path):
+def test_desktop_launcher_bypasses_cmd_wrapper(tmp_path, monkeypatch):
     app = tmp_path / "DeepSeek Harness"
     exe = app / "DeepSeek Harness.exe"
     exe.parent.mkdir(parents=True)
@@ -187,6 +189,20 @@ def test_desktop_launcher_bypasses_cmd_wrapper(tmp_path):
     assert launch.argv[3:] == tuple(args)
     assert launch.env_overrides == (("ELECTRON_RUN_AS_NODE", "1"),)
     assert launch.tree_kill is False
+    monkeypatch.setattr(dsh_connect, "os", SimpleNamespace(name="nt", environ={}))
+    assert build_launch(cmd, "192.168.1.20", 3080) == launch
+
+
+@pytest.mark.parametrize("suffix", [".cmd", ".bat"])
+def test_build_launch_rejects_unfamiliar_windows_shell_wrapper(tmp_path, monkeypatch, suffix):
+    wrapper = tmp_path / "generic" / "resources" / "runtime" / "cli" / "bin" / f"dsh{suffix}"
+    wrapper.parent.mkdir(parents=True)
+    wrapper.write_text("synthetic", encoding="ascii")
+    monkeypatch.setattr(
+        dsh_connect, "os", SimpleNamespace(name="nt", environ={"COMSPEC": "synthetic-cmd.exe"})
+    )
+    with pytest.raises(DshConnectError, match="Unsupported DSH shell wrapper"):
+        build_launch(wrapper, "192.168.1.20", 3080)
 
 
 def test_build_launch_uses_concrete_host_and_no_open(tmp_path):
@@ -649,7 +665,11 @@ def test_run_dsh_qr_launches_the_isolated_phone_host(tmp_path, monkeypatch):
     captured: dict[str, Any] = {}
 
     class FakeHost:
-        def __init__(self, launch: LaunchCommand, startup_timeout: float) -> None:
+        def __init__(
+            self, launch: LaunchCommand, startup_timeout: float, *,
+            expected_host: str, expected_port: int,
+        ) -> None:
+            assert expected_host == "192.168.1.20" and expected_port == 3123
             captured["launch"] = launch
             self.base_url = BASE
             self.proc = None
@@ -764,7 +784,7 @@ def test_web_host_parses_url_privately_and_stops_child():
         "time.sleep(30)\n"
     )
     launch = LaunchCommand(argv=(sys.executable, "-u", "-c", script))
-    host = DshWebHost(launch, startup_timeout=15)
+    host = DshWebHost(launch, expected_host="192.168.1.50", expected_port=4321, startup_timeout=15)
     with host:
         assert host.base_url == "http://192.168.1.50:4321/"
         assert host.token_url().endswith("?token=synthetic-secret")
@@ -780,7 +800,7 @@ def test_web_host_redacts_launch_token_on_early_exit():
         "sys.exit(3)\n"
     )
     host = DshWebHost(LaunchCommand(argv=(sys.executable, "-u", "-c", script)),
-                      startup_timeout=15)
+                      expected_host="192.168.1.50", expected_port=4321, startup_timeout=15)
     with pytest.raises(DshConnectError) as error:
         with host:
             pass
@@ -795,9 +815,63 @@ def test_web_host_redacts_launch_token_on_early_exit():
 def test_web_host_timeout_stops_child():
     script = "import time; time.sleep(30)"
     host = DshWebHost(LaunchCommand(argv=(sys.executable, "-u", "-c", script)),
-                      startup_timeout=0.4)
+                      expected_host="192.168.1.50", expected_port=4321, startup_timeout=0.4)
     with pytest.raises(DshConnectError, match="did not become ready"):
         with host:
             pass
     proc = host.proc
     assert proc is not None and proc.poll() is not None
+
+@pytest.mark.parametrize("location", [
+    "http://192.0.2.99:3080/",
+    "https://192.168.1.20:3080/",
+    "http://192.168.1.20:3081/",
+])
+def test_owner_login_rejects_cross_origin_redirect(monkeypatch, location):
+    real_client = httpx.Client
+    seen = []
+
+    def handler(request):
+        seen.append(str(request.url))
+        return httpx.Response(303, headers={"Location": location})
+
+    def factory(*args, **kwargs):
+        kwargs["transport"] = httpx.MockTransport(handler)
+        return real_client(*args, **kwargs)
+
+    monkeypatch.setattr(dsh_connect.httpx, "Client", factory)
+    with pytest.raises(DshConnectError):
+        with _open_owner_client(BASE + "?token=synthetic-launch"):
+            pytest.fail("cross-origin login admitted")
+    assert seen == [BASE + "?token=synthetic-launch"]
+
+
+@pytest.mark.parametrize("url,host,port,accepted", [
+    (BASE + "?token=synthetic", "192.168.1.20", 3080, True),
+    ("http://127.0.0.1:3080/?token=synthetic", "192.168.1.20", 3080, True),
+    ("http://192.168.1.20:4321/?token=synthetic", "192.168.1.20", 0, True),
+    ("http://192.0.2.99:3080/?token=synthetic", "192.168.1.20", 3080, False),
+    ("http://192.168.1.20:3081/?token=synthetic", "192.168.1.20", 3080, False),
+    ("http://fixture.invalid:3080/?token=synthetic", "192.168.1.20", 3080, False),
+    (BASE + "?token=one&token=two", "192.168.1.20", 3080, False),
+])
+def test_owner_advertisement_binding(url, host, port, accepted):
+    assert (dsh_connect._admit_owner_url(url, host, port) is not None) is accepted
+
+@pytest.mark.parametrize("url,admitted", [
+    ("http://192.168.1.20:3080/?token=fixture-marker", True),
+    ("http://192.168.1.20:3080/?%74oken=fixture-marker", True),
+    ("http://192.0.2.10:3080/?token=fixture-marker", False),
+    ("http://fixture.invalid:3080/?token=fixture-marker", False),
+])
+def test_owner_stdout_diagnostics_never_retain_advertised_url(url, admitted):
+    host = DshWebHost(LaunchCommand(argv=("fixture",)),
+                      expected_host="192.168.1.20", expected_port=3080)
+    host.proc = SimpleNamespace(stdout=io.StringIO("listen EADDRINUSE " + url + "\n"))
+    host._read_output()
+    diagnostic = host._startup_failure(3)
+    assert host._ready.is_set() is admitted
+    assert "fixture-marker" not in diagnostic
+    assert url not in diagnostic
+    assert "<redacted-url>" in diagnostic
+    assert "port is in use" in diagnostic

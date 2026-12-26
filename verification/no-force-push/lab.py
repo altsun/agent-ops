@@ -7,7 +7,7 @@ from unittest.mock import patch
 import compose as c
 
 if not __debug__:
-    raise SystemExit("assertions required")
+    raise SystemExit("verification requires Python assertions enabled")
 
 
 def model():

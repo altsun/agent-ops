@@ -186,3 +186,76 @@ records `native_attempt_id` from `request_id` + `attempt_number`. Native OTLP
 spans still expose no request/attempt or provider identity, so cross-source
 attribution remains excluded rather than guess-correlated; see
 [issue #93](https://github.com/altsun/agent-ops/issues/93).
+
+## Bounded native linked-role admission (L3 draft)
+
+Baseline: 2d6e7bc204f83aeb3a4d927b76d0577d136da35c, Agent Ops #115.
+The native-only path requires the four adjacent observed role names and
+proven linked session, turn and model; optional run_turn may be absent
+if its evidence is provided by the eligible sampling child. Provider and
+attempt remain explicit on the usage record. A canonical legacy identity
+retains its original fixture path. Conflicting relevant evidence is
+rejected, and unknown identity does not add to counts.
+
+    PYTHONPATH=src python -B verification/codex-plugin-otel/check_native_mapping.py
+    PYTHONPATH=src python -B verification/codex-plugin-otel/check_native_role_path.py
+
+Independent specification enumerates nine path shapes, four evidence
+locations, and three binary fixture features (explicit identity, local
+aliases and conflicting child). The 288 reachable cases partition into
+6 admissions, 278 exclusions, and 4 conflicts. Controls cover a
+canonically anchored hybrid fixture, label-only alias rejection, and
+non-inference from retry/provider/attempt hints. The existing verifier
+passed 128 states across two sources and four controls. Three targeted
+mutations produced 50, 4 and 4 counterexamples, respectively. Accepted
+and excluded cases preserve and account for a separate valid hook.
+
+Limits: these are synthetic bounded properties over the offline preview
+implementation; no live trace, transport, billing, production or refreshed
+HEAD/base CI. The strict adjacent path is scoped to the documented
+0.167/0.177 source observations; other native exporters may be excluded
+until separately proven. Review before publication.
+
+
+### Fail-closed verifier execution mode (L3 follow-up)
+
+At integration parent `27077c140c05bd30419d3cf858fdd338c1bfd8b3`,
+the linked-role verifier returned exit 0 and printed PASS with `-O` or
+`PYTHONOPTIMIZE=1`, even though its Python assertions were removed. The
+execution-mode invariant is that its PASS is reachable only with assertions
+enabled. The explicit non-optimized guard executes before the verifier or
+any mutation controls. The mapping companion already uses explicit
+`raise AssertionError` checks rather than removable assert statements.
+
+Run from the repository root:
+
+    PYTHONPATH=src python -B verification/codex-plugin-otel/check_native_mapping.py
+    PYTHONPATH=src python -B verification/codex-plugin-otel/check_native_role_path.py
+    PYTHONPATH=src python -B verification/codex-plugin-otel/check_native_role_execution.py
+    PYTHONPATH=src python -B -O verification/codex-plugin-otel/check_native_role_execution.py
+
+The new subprocess oracle labels the seven interpreter modes independently
+from the guard (Python's documented optimization semantics). Two valid
+modes must run the complete bounded verifier and report PASS; five optimized
+modes must exit nonzero with the exact diagnostic, without any stdout or
+PASS. The companion mapping verifier must pass in three normal/optimized
+modes. In isolated copies, disabling only the role verifier's guard must
+restore the false PASS in two optimized modes; the negative oracle detects
+both. The execution-mode oracle itself contains no removable assert
+statements and is exercised in ordinary pytest by
+`tests/test_native_role_execution.py`.
+
+On native Windows, CPython 3.12.0: both original L3 verifiers passed (256
+mapping comparisons, 288 role cases, seven controls, three role mutations
+with 50/4/4 counterexamples); the subprocess oracle passed in normal and
+optimized parent modes (each 7 role modes, 3 mapping modes, and 2 witnesses
+against one disabled-guard mutation). Targeted
+`pytest -q -p no:cacheprovider tests/test_native_role_execution.py
+tests/test_otlp_preview.py` passed 55 tests. Python imported the candidate
+source, pytest 9.2.0, and the existing environment matched 57 of 58 shared
+lock package versions; the only mismatch was typer 0.29.4 vs 0.29.5,
+unused by these targeted tests. Full locked environment/whole-suite
+regression NOT RUN locally: offline uv sync failed because the required
+typer 0.29.5 wheel was not cached. No dependencies downloaded or modified
+in the existing environment. Full hosted CI is a separate gate. These
+bounded results do not attest native exporters, transport or billing.
