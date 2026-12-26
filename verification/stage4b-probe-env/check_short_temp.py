@@ -13,7 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-BASE_SHA = "853227b2c8e8947a3f3d25126d97b111e1bb7a3ec52908140862807c5f7cb0fd"
+BASE_SHA = "467ae4ab5884aa43f5e1e817951e68173ff1f7c9d379153a4c659ac92976a8f4"
 APP = Path(__file__).resolve().parents[2] / "scripts/stage4b_load_probe.py"
 TEMP_KEYS = ("TMPDIR", "TMP", "TEMP")
 HEAD = "d" * 40
@@ -121,7 +121,7 @@ def main():
                 require(got["bytes"] < 104, "short socket")
                 good.append(got)
                 (out / "junit.xml").write_text(
-                    "<testsuite><testcase name='test_stage4b_probe' time='0'/></testsuite>"
+                    "<testsuite tests='1' failures='0' errors='0' skipped='0'><testcase name='test_stage4b_probe' time='0'/></testsuite>"
                 )
                 (out / "metrics.json").write_text('{"complete":true}')
                 return SimpleNamespace(stdout=iter(["synthetic\n"]), wait=lambda: 0)

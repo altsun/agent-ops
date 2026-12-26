@@ -160,6 +160,22 @@ class _JUnitTreeBuilder(ET.TreeBuilder):
         raise ValueError('junit_doctype')
 
 
+
+def _check_junit_counts(element, cases, *, required):
+    counters = {
+        'tests': len(cases),
+        'failures': sum(case['result'] == 'failure' for case in cases),
+        'errors': sum(case['result'] == 'error' for case in cases),
+        'skipped': sum(case['result'] == 'skipped' for case in cases),
+    }
+    # Pytest's suite supplies all four canonical counters. Its outer
+    # testsuites wrapper normally has none; if supplied, require all four.
+    if not required and not any(key in element.attrib for key in counters):
+        return
+    if any(element.get(key) != str(value) for key, value in counters.items()):
+        raise ValueError('junit_aggregate')
+
+
 def read_junit_cases(path, expected_names):
     # Pytest writes an isolated UTF-8 report. Accept exactly the selected
     # test identities, not merely a matching count of passing cases.
@@ -209,6 +225,18 @@ def read_junit_cases(path, expected_names):
             raise ValueError('junit_case_time') from exc
         result.append({'name': node.get('name'), 'result': states[0] if states else 'passed',
                        'seconds': seconds})
+    # A malformed report must not hide a state outside its case or
+    # contradict the declared counts even when pytest exits successfully.
+    for status in ('failure', 'error', 'skipped'):
+        if sum(1 for _ in root.iter(status)) != sum(case['result'] == status for case in result):
+            raise ValueError('junit_case_state')
+    offset = 0
+    for suite in suites:
+        size = len(suite.findall('testcase'))
+        _check_junit_counts(suite, result[offset:offset + size], required=True)
+        offset += size
+    if root.tag == 'testsuites':
+        _check_junit_counts(root, result, required=False)
     return result
 
 

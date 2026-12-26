@@ -100,43 +100,45 @@ def main():
         # Python may establish its own LC_CTYPE if absent.
         require(observed-set(env)<={"LC_CTYPE"} and set(env)<=observed,"child scope")
         require("SYNTHETIC_UNRELATED" not in observed,"unrelated child key")
-    # Exercise actual main entry point with a synthetic preflight and process.
-    with tempfile.TemporaryDirectory() as temporary:
-        r=Path(temporary)/"repo";r.mkdir()
-        o=Path(temporary)/("output-"+("x"*80))
-        seen=[]
-        temp_paths=[]
-        values={"PATH":os.defpath,"SYNTHETIC_UNRELATED":"fixture"}
-        def fake_process(command,**kw):
-            child_temp=Path(kw["env"]["TMPDIR"])
-            compare(kw["env"],oracle(values,r,o,child_temp,10001,2))
-            require(kw["cwd"]==r and not kw.get("shell",False),"child invocation")
-            require((o/"probe-home").is_dir() and child_temp.is_dir(),"isolated dirs")
-            require(child_temp.parent==Path("/tmp") and child_temp.name.startswith("ao4b-") and
-                    len(os.fsencode(child_temp)) <= 32 and o not in child_temp.parents and
-                    stat.S_IMODE(child_temp.stat().st_mode)==0o700,"private short child temp")
-            temp_paths.append(child_temp)
-            (o/"junit.xml").write_text("<testsuite><testcase name='test_stage4b_probe' time='0'/></testsuite>")
-            (o/"metrics.json").write_text('{"complete":true}')
-            seen.append(True)
-            return SimpleNamespace(stdout=iter(["synthetic\n"]),wait=lambda:0)
-        fn=scope["main"]; g=fn.__globals__
-        with patch.dict(g,{"preflight":lambda repo,expected:HEAD,
-                            "os":SimpleNamespace(environ=Tracked(values),defpath=os.defpath,
-                                pathsep=os.pathsep,cpu_count=lambda:1, open=os.open, fdopen=os.fdopen,
-                                fstat=os.fstat, O_RDONLY=os.O_RDONLY,
-                                O_NOFOLLOW=os.O_NOFOLLOW, O_NONBLOCK=os.O_NONBLOCK),
-                            "subprocess":SimpleNamespace(Popen=fake_process,PIPE=-1,STDOUT=-2)}):
-            with patch.object(sys,"argv",["probe","--repo",str(r),"--expected-head",HEAD,
-                                       "--output",str(o),"--events","10001","--samples","2","--probe-only"]):
-                code=fn()
-        require(code==0 and seen==[True],"main wrapper result")
-        require(len(temp_paths)==1 and not temp_paths[0].exists(),"child temporary cleanup")
-        receipt=json.loads((o/"run.json").read_text())
-        require(receipt["verified"] is True and receipt["junit_error"] is None,
-                "main result receipt")
-        require(receipt["cases"]==[{"name":"test_stage4b_probe","result":"passed","seconds":"0"}],
-                "main case identity")
-    print("PASS",count,"bounded cases, 5 negative controls, synthetic child and main wrapper")
+    # Exercise actual main with a consistent and a contradictory synthetic receipt.
+    for aggregate_ok in (True, False):
+        with tempfile.TemporaryDirectory() as temporary:
+            r=Path(temporary)/"repo";r.mkdir()
+            o=Path(temporary)/("output-"+("x"*80))
+            seen=[]
+            temp_paths=[]
+            values={"PATH":os.defpath,"SYNTHETIC_UNRELATED":"fixture"}
+            def fake_process(command,**kw):
+                child_temp=Path(kw["env"]["TMPDIR"])
+                compare(kw["env"],oracle(values,r,o,child_temp,10001,2))
+                require(kw["cwd"]==r and not kw.get("shell",False),"child invocation")
+                require((o/"probe-home").is_dir() and child_temp.is_dir(),"isolated dirs")
+                require(child_temp.parent==Path("/tmp") and child_temp.name.startswith("ao4b-") and
+                        len(os.fsencode(child_temp)) <= 32 and o not in child_temp.parents and
+                        stat.S_IMODE(child_temp.stat().st_mode)==0o700,"private short child temp")
+                temp_paths.append(child_temp)
+                failures = "0" if aggregate_ok else "1"
+                (o/"junit.xml").write_text(f"<testsuite tests='1' failures='{failures}' errors='0' skipped='0'><testcase name='test_stage4b_probe' time='0'/></testsuite>")
+                (o/"metrics.json").write_text('{"complete":true}')
+                seen.append(True)
+                return SimpleNamespace(stdout=iter(["synthetic\n"]),wait=lambda:0)
+            fn=scope["main"]; g=fn.__globals__
+            with patch.dict(g,{"preflight":lambda repo,expected:HEAD,
+                                "os":SimpleNamespace(environ=Tracked(values),defpath=os.defpath,
+                                    pathsep=os.pathsep,cpu_count=lambda:1, open=os.open, fdopen=os.fdopen,
+                                    fstat=os.fstat, O_RDONLY=os.O_RDONLY,
+                                    O_NOFOLLOW=os.O_NOFOLLOW, O_NONBLOCK=os.O_NONBLOCK),
+                                "subprocess":SimpleNamespace(Popen=fake_process,PIPE=-1,STDOUT=-2)}):
+                with patch.object(sys,"argv",["probe","--repo",str(r),"--expected-head",HEAD,
+                                           "--output",str(o),"--events","10001","--samples","2","--probe-only"]):
+                    code=fn()
+            require(code==(0 if aggregate_ok else 1) and seen==[True],"main wrapper result")
+            require(len(temp_paths)==1 and not temp_paths[0].exists(),"child temporary cleanup")
+            receipt=json.loads((o/"run.json").read_text())
+            require(receipt["verified"] is aggregate_ok and receipt["junit_error"]==(None if aggregate_ok else "junit_aggregate"),
+                    "main result receipt")
+            expected_cases=[{"name":"test_stage4b_probe","result":"passed","seconds":"0"}] if aggregate_ok else []
+            require(receipt["cases"]==expected_cases,"main case identity")
+    print("PASS",count,"bounded cases, 5 negative controls, synthetic child and main wrapper positive/negative")
 
 if __name__=="__main__": main()

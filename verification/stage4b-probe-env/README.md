@@ -1,5 +1,10 @@
 # Stage 4B offline probe child environment isolation
 
+**Current integrated replay:** see [STACK-RECONCILIATION.md](STACK-RECONCILIATION.md)
+for exact baselines and current commands. The source pins and receipts below
+document their historical single-change scopes; replay those with the
+corresponding historical source and verifier revision.
+
 Risk L3: environment isolation of a verification harness, no application or deployment change. Base db1bcba1cf0794a03d5490b7b473c0b172ee2550. The old harness copied arbitrary parent variables to the local pytest child except a short denylist. The candidate reads only five explicit POSIX runtime configuration keys, assigns isolated home/temp paths in the new output directory, and reconstructs the required fixture keys. Existing preflight, exact checkout, argv, test selection, result gate and database fixture are unchanged. No actual credential value read or tested.
 
 ## Invariants, verification and limits
