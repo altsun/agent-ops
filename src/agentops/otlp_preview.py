@@ -18,6 +18,9 @@ MAX_TOKENS = 2**53 - 1
 MAX_SPAN_DEPTH = 128
 _TRY_SPAN = "try_run_sampling_request"
 _SAMPLING_SPAN = "codex.sampling"
+_NATIVE_REQUIRED_PATH = (
+    "handle_responses", "receiving_stream", _TRY_SPAN, "run_sampling_request",
+)
 # Preview fixture names first, then native names emitted by Codex 0.167.0/0.177.4.
 COUNT_ALIASES: dict[str, tuple[str, ...]] = {
     "input_tokens": ("gen_ai.usage.input_tokens",),
@@ -267,6 +270,16 @@ def _span_chain(candidate: _Span, parents: dict[tuple[str, str], _Span | None]) 
     return chain
 
 
+def _native_correlation_chain(chain: list[_Span]) -> list[_Span]:
+    """Keep the directly observed role path, with optional adjacent run_turn."""
+    end = len(_NATIVE_REQUIRED_PATH)
+    if tuple(span.name for span in chain[:end]) != _NATIVE_REQUIRED_PATH:
+        return []
+    if len(chain) > end and chain[end].name == "run_turn":
+        end += 1
+    return chain[:end]
+
+
 def _attribution_spans(
     candidate: _Span,
     chain: list[_Span],
@@ -395,11 +408,28 @@ def _collect_otlp(payload: dict[str, Any]) -> tuple[list[Observation], int, int]
                         and provider is not None and model is not None)
         if not complete:
             chain = _span_chain(span, parents)
+            anchored_legacy = span.name == "model-request" and any(
+                _optional_string(span.attrs.get(key)) is not None
+                for key in ("codex.session.id", "codex.turn.id")
+            )
+            needs_native_identity = not (anchored_legacy or _complete_legacy_identity(span))
+            if needs_native_identity:
+                chain = _native_correlation_chain(chain)
+                if not chain:
+                    skipped += 1
+                    continue
             related = _attribution_spans(span, chain, children, parents)
             values = {name: _field(related, aliases)
                       for name, aliases in IDENTITY_ALIASES.items()}
             provider = _field(related, PROVIDER_ATTRIBUTES)
             model = _field(related, MODEL_ATTRIBUTES)
+            if needs_native_identity:
+                linked = related[1:]
+                if (any(_field(linked, IDENTITY_ALIASES[field]) is None
+                        for field in ("session", "turn"))
+                        or _field(linked, MODEL_ATTRIBUTES) is None):
+                    skipped += 1
+                    continue
         key = (values["session"], values["turn"], values["attempt"])
         if (any(value is None for value in key) or provider is None or model is None):
             skipped += 1

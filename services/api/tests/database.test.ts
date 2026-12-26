@@ -236,6 +236,14 @@ describe.skipIf(!enabled)('real PostgreSQL migrations, ingestion and NUMERIC cos
     expect((await ingest([event()],'no-register-token'))[0].code).toBe('project_unregistered');
     expect(await evaluations()).toHaveLength(0);
   });
+  it('acknowledges canonical UUID identities from mixed-case input without losing events',async()=>{
+    const a=event({event_id:'A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C5D'});
+    const b=event({event_id:'f1E2d3C4-B5a6-4789-8ABC-0D1e2F3a4B5c'});
+    const results=await ingest([a,b]);
+    expect(results).toContainEqual({event_id:a.event_id.toLowerCase(),status:'accepted'});
+    expect(results).toContainEqual({event_id:b.event_id.toLowerCase(),status:'accepted'});
+    expect(await evaluations()).toHaveLength(2);
+  });
   it('permanent session source conflicts reject only that event and allow valid batch peers',async()=>{
     const a=event(); await ingest([a]);
     const conflict=event({source:'codex_native_hook'});

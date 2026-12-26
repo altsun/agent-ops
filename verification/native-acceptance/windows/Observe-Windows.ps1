@@ -69,15 +69,15 @@ try {
                 $start = [DateTimeOffset]::FromUnixTimeSeconds([long]$r.history_since).LocalDateTime
                 $events = @(Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-TaskScheduler/Operational'; Id=100,102,107,110,201; StartTime=$start} -MaxEvents 5000 -ErrorAction Stop)
                 $groups = @{}
-                foreach ($event in $events) {
-                    $e = [xml]$event.ToXml(); $fields = @{}
+                foreach ($taskEvent in $events) {
+                    $e = [xml]$taskEvent.ToXml(); $fields = @{}
                     foreach ($field in $e.Event.EventData.Data) { $fields[[string]$field.Name] = [string]$field.'#text' }
                     if ($fields['TaskName'] -cne ('\' + $name)) { continue }
                     $instance = if ($fields['InstanceId']) { $fields['InstanceId'] } else { $fields['TaskInstanceId'] }
                     if (-not $instance) { continue }
                     if (-not $groups.ContainsKey($instance)) { $groups[$instance] = @{} }
-                    $groups[$instance][[int]$event.Id] = @{
-                        time=([DateTimeOffset]$event.TimeCreated).ToUnixTimeSeconds(); result=$fields['ResultCode']
+                    $groups[$instance][[int]$taskEvent.Id] = @{
+                        time=([DateTimeOffset]$taskEvent.TimeCreated).ToUnixTimeSeconds(); result=$fields['ResultCode']
                     }
                 }
                 foreach ($g in $groups.Values) {

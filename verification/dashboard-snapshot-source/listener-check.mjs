@@ -120,6 +120,13 @@ const admitted=productionReadPoolConfig(config);
 assert.equal(admitted.max,1);
 assert.equal(admitted.options,undefined);
 assert.deepEqual(admitted.ssl,{rejectUnauthorized:true,servername:"ep-fixture.neon.tech"});
+const boundaryHost = n => [63,63,63,n].map(size=>"a".repeat(size)).join(".")+".neon.tech";
+const boundedConfig = host => ({...config,DATABASE_URL:config.DATABASE_URL.replace("ep-fixture.neon.tech",host)});
+assert.equal(boundaryHost(51).length,253);
+assert.equal(boundaryHost(52).length,254);
+assert.doesNotThrow(()=>productionReadPoolConfig(boundedConfig(boundaryHost(51))));
+assert.throws(()=>productionReadPoolConfig(boundedConfig(boundaryHost(52))),/production_neon_verify_full_required/);
+
 for(const bad of [
   {...config,ENVIRONMENT:"test"},
   {...config,DATABASE_URL:config.DATABASE_URL.replace("verify-full","require")},

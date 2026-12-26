@@ -95,3 +95,45 @@ directory suppressed an existing pre-commit sentinel, while installing only
 the new file preserved the sentinel and refused to overwrite pre-push.
 No user repository, remote service, or machine-wide Git configuration was
 modified by verification.
+
+### Verifier admission (L3)
+
+These two standalone verifiers use assertions to evaluate their evidence.
+A Python runtime that disables assertions is outside their admissible input
+domain. Both entrypoints must stop before model or native fixture execution
+in that mode, with a nonzero exit and a specific diagnostic. This does not
+change the pre-push hook, the composition contract, or any allow/deny policy.
+
+`check-runtime.py` checks the admission property over six named runtime
+settings (the two admitted settings preserve assertions; the four rejected
+settings disable them). Its independent known-answer table derives expected
+admission from Python assertion availability, not either verifier's output.
+It checks reachable admission and rejection witnesses and rejects three
+synthetic model mutants: always admit, always reject, and incomplete
+runtime rejection. It then checks both actual entrypoints using subprocess
+definition-loading probes with no fixture execution: each accepted probe
+must return its unique success marker, and each rejection must return the
+intended diagnostic and nonzero exit. Other errors or missing controls
+fail the check. The new checker itself uses explicit failure conditions.
+
+Local Linux CPython 3.12.16 / Git 2.56.1, based on main
+`db1bcba1cf0794a03d5490b7b473c0b172ee2550`:
+
+- `python -B verification/no-force-push/check-runtime.py`: PASS,
+  six admission states, three rejected model mutants, 12 actual entrypoint
+  controls (four admitted, eight rejected).
+- New regression wrapper executed directly: PASS; its ordinary pytest
+  integration runs from `tests/test_no_force_push_runtime.py`.
+- Reused the original ancestry and composition models: PASS (1,024 cases,
+  three mutants; 54 cases, six mutants and four reachable terminal classes).
+- `sh -n .githooks/pre-push` and Python syntax: PASS.
+- Checker self-test under an optimized interpreter: same 12 actual
+  entrypoint controls and model result; its failure checks remain active.
+
+These are bounded model and import-time admission checks on an isolated
+checkout. The pre-existing native push/install fixtures were not executed
+in this scoped run; the hook and existing fixture semantics are unchanged.
+The local interpreter lacks pytest, so the direct wrapper invocation
+exercised the new test but is not a pytest run. Hosted Ubuntu/Windows
+results and full application acceptance require separate evidence; no
+native Windows verification or server-policy claim is made here.
