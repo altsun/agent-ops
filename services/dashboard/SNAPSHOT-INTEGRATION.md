@@ -37,8 +37,10 @@ minutes. Do not overlap jobs or replay a backlog after sleep:
 2. Call `projectSnapshot(month, capturedAt, usage, costs)` in
    `services/dashboard/local-snapshot/project.mjs`. It rejects partial pages
    and inconsistent counts, uses exact integer/decimal accounting and maps
-   source model names to fixed public family labels. No raw report keys are
-   allowed in the output. A concurrent ingestion mismatch is a no-op, not an
+   source model names to fixed public family labels by default (v1). Explicit
+   v2 named-model mode admits only exact IDs in the reviewed catalog allowlist;
+   every other raw key remains collapsed to a family label. No arbitrary source
+   report keys are allowed in the output. A concurrent ingestion mismatch is a no-op, not an
    approval to publish either partial result.
 3. Immediately before writing, add canonical UTC-millisecond
    `published_at`; serialize once with `JSON.stringify` and UTF-8 encode.

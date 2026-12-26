@@ -5,7 +5,14 @@ export const SNAPSHOT_PATH = "/v1/snapshot";
 export const MAX_SNAPSHOT_BYTES = 65_536;
 export const FRESHNESS_MS = 60 * 60_000;
 const MAX_PUBLICATION_MS = 10 * 60_000;
-const families = new Set(["GPT","Claude","Gemini","DeepSeek","Khác"]);
+const familyLabels = ["GPT","Claude","Gemini","DeepSeek","Khác"];
+// Exact catalog model IDs only. Never forward a source-supplied identifier,
+// normalize a near match, infer provider identity, or expand this list at runtime.
+export const APPROVED_MODEL_IDS = Object.freeze([
+  "deepseek-flash", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp", "deepseek-v4-pro",
+  "gpt-5.3-codex", "gpt-6-astra", "gpt-6-luna", "gpt-6.1-sol", "gpt-6.1-terra",
+  "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.3-astra",
+]);
 const count = x => typeof x === "string" && /^(?:0|[1-9][0-9]{0,23})(?![\s\S])/.test(x);
 const tokens = x => x === null || count(x);
 const money = x => typeof x === "string" && /^(?:0|[1-9][0-9]{0,29})(?:\.[0-9]{1,24})?(?![\s\S])/.test(x);
@@ -30,7 +37,8 @@ export function admitSnapshot(raw, now) {
     const serialized=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(raw);
     const x=JSON.parse(serialized);
     if (JSON.stringify(x)!==serialized) return null;
-    if (!keys(x,["schema_version","month","captured_at","published_at","usage","costs"]) || x.schema_version!==1) return null;
+    if (!keys(x,["schema_version","month","captured_at","published_at","usage","costs"]) || ![1,2].includes(x.schema_version)) return null;
+    const families = new Set(x.schema_version===1?familyLabels:[...APPROVED_MODEL_IDS,...familyLabels]);
     const start=epoch(x.captured_at), end=epoch(x.published_at), time=now.getTime();
     if (![start,end,time].every(Number.isFinite) || end<start || end>time ||
         end-start>MAX_PUBLICATION_MS || time-start>=FRESHNESS_MS ||
@@ -54,8 +62,15 @@ export function admitSnapshot(raw, now) {
         usage.totals.input_tokens!==knownSum(usage.rows,"input_tokens") ||
         usage.totals.output_tokens!==knownSum(usage.rows,"output_tokens") ||
         costs.totals.unpriced_events!==sum(costs.rows,"unpriced_events")) return null;
+    // v2 discloses finer aggregates: independently refuse a cost/usage label
+    // mismatch or count drift. v1 admission remains byte-for-byte compatible.
+    if (x.schema_version===2) {
+      const byModel=new Map();
+      for (const r of costs.rows) byModel.set(r.model,(byModel.get(r.model)??0n)+BigInt(r.priced_events)+BigInt(r.unpriced_events));
+      if (byModel.size!==usage.rows.length || usage.rows.some(r=>byModel.get(r.model)!==BigInt(r.usage_events))) return null;
+    }
     const toReport = ({totals,rows}) => ({totals,page:1,has_more:false,
       rows:rows.map(({model,...fields})=>({group_key:model,...fields}))});
-    return {month:x.month,capturedAt:x.captured_at,data:{usage:toReport(usage),costs:toReport(costs)}};
+    return {month:x.month,capturedAt:x.captured_at,schemaVersion:x.schema_version,data:{usage:toReport(usage),costs:toReport(costs)}};
   } catch { return null; }
 }
