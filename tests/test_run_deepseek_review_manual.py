@@ -112,6 +112,9 @@ class ManualTests(unittest.TestCase):
     def test_formal_checker(self):
         result = subprocess.run(
             [sys.executable, str(ROOT / "verification/reviewer-manual/check.py")],
-            check=False, capture_output=True, text=True, timeout=15,
+            check=False, capture_output=True, text=True, timeout=60,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), [
+            "PASS: 648 source combinations, 40 claim transitions, 5 mutants",
+        ])

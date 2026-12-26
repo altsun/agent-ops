@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import subprocess
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, TypeGuard
@@ -213,10 +214,28 @@ def discover_session_files(root: Path) -> list[Path]:
 
 
 def _node_executable(override: str | None) -> str:
-    candidate = override or os.environ.get("AGENTOPS_NODE") or shutil.which("node")
-    if not candidate:
+    candidate = override or os.environ.get("AGENTOPS_NODE") or "node"
+    located = shutil.which(candidate)
+    if not located:
         raise ValueError("node_unavailable")
-    return candidate
+    try:
+        executable = Path(located).resolve(strict=True)
+    except OSError:
+        raise ValueError("node_unavailable") from None
+    if not executable.is_file() or (os.name == "nt" and executable.suffix.casefold() != ".exe"):
+        raise ValueError("node_unavailable")
+    return str(executable)
+
+
+def _reader_environment(source: Mapping[str, str]) -> dict[str, str]:
+    """Only OS bootstrap values needed by the offline Node child; no ambient secrets."""
+    if os.name != "nt":
+        return {"PATH": os.defpath}
+    system_root = source.get("SYSTEMROOT")
+    if not system_root or not Path(system_root).is_absolute():
+        raise ValueError("node_reader_system_root_required")
+    return {"SYSTEMROOT": system_root, "WINDIR": system_root,
+            "PATH": str(Path(system_root) / "System32")}
 
 
 def _reader_script() -> Path:
@@ -235,8 +254,7 @@ def _reader_error_code(returncode: int, stderr: bytes) -> str:
 
 def read_session_metadata(path: Path, node: str | None = None) -> list[dict[str, Any]]:
     """Run the bounded Node reader for one session and return its sanitized records."""
-    environment = os.environ.copy()
-    environment.pop("NODE_OPTIONS", None)
+    environment = _reader_environment(os.environ)
     try:
         result = subprocess.run(
             [_node_executable(node), str(_reader_script()), str(path)],
