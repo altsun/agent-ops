@@ -1,0 +1,636 @@
+{
+  "counts": {
+    "EXCLUDED_EXISTING_PR_119": 1,
+    "GUARD_SYNTAX_OBSERVED_NOT_EXECUTED": 6,
+    "PATCHED_SCOPED": 4,
+    "UNRESOLVED_BROWSER_OR_REAL_EXPORT_HARNESS": 2,
+    "UNRESOLVED_DOCUMENTED_STANDALONE": 21,
+    "UNRESOLVED_NATIVE_OR_STANDALONE_TEST": 5,
+    "UNRESOLVED_STANDALONE_TEST_HARNESS": 2
+  },
+  "files": [
+    {
+      "assert_nodes": 7,
+      "document_references": [
+        [
+          "verification/astra-pricing/README.md",
+          75
+        ],
+        [
+          "verification/astra-pricing/README.md",
+          145
+        ]
+      ],
+      "guard_tests": [],
+      "path": "verification/astra-pricing/check_formal.py",
+      "sha256": "d679e61bf3a732a9d1d77b68d40569fc4de4554f52b75d32e2b36fc4231807dc",
+      "status": "UNRESOLVED_DOCUMENTED_STANDALONE"
+    },
+    {
+      "assert_nodes": 6,
+      "document_references": [
+        [
+          "verification/astra-pricing/README.md",
+          76
+        ]
+      ],
+      "guard_tests": [],
+      "path": "verification/astra-pricing/mutation_controls.py",
+      "sha256": "b9fc1c9db9670bc87e79f6c09d8c9e4e49ffe3f6859b14a494dd9ea4530ff181",
+      "status": "UNRESOLVED_DOCUMENTED_STANDALONE"
+    },
+    {
+      "assert_nodes": 7,
+      "document_references": [
+        [
+          "verification/codex-exec-jsonl/README.md",
+          34
+        ]
+      ],
+      "guard_tests": [],
+      "path": "verification/codex-exec-jsonl/verify.py",
+      "sha256": "cb11fcb7ecf67581e6fdf7e414d95e880c923c26759a63b388b119d8499f67ed",
+      "status": "UNRESOLVED_DOCUMENTED_STANDALONE"
+    },
+    {
+      "assert_nodes": 6,
+      "document_references": [
+        [
+          "verification/codex-plugin-otel/README.md",
+          128
+        ]
+      ],
+      "guard_tests": [],
+      "path": "verification/codex-plugin-otel/check_acceptance.py",
+      "sha256": "398fef95532dd17895e660cba7d83e9d9e9cf71c5ffdcc262bab35b8899043cc",
+      "status": "UNRESOLVED_DOCUMENTED_STANDALONE"
+    },
+    {
+      "assert_nodes": 6,
+      "document_references": [
+        [
+          "verification/codex-plugin-otel/README.md",
+          90
+        ]
+      ],
+      "guard_tests": [],
+      "path": "verification/codex-plugin-otel/check_formal.py",
+      "sha256": "2236dd7454cce6b0b3314a0b97be4b7e7a9d5917bdc7572e1bddd909703c3460",
+      "status": "UNRESOLVED_DOCUMENTED_STANDALONE"
+    },
+    {
+      "assert_nodes": 6,
+      "document_references": [
+        [
+          "verification/codex-plugin-otel/README.md",
+          91
+        ]
+      ],
+      "guard_tests": [],
+      "path": "verification/codex-plugin-otel/mutation_controls.py",
+      "sha256": "c898ba62e935b22e57cc6863d42446f4fd17b741221c08faf6ef0586402edddf",
+      "status": "UNRESOLVED_DOCUMENTED_STANDALONE"
+    },
+    {
+      "assert_nodes": 37,
+      "document_references": [
+        [
+          "verification/dashboard-load/README.md",
+          163
+        ],
+        [
+          "verification/node-types/README.md",
+          163
+        ]
+      ],
+      "guard_tests": [
+        "not __debug__"
+      ],
+      "path": "verification/dashboard-load/check-ci-policy.py",
+      "sha256": "ae14bf4fa8fea10669d19109f3e69d1028fc671459e5c373bbd2acb8cc52545b",
+      "status": "GUARD_SYNTAX_OBSERVED_NOT_EXECUTED"
+    },
+    {
+      "assert_nodes": 29,
+      "document_references": [
+        [
+          "verification/dsh-import/README.md",
+          6
+        ]
+      ],
+      "guard_tests": [],
+      "path": "verification/dsh-import/check.py",
+      "sha256": "7118ac4b392117df018e51a19c6d1249c543d1b22e8a109a1d148b483f6cfa45",
+      "status": "UNRESOLVED_DOCUMENTED_STANDALONE"
+    },
+    {
+      "assert_nodes": 3,
+      "document_references": [
+        [
+          "verification/dsh-phone-ownership/README.md",
+          11
+        ]
+      ],
+      "guard_tests": [],
+      "path": "verification/dsh-phone-ownership/check-mutants.py",
+      "sha256": "f5b27ce0200962c45c5eae4180e298d2678df45db6d943ffaf7b63bc45471aa1",
+      "status": "UNRESOLVED_DOCUMENTED_STANDALONE"
+    },
+    {
+      "assert_nodes": 8,
+      "document_references": [
+        [
+          "verification/dsh-phone-ownership/README.md",
+          10
+        ]
+      ],
+      "guard_tests": [],
+      "path": "verification/dsh-phone-ownership/check.py",
+      "sha256": "53baa2f011291b3b2f4bd1a291e4ba753b4f836ee5cd58b2751f049f52548299",
+      "status": "UNRESOLVED_DOCUMENTED_STANDALONE"
+    },
+    {
+      "assert_nodes": 6,
+      "document_references": [
+        [
+          "verification/dsh-qr-help/README.md",
+          9
+        ]
+      ],
+      "guard_tests": [],
+      "path": "verification/dsh-qr-help/check.py",
+      "sha256": "ed733d42f4e31b3d835a3627bfd7e90344da16f61408c786a01ced57c30775b0",
+      "status": "UNRESOLVED_DOCUMENTED_STANDALONE"
+    },
+    {
+      "assert_nodes": 24,
+      "document_references": [
+        [
+          "verification/engineering-metrics/README.md",
+          71
+        ]
+      ],
+      "guard_tests": [],
+      "path": "verification/engineering-metrics/verify.py",
+      "sha256": "3f3ba46d32ed64d15136454ddf5c2d72925aa92b68011344ffff6c88fde6c1ea",
+      "status": "UNRESOLVED_DOCUMENTED_STANDALONE"
+    },
+    {
+      "assert_nodes": 12,
+      "document_references": [
+        [
+          "verification/engineering-metrics/ACTIONS.md",
+          7
+        ]
+      ],
+      "guard_tests": [
+        "not __debug__"
+      ],
+      "path": "verification/engineering-metrics/verify_actions.py",
+      "sha256": "dd82720d41f827aa47722afe0b86a2692b0eb2836319551af06607306e68284a",
+      "status": "GUARD_SYNTAX_OBSERVED_NOT_EXECUTED"
+    },
+    {
+      "assert_nodes": 6,
+      "document_references": [
+        [
+          "docs/engineering-intelligence.md",
+          103
+        ]
+      ],
+      "guard_tests": [],
+      "path": "verification/engineering/check-pane-isolation.py",
+      "sha256": "c91e7051f58fea20a0f4674d2a386dfe1d99d26e15e16b722d58d4dff8254f86",
+      "status": "UNRESOLVED_DOCUMENTED_STANDALONE"
+    },
+    {
+      "assert_nodes": 3,
+      "document_references": [
+        [
+          "docs/engineering-intelligence.md",
+          69
+        ]
+      ],
+      "guard_tests": [],
+      "path": "verification/engineering/check.py",
+      "sha256": "cc6f4eea90b6ca3fbc8ffe225b38a64b52ad3c4ace85d4de8ec8e2bef8ac8c1a",
+      "status": "UNRESOLVED_DOCUMENTED_STANDALONE"
+    },
+    {
+      "assert_nodes": 17,
+      "document_references": [
+        [
+          "verification/lifecycle-guard/v2/README.md",
+          56
+        ]
+      ],
+      "guard_tests": [],
+      "path": "verification/lifecycle-guard/v2/verify_model_dossier.py",
+      "sha256": "96c483edb467aafd07781633c2104ecccf654686e3684a9a6c533a5649582634",
+      "status": "PATCHED_SCOPED"
+    },
+    {
+      "assert_nodes": 16,
+      "document_references": [
+        [
+          "verification/lifecycle-guard/README.md",
+          14
+        ],
+        [
+          "verification/lifecycle-guard/v2/README.md",
+          57
+        ]
+      ],
+      "guard_tests": [],
+      "path": "verification/lifecycle-guard/verify.py",
+      "sha256": "76b96c460bcde974d111f4a75a26f191e22b6f41238e39c4e3780145060976b6",
+      "status": "PATCHED_SCOPED"
+    },
+    {
+      "assert_nodes": 8,
+      "document_references": [
+        [
+          "verification/native-acceptance/README.md",
+          19
+        ],
+        [
+          "verification/native-acceptance/windows/README.md",
+          72
+        ]
+      ],
+      "guard_tests": [],
+      "path": "verification/native-acceptance/check.py",
+      "sha256": "c954df5d8fe0200a742cd986b9af1ec84c5e627b58771fac4c256476b7ba04da",
+      "status": "UNRESOLVED_NATIVE_OR_STANDALONE_TEST"
+    },
+    {
+      "assert_nodes": 3,
+      "document_references": [
+        [
+          "verification/native-acceptance/linux/README.md",
+          7
+        ]
+      ],
+      "guard_tests": [],
+      "path": "verification/native-acceptance/linux/formal.py",
+      "sha256": "5a71549226a0356ae3bbc00d1e5edeff16950c43381694122e06a1f3da8b9f89",
+      "status": "UNRESOLVED_NATIVE_OR_STANDALONE_TEST"
+    },
+    {
+      "assert_nodes": 19,
+      "document_references": [
+        [
+          "verification/native-acceptance/windows/README.md",
+          54
+        ],
+        [
+          "verification/native-acceptance/windows/README.md",
+          322
+        ]
+      ],
+      "guard_tests": [],
+      "path": "verification/native-acceptance/windows/formal.py",
+      "sha256": "1b4941c863c45381907fb73c8094019ee3454d51659ad989b85f2197ce0a908a",
+      "status": "UNRESOLVED_NATIVE_OR_STANDALONE_TEST"
+    },
+    {
+      "assert_nodes": 9,
+      "document_references": [
+        [
+          "verification/native-acceptance/windows/offline-provider/README.md",
+          94
+        ]
+      ],
+      "guard_tests": [],
+      "path": "verification/native-acceptance/windows/offline-provider/formal.py",
+      "sha256": "bb056ef7bdd70ede2fa93afb6e752e773204da08086848b63592a6704b0ec4df",
+      "status": "UNRESOLVED_NATIVE_OR_STANDALONE_TEST"
+    },
+    {
+      "assert_nodes": 1,
+      "document_references": [
+        [
+          "verification/native-acceptance/windows/offline-provider/README.md",
+          93
+        ]
+      ],
+      "guard_tests": [],
+      "path": "verification/native-acceptance/windows/offline-provider/test_provider.py",
+      "sha256": "21f978ee5133491fbadc9aebf07d8ab76ebb3c7f1389c9b9d7d47661e37d7d19",
+      "status": "UNRESOLVED_NATIVE_OR_STANDALONE_TEST"
+    },
+    {
+      "assert_nodes": 15,
+      "document_references": [
+        [
+          "verification/no-force-push/README.md",
+          84
+        ]
+      ],
+      "guard_tests": [],
+      "path": "verification/no-force-push/check.py",
+      "sha256": "74eacb1654f40b715744d4a9da7bf8a9665015950caa08c596f6eb52309fcd2c",
+      "status": "EXCLUDED_EXISTING_PR_119"
+    },
+    {
+      "assert_nodes": 23,
+      "document_references": [],
+      "guard_tests": [
+        "not __debug__"
+      ],
+      "path": "verification/no-force-push/lab.py",
+      "sha256": "6b13614bb7416801857b4fcd9cdf87d692f27423e2be16600dd760a538edfa8c",
+      "status": "GUARD_SYNTAX_OBSERVED_NOT_EXECUTED"
+    },
+    {
+      "assert_nodes": 20,
+      "document_references": [
+        [
+          "verification/osv-report/git-probe.md",
+          77
+        ],
+        [
+          "verification/osv-report/pypi-evidence.md",
+          67
+        ]
+      ],
+      "guard_tests": [
+        "not __debug__"
+      ],
+      "path": "verification/osv-report/check-git-probe.py",
+      "sha256": "fab91819269a1e31287b62fea9b7b9d053ce0d6744c02da71e47d4bc5f7338fe",
+      "status": "GUARD_SYNTAX_OBSERVED_NOT_EXECUTED"
+    },
+    {
+      "assert_nodes": 11,
+      "document_references": [
+        [
+          ".github/workflows/ci.yml",
+          36
+        ],
+        [
+          ".github/workflows/osv-dependency-report.yml",
+          51
+        ],
+        [
+          "verification/osv-report/README.md",
+          90
+        ]
+      ],
+      "guard_tests": [
+        "not __debug__"
+      ],
+      "path": "verification/osv-report/check-main-policy.py",
+      "sha256": "d459005ff70cfa43ce07e5f509ad017b840bb54e378fe5ea7eed7e6777ecfb55",
+      "status": "GUARD_SYNTAX_OBSERVED_NOT_EXECUTED"
+    },
+    {
+      "assert_nodes": 21,
+      "document_references": [
+        [
+          "verification/osv-report/pypi-evidence.md",
+          65
+        ]
+      ],
+      "guard_tests": [
+        "not __debug__"
+      ],
+      "path": "verification/osv-report/check-pypi-evidence.py",
+      "sha256": "b17d4d1fe27adbc98748d207ef621b60bc04efd1699049e8b81aacccdc298693",
+      "status": "GUARD_SYNTAX_OBSERVED_NOT_EXECUTED"
+    },
+    {
+      "assert_nodes": 35,
+      "document_references": [
+        [
+          ".github/workflows/ci.yml",
+          35
+        ],
+        [
+          ".github/workflows/osv-dependency-report.yml",
+          29
+        ],
+        [
+          ".github/workflows/osv-dependency-report.yml",
+          49
+        ],
+        [
+          "verification/osv-report/README.md",
+          50
+        ]
+      ],
+      "guard_tests": [],
+      "path": "verification/osv-report/check.py",
+      "sha256": "66419e531e0aa9494fd43eeee77db0e169ef138570b03960ad5b05b0b99d09e3",
+      "status": "PATCHED_SCOPED"
+    },
+    {
+      "assert_nodes": 9,
+      "document_references": [
+        [
+          "services/dashboard/VERCEL.md",
+          68
+        ]
+      ],
+      "guard_tests": [],
+      "path": "verification/private-dashboard/vercel-browser.py",
+      "sha256": "440b94bb5e15ea575dad11935f645d5da8eb407db7afa59afd88680b95b4d86e",
+      "status": "UNRESOLVED_BROWSER_OR_REAL_EXPORT_HARNESS"
+    },
+    {
+      "assert_nodes": 22,
+      "document_references": [
+        [
+          "verification/private-exports/README.md",
+          3
+        ],
+        [
+          "verification/windows-private-exports/README.md",
+          70
+        ]
+      ],
+      "guard_tests": [],
+      "path": "verification/private-exports/check.py",
+      "sha256": "44c23dd2ddedcb4b7f95dba63099e9f5a90090d03d27c618ab130c03e0a167ce",
+      "status": "UNRESOLVED_DOCUMENTED_STANDALONE"
+    },
+    {
+      "assert_nodes": 2,
+      "document_references": [
+        [
+          "verification/report-error-privacy/README.md",
+          13
+        ]
+      ],
+      "guard_tests": [],
+      "path": "verification/report-error-privacy/check.py",
+      "sha256": "132a4a22152ae7fe67b6b228fd7eed1734adcbe109da25f99de7975036728811",
+      "status": "UNRESOLVED_DOCUMENTED_STANDALONE"
+    },
+    {
+      "assert_nodes": 2,
+      "document_references": [
+        [
+          "verification/reviewer-benchmark/README.md",
+          119
+        ],
+        [
+          "verification/reviewer-benchmark/README.md",
+          136
+        ],
+        [
+          "verification/reviewer-benchmark/README.md",
+          159
+        ],
+        [
+          "verification/reviewer-benchmark/README.md",
+          191
+        ]
+      ],
+      "guard_tests": [],
+      "path": "verification/reviewer-benchmark/check.py",
+      "sha256": "d2a31193729e7ed564fb08d72fabb60d7bee417cb965976a910e95a3c0ac9daa",
+      "status": "UNRESOLVED_DOCUMENTED_STANDALONE"
+    },
+    {
+      "assert_nodes": 1,
+      "document_references": [
+        [
+          "verification/reviewer-guard/README.md",
+          12
+        ]
+      ],
+      "guard_tests": [],
+      "path": "verification/reviewer-guard/check.py",
+      "sha256": "e90f52d1c5110acc6080d348391e1059635be8b23898b639f4aafc9cedce193f",
+      "status": "UNRESOLVED_DOCUMENTED_STANDALONE"
+    },
+    {
+      "assert_nodes": 4,
+      "document_references": [
+        [
+          "verification/reviewer-pilot/README.md",
+          13
+        ]
+      ],
+      "guard_tests": [],
+      "path": "verification/reviewer-pilot/check.py",
+      "sha256": "58b261e1c35956aea36a39b46fedc0c5e45d1e3be4891371fadb75bea3d1a988",
+      "status": "UNRESOLVED_DOCUMENTED_STANDALONE"
+    },
+    {
+      "assert_nodes": 5,
+      "document_references": [
+        [
+          "verification/security-review/README.md",
+          18
+        ]
+      ],
+      "guard_tests": [],
+      "path": "verification/security-review/check.py",
+      "sha256": "1790608fe7567e26ee267d97972d1d2647ce4f0e7220fa98f24fc0e6091220ba",
+      "status": "UNRESOLVED_DOCUMENTED_STANDALONE"
+    },
+    {
+      "assert_nodes": 8,
+      "document_references": [
+        [
+          "verification/node-types/README.md",
+          130
+        ]
+      ],
+      "guard_tests": [],
+      "path": "verification/shared-rule/check.py",
+      "sha256": "882e465063ee92d78214e09ed7921a4e40c01fb2f1dea0d35628bcb1487353e4",
+      "status": "UNRESOLVED_DOCUMENTED_STANDALONE"
+    },
+    {
+      "assert_nodes": 65,
+      "document_references": [
+        [
+          "verification/shared-rule/preview/README.md",
+          57
+        ],
+        [
+          "verification/shared-rule/preview/REVIEW-FOLLOWUP-71.md",
+          118
+        ],
+        [
+          "verification/shared-rule/preview/VERIFICATION.md",
+          36
+        ],
+        [
+          "verification/shared-rule/preview/VERIFICATION.md",
+          45
+        ]
+      ],
+      "guard_tests": [],
+      "path": "verification/shared-rule/preview/test_preview.py",
+      "sha256": "fd0ce065d3443e4a4d4e5e7eb438729476cdc59dd0b6d71db8ff10c9906f6cb7",
+      "status": "UNRESOLVED_STANDALONE_TEST_HARNESS"
+    },
+    {
+      "assert_nodes": 6,
+      "document_references": [
+        [
+          "verification/shared-rule/preview/REVIEW-FOLLOWUP-71.md",
+          119
+        ],
+        [
+          "verification/shared-rule/preview/REVIEW-FOLLOWUP-71.md",
+          120
+        ],
+        [
+          "verification/shared-rule/preview/VERIFICATION.md",
+          46
+        ]
+      ],
+      "guard_tests": [],
+      "path": "verification/shared-rule/preview/test_review_followup.py",
+      "sha256": "88fbd603b3d310ad61a6df37d4243db3a17555178b8303d5c63e416759b51e9c",
+      "status": "UNRESOLVED_STANDALONE_TEST_HARNESS"
+    },
+    {
+      "assert_nodes": 2,
+      "document_references": [
+        [
+          "verification/windows-private-exports/README.md",
+          138
+        ]
+      ],
+      "guard_tests": [],
+      "path": "verification/windows-private-exports/check-preflight.py",
+      "sha256": "0a3501029700aafffcdbb7b1cd6ad9bbb60f0a7873b30b9c5cf8df51a0d1954c",
+      "status": "UNRESOLVED_DOCUMENTED_STANDALONE"
+    },
+    {
+      "assert_nodes": 34,
+      "document_references": [
+        [
+          "verification/windows-private-exports/README.md",
+          69
+        ]
+      ],
+      "guard_tests": [],
+      "path": "verification/windows-private-exports/exercise.py",
+      "sha256": "3226e091a28ade6673357155755f9c77f263214754ffc67ad3ca9a4b29025108",
+      "status": "UNRESOLVED_BROWSER_OR_REAL_EXPORT_HARNESS"
+    },
+    {
+      "assert_nodes": 9,
+      "document_references": [
+        [
+          "verification/windows-private-exports/README.md",
+          44
+        ]
+      ],
+      "guard_tests": [],
+      "path": "verification/windows-private-exports/model.py",
+      "sha256": "2455efab511eb859d2c30f97696fa303eb36a7345a8e93310306153209e46b75",
+      "status": "PATCHED_SCOPED"
+    }
+  ],
+  "head": "db1bcba1cf0794a03d5490b7b473c0b172ee2550",
+  "source_inventory_sha256": "0e85413821c51828606db899f8cdfd3c78538c14d687dfca966f5793f8a785c5",
+  "tree": "18f5403cd6c8a29343290c9ff1d7d919fd85abf7"
+}
