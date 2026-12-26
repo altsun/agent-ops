@@ -33,7 +33,13 @@ where Agent Ops is installed, without changing the working directory. Use
   Run it only in a trusted project: Codex's explicit `--sandbox read-only` is not
   equivalent to retaining a custom permission profile. The probe only uses
   `thread.started` and `turn.completed` metadata and never saves or prints child
-  logs or model output. It correlates only that exact session in the local outbox.
+  logs or model output. The CLI probe admits at most 8 MiB of stdout payload for parsing
+  (not a total process-memory limit). Exceeding the cap, a read failure, a
+  nonzero exit, or an expired time budget yields an inconclusive result without
+  reporting partial metadata. The caller owns and closes a nonblocking pipe, and
+  attempts to stop and reap the direct child on failure. It does not claim to
+  terminate descendants or bound process creation itself.
+  It correlates only that exact session in the local outbox.
 - **VS Code:** open a new Codex chat *after* the probe prints the prompt. Send it
   once yourself, wait for the response to finish, and press Enter in the
   terminal. The probe checks that there is exactly one candidate session in this

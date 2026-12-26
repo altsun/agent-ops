@@ -13,10 +13,44 @@ if TYPE_CHECKING:
     from jsonschema import Draft7Validator
 
 
+def _schema_formats(value: Any) -> set[str]:
+    """Collect format names from the local wire schema."""
+    if isinstance(value, dict):
+        formats = {value["format"]} if isinstance(value.get("format"), str) else set()
+        for child in value.values():
+            formats.update(_schema_formats(child))
+        return formats
+    if isinstance(value, list):
+        formats = set()
+        for child in value:
+            formats.update(_schema_formats(child))
+        return formats
+    return set()
+
+
 @lru_cache
 def validator(name: str) -> Draft7Validator:
     from jsonschema import Draft7Validator, FormatChecker
-    return Draft7Validator(schema(name), format_checker=FormatChecker())
+
+    contract = schema(name)
+    checker = FormatChecker()
+    required = _schema_formats(contract)
+    missing = required - checker.checkers.keys()
+    if missing:
+        raise RuntimeError(f"missing_format_checkers: {', '.join(sorted(missing))}")
+    if "uri" in required:
+        upstream, raises = checker.checkers["uri"]
+
+        def ascii_uri(value: Any) -> bool:
+            # RFC 3986 URI syntax uses visible ASCII, unlike an RFC 3987
+            # IRI. Reject raw whitespace/control characters before delegation.
+            # Preserve the upstream check for visible ASCII and non-strings.
+            if isinstance(value, str) and any(not 0x21 <= ord(ch) <= 0x7E for ch in value):
+                return False
+            return bool(upstream(value))
+
+        checker.checks("uri", raises=raises)(ascii_uri)
+    return Draft7Validator(contract, format_checker=checker)
 
 
 def schema(name: str) -> dict[str, Any]:

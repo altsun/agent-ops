@@ -1,0 +1,357 @@
+{
+  "actual_build": {
+    "exact_build_pins": 7,
+    "members": {
+      "agentops/dsh_reader_input.mjs": "bbaba52df71ddb4bea573f4a7ef67005cf791fc585d09dc517e02e90372b01c7",
+      "agentops/dsh_session_reader.mjs": "bf1dad23a5871d2b9021ddd5bce1395843add1c80a4965b08c4ca7ba975e0df2"
+    },
+    "repeat_byte_identical": true,
+    "scope": "current offline uv build, static inclusion; no reader execution",
+    "source_members": 43,
+    "wheel_sha256": "f049333cf6ba9b4758fcc0a3fa0d0863373978e9e2aff825d288d0aa367111a3"
+  },
+  "actual_build_count": 2,
+  "actual_build_exit": 0,
+  "actual_log_sha256": "808e7c6f0b29bec8c0ef7d16474e14a4f2e8c0811f8da4766d7d48023b0b9ac0",
+  "build_policy_sha256": "58dd390021a663631b15449a862dec78bfb83cea88b2ff1433749e8b7f23c91c",
+  "build_wheels_manifest_sha256": "6b62bc5aa357a60bbbe469b67c88d1175220099988435385333a6aba862fd75d",
+  "checker_sha256": "a6fce8956f782c5eae7e3f39b474ba1b35812993e6b6fb24ae992cb28b4f3ad8",
+  "environment": {
+    "build_cache": "fresh per build",
+    "inherited_environment": "cleared; only explicit PATH, HOME, PYTHONDONTWRITEBYTECODE plus runtime LC_CTYPE/PWD",
+    "mounts": {
+      "source": "read-only",
+      "temporary": "writable ephemeral",
+      "uv": "read-only",
+      "wheelhouse": "read-only"
+    },
+    "network_namespace": "separate unshare namespace; empty proc route",
+    "platform": "Linux x86_64",
+    "python": "3.12.16",
+    "source_date_epoch": "315532800",
+    "uid": 1000
+  },
+  "evaluated_tree": "85776cf5277ef925ff849ed21ab8a489892dfa1d",
+  "independent_union": {
+    "base": "a663cde3b7ca08b67e47d47c555629b50f49ed52",
+    "changed_source_projection": [
+      "src/agentops/callback_probe.py"
+    ],
+    "correction_delta": [
+      "verification/dsh-reader-input-bound/README.md",
+      "verification/dsh-reader-input-bound/check-wheel.py",
+      "verification/dsh-reader-input-bound/current-wheel-receipt.json"
+    ],
+    "input_blob_identity": {
+      "pyproject.toml": "100644 blob 00011e544bb84873502a12cf2630415c34c3b297",
+      "uv.lock": "100644 blob 0c786abee22e9f3054da4f1bb23a1c1f56a8c053",
+      "verification/build-toolchain/build-wheels.json": "100644 blob 54a85b82e95265e05654512fdf5c6156d5deb15c",
+      "verification/build-toolchain/check.py": "100644 blob 1bc56fa457abadc8345ba86594cd1c4ffac9c35e",
+      "verification/dsh-reader-input-bound/check-wheel.py": "100644 blob 2c46f00386d7464055bf7da2d6f71391be12244e"
+    },
+    "main_delta_from_old_head": [
+      "docs/codex-callback-probe.md",
+      "src/agentops/callback_probe.py",
+      "tests/test_callback_probe.py",
+      "verification/callback-output-bound/README.md",
+      "verification/callback-output-bound/baseline-replay.py",
+      "verification/callback-output-bound/check.py"
+    ],
+    "main_delta_since_base": [
+      "docs/codex-callback-probe.md",
+      "src/agentops/callback_probe.py",
+      "tests/test_callback_probe.py",
+      "verification/callback-output-bound/README.md",
+      "verification/callback-output-bound/baseline-replay.py",
+      "verification/callback-output-bound/check.py"
+    ],
+    "old_pr_delta": [
+      "src/agentops/dsh_reader_input.mjs",
+      "src/agentops/dsh_session_reader.mjs",
+      "tests/test_dsh_import.py",
+      "verification/dsh-reader-input-bound/README.md",
+      "verification/dsh-reader-input-bound/check-wheel.py",
+      "verification/dsh-reader-input-bound/check.mjs"
+    ],
+    "paths": 610
+  },
+  "input_receipt": {
+    "binary": {
+      "member": "uv-x86_64-unknown-linux-gnu/uv",
+      "sha256": "e930174cfb1365088be3adfe0c11fc34bf7416696210a38d696fc028c9b0d001",
+      "size": 38861440
+    },
+    "items": [
+      {
+        "filename": "hatchling-1.33.0-py3-none-any.whl",
+        "sha256": "415290b84f464d2884303fca8974d38e7b85579069fab02a15db0828fbb1446d",
+        "size": 78750,
+        "source": "https://pypi.org/pypi/hatchling/1.33.0/json",
+        "url": "https://files.pythonhosted.org/packages/32/64/4afe5dd77b2939a93e8c9513f8082dbd049ecba9c1484a379a0f6ae29d6b/hatchling-1.33.0-py3-none-any.whl"
+      },
+      {
+        "filename": "tomlkit-0.15.3-py3-none-any.whl",
+        "sha256": "a83ce6de3b648e68dd9b50aabadad749ba823eb58b1d026f3c0a283c4767a9c1",
+        "size": 55467,
+        "source": "https://pypi.org/pypi/tomlkit/0.15.3/json",
+        "url": "https://files.pythonhosted.org/packages/c3/49/6b0a22e69c844c0b18cb66c206bdd791693d0cf845badc5f84e6448f2192/tomlkit-0.15.3-py3-none-any.whl"
+      },
+      {
+        "filename": "trove_classifiers-2026.9.21.13-py3-none-any.whl",
+        "sha256": "8b1ff4f9c191b1040b71c37f1e445ab99732911e3cd91de52838453a854d7a17",
+        "size": 14232,
+        "source": "https://pypi.org/pypi/trove-classifiers/2026.9.21.13/json",
+        "url": "https://files.pythonhosted.org/packages/30/81/0da8afb52a71d0a4f2bd3152357b1a441e393b286374802b9d3addab4ab5/trove_classifiers-2026.9.21.13-py3-none-any.whl"
+      },
+      {
+        "filename": "packaging-26.3-py3-none-any.whl",
+        "sha256": "d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c",
+        "size": 129956,
+        "source": "https://pypi.org/pypi/packaging/26.3/json",
+        "url": "https://files.pythonhosted.org/packages/63/34/ba1c580383c9eada3711951fef0795c80b829a078d72188184bcab9dd527/packaging-26.3-py3-none-any.whl"
+      },
+      {
+        "filename": "pathspec-1.1.1-py3-none-any.whl",
+        "sha256": "a00ce642f577bf7f473932318056212bc4f8bfdf53128c78bbd5af0b9b20b189",
+        "size": 57328,
+        "source": "https://pypi.org/pypi/pathspec/1.1.1/json",
+        "url": "https://files.pythonhosted.org/packages/f1/d9/7fb5aa316bc299258e68c73ba3bddbc499654a07f151cba08f6153988714/pathspec-1.1.1-py3-none-any.whl"
+      },
+      {
+        "filename": "pluggy-1.7.0-py3-none-any.whl",
+        "sha256": "7dd7b0d8832ba3cb632c306926ded123429211b83641b35dc5c41ad2d34f9bec",
+        "size": 27082,
+        "source": "https://pypi.org/pypi/pluggy/1.7.0/json",
+        "url": "https://files.pythonhosted.org/packages/40/9e/2b38731e0fc536806f16490e1a12d7f0dc2a1235aa8cc07bcc75416a7daa/pluggy-1.7.0-py3-none-any.whl"
+      },
+      {
+        "filename": "editables-0.6-py3-none-any.whl",
+        "sha256": "d70e4698078a1d033e7786d9c64e5be070d058a67c21417024d38a58ac20aa43",
+        "size": 5438,
+        "source": "https://pypi.org/pypi/editables/0.6/json",
+        "url": "https://files.pythonhosted.org/packages/cc/0e/d095533037fc9468f947b19f2da53f869804632b508808de41e86e801797/editables-0.6-py3-none-any.whl"
+      },
+      {
+        "filename": "uv-x86_64-unknown-linux-gnu.tar.gz",
+        "sha256": "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9",
+        "size": 17300110,
+        "source": "https://api.github.com/repos/astral-sh/uv/releases/tags/0.14.0",
+        "url": "https://github.com/astral-sh/uv/releases/download/0.14.0/uv-x86_64-unknown-linux-gnu.tar.gz"
+      }
+    ],
+    "metadata_verified": true
+  },
+  "input_receipt_sha256": "bfdf87c57dbd098f51f21d735bbac8e238cad0b4ad393e498ceaa45c64ae4b59",
+  "lock_sha256": "468d7629227ef88f1fc10fb905861415cc4f4175cc7a7f816c4dfa2efb5efa90",
+  "main_before_and_after": "814728ddbf957222199dbb5a4b5e67b5c152b02a",
+  "original_signed_head": "c7630f25c61ce1777c2cc4dfb5e3fdd9112fa2b9",
+  "project_sha256": "2f6aa586a0d7db44dcc99b00acaaa13b8dcf409bb1e7dec6695cf077e5db341b",
+  "scope": "Actual mode executes SHA-verified packaging parser and verified uv/Hatchling build backend only. No application, Node, DSH, provider, scanner, production, release or overall security-gate claim. Only static inclusion/metadata/reproducible wheel bytes, not fresh native behavior or full dependency sync.",
+  "source_projection": {
+    "schemas/budget-import.v1.schema.json": {
+      "git_tree_entry": "100644 blob 743cc47f69771dd50d0d75a1fbbf78afec0d7b94",
+      "sha256": "5f2caff577733a19835c4356a9a1c8acbd911e10dcf23636cfb0be761169a747"
+    },
+    "schemas/dashboard-response.v1.schema.json": {
+      "git_tree_entry": "100644 blob b5aaadb1923e2408b43e3ff52fb2bce5e2c845e4",
+      "sha256": "78c8371a575b68f15dbf4be615f9106df428e66d2af011470b6efcb0ada75321"
+    },
+    "schemas/dashboard-snapshot.v1.schema.json": {
+      "git_tree_entry": "100644 blob c1f8e0cc31e65541258d7ddac215f14d7363d46d",
+      "sha256": "5aca1d9a92526de4c6664b55418cdb39498e4bff758b0d7eb4b38ea557f96655"
+    },
+    "schemas/deepseek-billing-attestation.v1.schema.json": {
+      "git_tree_entry": "100644 blob 15567a7a3df09f21cc2d500400353f8b4100d2ce",
+      "sha256": "730248e6598d5af892ea82ebd4c64ee28afd3ca7c9660bf6f61e396a2303e755"
+    },
+    "schemas/deepseek-billing-mode-declaration.v1.schema.json": {
+      "git_tree_entry": "100644 blob 754a37bcf8f92f84c8249fc0b1a1c1876248356a",
+      "sha256": "4cbab438276f97b4d1277d091e41a16dbf5b8b197e5c6fc8a6862be979393f50"
+    },
+    "schemas/deepseek-price-activation.v1.schema.json": {
+      "git_tree_entry": "100644 blob bd324222d67bc3a196b897ebbeb367951cf3b305",
+      "sha256": "9c94796aefe51099ac4f1973364776cd6065e6834dc5c87c744a53cb05bb3ba1"
+    },
+    "schemas/deepseek-pricing-storage-import.v1.schema.json": {
+      "git_tree_entry": "100644 blob ba4abeec04ff8525e7d7dee3acab07708a74ac5a",
+      "sha256": "42654c7272b59dfdb62982f061d888926055f93b17687c4a9cba0b16b632edea"
+    },
+    "schemas/deepseek-scheduled-pricing-import.v1.schema.json": {
+      "git_tree_entry": "100644 blob c119e19ce29936000ae9a362856dcf9c83de0179",
+      "sha256": "210670f93ebc789d26b29de95d0d028bf6475a43e8b47c0b5775febe725c53a1"
+    },
+    "schemas/expense-import.v1.schema.json": {
+      "git_tree_entry": "100644 blob 9f5877a436e2684091f61a90c53424d690dd4eb1",
+      "sha256": "34a0916ddb93a839483d0bb6e0d0a0a03eb526c27ef2cc996462e824c0ccc6cd"
+    },
+    "schemas/ingest-request.v1.schema.json": {
+      "git_tree_entry": "100644 blob 38bbdcec25329e4d64a82697e8c72276f61ddbc3",
+      "sha256": "ebdf656133bc6ce65c2720a10652a1b1c0c122e5d15203a530ddfdfaa9057f9d"
+    },
+    "schemas/ingest-response.v1.schema.json": {
+      "git_tree_entry": "100644 blob b0142529d4f5a75c2801c503918b9d226c3af956",
+      "sha256": "92d22dde59995d0a4a9f3177dc77f37f7acab43c954ed9100e4613d857a60bec"
+    },
+    "schemas/pricing-attestation.v1.schema.json": {
+      "git_tree_entry": "100644 blob 0eb646664bdeeb8f9ce1f557be83960ca6a5aabd",
+      "sha256": "2b33ca917b73bb1c9faae0e97e4362b99c7502a898feddf49a45547317d3fa44"
+    },
+    "schemas/pricing-import.v1.schema.json": {
+      "git_tree_entry": "100644 blob dcce548cd84d521c283edaceca39a4b08e779548",
+      "sha256": "0470a3d0863377c528af885f0e2868f65812b9c2186731e0f374debf89aafc1e"
+    },
+    "schemas/project-manifest.v1.schema.json": {
+      "git_tree_entry": "100644 blob 710af0be7292ff4a2130acf8c6268dbdaec85340",
+      "sha256": "9af1e7fbf0a89702c817e5b15e24cb99056bd5ac83882b3d5a4063cf1107a9e5"
+    },
+    "schemas/reprice-request.v1.schema.json": {
+      "git_tree_entry": "100644 blob af4968ba75f49c58550a06478281a6e5834260c5",
+      "sha256": "ef71c1e4b537d3cd55859468792b1f9d85008ad570fb8b466bc2057b7acb6675"
+    },
+    "schemas/telemetry-event.v1.schema.json": {
+      "git_tree_entry": "100644 blob 967a4df493c32a5d6a51594e93c33a4ff108faba",
+      "sha256": "0c48d97031e25c1407b84bb5e82622931e7311c5dbbf27408bc66024743aa020"
+    },
+    "src/agentops/__init__.py": {
+      "git_tree_entry": "100644 blob 55db7677943e2922ba7d7b9501a1656183dcaddd",
+      "sha256": "69cc22d23b3f41542ff8baacc415ad0c4defb7345618b5da63061b0f82bc9bae"
+    },
+    "src/agentops/background.py": {
+      "git_tree_entry": "100644 blob 2e1aaf8428c24a842756dc2952a7fba2a118d647",
+      "sha256": "bf0156e58bc820ed0641e548f481ebf097ef265982cd6935de1a01404b74bb5f"
+    },
+    "src/agentops/callback_probe.py": {
+      "git_tree_entry": "100644 blob 7f78f25e136cdc5c6fc7e2ae53890c21c7fa6c5f",
+      "sha256": "d7a6719e4041dcbd74910af7ac03666cfec23ade075952826ea040821da01d44"
+    },
+    "src/agentops/capture.py": {
+      "git_tree_entry": "100644 blob 9b4faac64e6d8cb619b264e0ed8b339897a7263c",
+      "sha256": "1302051b8d0a28664ec822d0ab14997909795c6482f3c23e27ac0c7aca83eea4"
+    },
+    "src/agentops/capture_settings.py": {
+      "git_tree_entry": "100644 blob 80742ec6da155c1b40a92bc3bb55b60f9194d6bb",
+      "sha256": "3f1f31f8096ed361969d296c86220c4f770be81b0aba6e9a611e2df145354264"
+    },
+    "src/agentops/catalog.py": {
+      "git_tree_entry": "100644 blob fec87af371591956482aaab415c9beabdf72445b",
+      "sha256": "7e06b413c22edf8a4c42171e658231341ef3ba55cd2ed6489607d1b428116c91"
+    },
+    "src/agentops/cli.py": {
+      "git_tree_entry": "100644 blob 2cf524a99ea5e5d6a904cc7159c73f7be06fa0ab",
+      "sha256": "0d0836fddda65f38e73e2de5025a6030edc8cbddf99d673d18921c43facea1d1"
+    },
+    "src/agentops/contract.py": {
+      "git_tree_entry": "100644 blob 2eb3d9931c098ffbb5b4f0d42293b4ecbb2e0ed1",
+      "sha256": "628532635cfbfcfb23877165a543238907632ae9c52b3545e8157475fae04d91"
+    },
+    "src/agentops/dashboard.py": {
+      "git_tree_entry": "100644 blob 35efa73f63de751331de090018ece66b5783faab",
+      "sha256": "3f389db5b7c3580c8d73723e2ab8571ad24e266deebfdc2db1cfe9670ffee2d1"
+    },
+    "src/agentops/dsh_connect.py": {
+      "git_tree_entry": "100644 blob e61126d69256d8438433e8b2cbaee59af23e5a75",
+      "sha256": "4b3d5d8c558b78a65cb0134b8724c4c413e3a50ed77f3417e996b74c53c04b90"
+    },
+    "src/agentops/dsh_import.py": {
+      "git_tree_entry": "100644 blob 0359bf91bc37c6e55426a4783575c3c3f4a0f5b9",
+      "sha256": "73aedbef179a5bea433c3eb22a442b5df80c4f4bf5ac7119bc8d39655e918724"
+    },
+    "src/agentops/dsh_reader_input.mjs": {
+      "git_tree_entry": "100644 blob f5e6130f57e43500d5c4903ebaed95c0a66378cf",
+      "sha256": "bbaba52df71ddb4bea573f4a7ef67005cf791fc585d09dc517e02e90372b01c7"
+    },
+    "src/agentops/dsh_session_reader.mjs": {
+      "git_tree_entry": "100644 blob e80a3df1e4009c03796d0f88ec1a7c54ab42fe3c",
+      "sha256": "bf1dad23a5871d2b9021ddd5bce1395843add1c80a4965b08c4ca7ba975e0df2"
+    },
+    "src/agentops/engineering.py": {
+      "git_tree_entry": "100644 blob 009d777e958ba7b0a86f4249cff26b7e3132cf66",
+      "sha256": "b7cba8910811e4884ab58fa1f7b6eb83376022b82a0d9077ae3d988e577eb478"
+    },
+    "src/agentops/install_plan.py": {
+      "git_tree_entry": "100644 blob e9a6083ebff62eaac33832b6c3fca4219f882e98",
+      "sha256": "4a099e09956d6459e5f44400a714a6dd48f8599ede910779dbb75abf03e972c7"
+    },
+    "src/agentops/management.py": {
+      "git_tree_entry": "100644 blob 2ffc48b4685cf4ba2d231fa271c9ce5284241080",
+      "sha256": "f834d31d2dd5dbd86bd6f36f47a01a94737832354c90e9dc64d737082325c232"
+    },
+    "src/agentops/otlp_preview.py": {
+      "git_tree_entry": "100644 blob a3624f4cc4a1f027d35d6f8a04a177ff8ffa05b5",
+      "sha256": "242994ae7720c5655183a60f2f322f86cb9ac4de9665504951f8997da3c530a4"
+    },
+    "src/agentops/paths.py": {
+      "git_tree_entry": "100644 blob fba99cbf78b9e392bc44588000ab097171ba28bd",
+      "sha256": "41d42c754cf8f1e633a8f42017b96e44943eb0008c9b7c70a8c38b27318c2896"
+    },
+    "src/agentops/preview_model_billing.py": {
+      "git_tree_entry": "100644 blob eea67562421240b2bdaa8516c4e2380f023b5685",
+      "sha256": "fe00106b429dca813c7c765bce9ace2a04f2b35d8ff3c9142dc89aa6a684b18f"
+    },
+    "src/agentops/qr.py": {
+      "git_tree_entry": "100644 blob af17dd0761a62cb30a01b0a3dd7a3c4dd4760bdc",
+      "sha256": "3c46db24d763aefe9f848af5ce84674b206f6b2f7e5bb2b8ac78f3e732aba2ac"
+    },
+    "src/agentops/report_response.py": {
+      "git_tree_entry": "100644 blob 672208160bc49e56739c3ff58c7c4bb8618e3076",
+      "sha256": "1e9e0a0305198bdcefd88f3432ed013826077d729bfbd46bb58f352f90f04ddc"
+    },
+    "src/agentops/review_metrics.py": {
+      "git_tree_entry": "100644 blob 988256e94b8b02ad86b60c2c7182ac4b12b6c4b9",
+      "sha256": "5df9ef6b636d8d850e44dfb97e12ba77f398bac90b565f9c0eb6b2253cb69e53"
+    },
+    "src/agentops/scheduler.py": {
+      "git_tree_entry": "100644 blob 899c60547513ee4abd2a67f362a026e722df9d3e",
+      "sha256": "50166f234d87062b6be4df8c2ddfd83b245326a3275abfd132b466e53d3ae84b"
+    },
+    "src/agentops/settings.py": {
+      "git_tree_entry": "100644 blob 9b712f2f2f65718bc4be4253d7371c5d3312435e",
+      "sha256": "f5dbbe7c0c43ced0422d85628e572b24e3bfff9ed0c3fc0e7deaaf1bdd2f61d2"
+    },
+    "src/agentops/storage.py": {
+      "git_tree_entry": "100644 blob fbe0ae066264b4a21b1f5e317fb9eb146473a57c",
+      "sha256": "c70ca5c80991d396eac3d8d837a4dc159de6f84e2abdde28ca642faab2d31211"
+    },
+    "src/agentops/transport.py": {
+      "git_tree_entry": "100644 blob 3701d09a99457d0ec5aa2089d46c16e19cea6838",
+      "sha256": "06790c80c576ab2adcf7776d39c69a08bb48a93537a7a9070d4f9abdd8e1b545"
+    },
+    "src/agentops/windows_private_export.py": {
+      "git_tree_entry": "100644 blob 689e7dd5a2f0b1f8580cd34430889ac7bec0a549",
+      "sha256": "021da99948349268d002e66e70951b438b09aa92a3a72d5079bb10e96234a60d"
+    }
+  },
+  "superseded_intermediate_build": {
+    "actual_build": {
+      "exact_build_pins": 7,
+      "members": {
+        "agentops/dsh_reader_input.mjs": "bbaba52df71ddb4bea573f4a7ef67005cf791fc585d09dc517e02e90372b01c7",
+        "agentops/dsh_session_reader.mjs": "bf1dad23a5871d2b9021ddd5bce1395843add1c80a4965b08c4ca7ba975e0df2"
+      },
+      "repeat_byte_identical": true,
+      "scope": "current offline uv build, static inclusion; no reader execution",
+      "source_members": 43,
+      "wheel_sha256": "a62943fc73f1b9fb6df2891461a252fc89d75863e6bfa437f210c2584ee2a0ce"
+    },
+    "actual_log_sha256": "7833196d74b815a8e77b9d074b9964da00d7ad3e499a8480bbbcc26860a01b36",
+    "evaluated_tree": "a41e82a0ecc92d9badce6c76595fb47ca70f62ce",
+    "scope": "Previous integrated tree before callback probe source changed; not final wheel evidence."
+  },
+  "synthetic_static": {
+    "ambient_parser_for_synthetic_only": "packaging 26.4",
+    "interpreter": "Python 3.12.16",
+    "normal": {
+      "actual_build": false,
+      "negative": 18,
+      "positive": 4,
+      "scope": "synthetic static wheel and pin verifier only"
+    },
+    "optimized": {
+      "actual_build": false,
+      "negative": 18,
+      "positive": 4,
+      "scope": "synthetic static wheel and pin verifier only"
+    }
+  },
+  "uncorrected_merge_tree": "d85a46eee4e8118f65ba062595b10057ff70540e"
+}

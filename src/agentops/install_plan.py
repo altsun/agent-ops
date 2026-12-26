@@ -1,8 +1,10 @@
 """Generate reviewable installation artifacts; never install or alter trust state."""
 
 import json
+import os
 import subprocess
 import sys
+from collections.abc import Mapping
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
@@ -88,10 +90,23 @@ def dsh_scheduler_xml(executable: Path, sessions_root: Path, data_dir: Path,
     return _scheduler_xml(arguments, execution_time_limit="PT4M")
 
 
+def _probe_environment(source: Mapping[str, str], windows: bool) -> dict[str, str]:
+    # A version query needs only the operator PATH and native OS bootstrap.
+    keys = ("PATH", "SYSTEMROOT", "WINDIR", "PATHEXT") if windows else ("PATH",)
+    return {key: source[key] for key in keys if key in source}
+
+
 def probe(executable: Path) -> dict[str, str]:
-    result = subprocess.run([str(executable.resolve()), "--version"], check=True,
-                            capture_output=True, text=True, timeout=10)
-    # Version is not compatibility evidence. No config, credentials or transcripts read.
+    try:
+        resolved = executable.resolve(strict=True)
+    except (OSError, RuntimeError):
+        raise ValueError("installed_probe_executable_required") from None
+    if not resolved.is_file():
+        raise ValueError("installed_probe_executable_required")
+    result = subprocess.run([str(resolved), "--version"], check=True,
+                            capture_output=True, text=True, timeout=10,
+                            env=_probe_environment(os.environ, os.name == "nt"))
+    # Version alone is not compatibility or executable-trust evidence.
     version = result.stdout.strip()
     if len(version) > 128 or not version.startswith("codex-cli "):
         raise ValueError("unexpected_version_output")

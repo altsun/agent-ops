@@ -57,7 +57,8 @@
                   "invalid_event",
                   "event_id_conflict",
                   "device_mismatch",
-                  "project_unregistered"
+                  "project_unregistered",
+                  "session_source_conflict"
                 ]
               },
               "retryable": {

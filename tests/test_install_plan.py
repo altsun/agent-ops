@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -10,6 +11,7 @@ from agentops.install_plan import (
     configure_hooks,
     dsh_scheduler_xml,
     hook_plan,
+    probe,
     scheduler_xml,
     write_plan,
 )
@@ -129,3 +131,35 @@ def test_owned_hook_install_uninstall_and_drift_in_isolated_home(tmp_path):
     with pytest.raises(ValueError, match="modified"):
         configure_hooks(home, uninstall=True, dry_run=False)
     assert json.loads(path.read_text()) == changed
+
+def test_probe_version_child_environment_is_scoped(tmp_path, monkeypatch):
+    executable = tmp_path / "codex.exe"
+    executable.touch()
+    monkeypatch.setenv("MANA_SYNTHETIC_PROBE_SECRET", "fixture-only")
+    monkeypatch.setenv("PYTHONPATH", "unrelated-fixture")
+    calls = []
+
+    def fake_run(argv, **kwargs):
+        calls.append((argv, kwargs))
+        return subprocess.CompletedProcess(argv, 0, "codex-cli fixture\n", "")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    result = probe(executable)
+    assert result["version"] == "codex-cli fixture"
+    assert result["trust"] == "unknown"
+    assert len(calls) == 1
+    argv, kwargs = calls[0]
+    assert argv == [str(executable.resolve()), "--version"]
+    allowed = {"PATH", "SYSTEMROOT", "WINDIR", "PATHEXT"} if os.name == "nt" else {"PATH"}
+    assert kwargs["env"] == {key: os.environ[key] for key in allowed if key in os.environ}
+    assert kwargs["timeout"] == 10 and kwargs["check"] is True
+
+
+def test_probe_rejects_missing_or_directory(tmp_path, monkeypatch):
+    def unexpected(*args, **kwargs):
+        pytest.fail("subprocess reached with an invalid probe path")
+
+    monkeypatch.setattr(subprocess, "run", unexpected)
+    for path in (tmp_path / "missing.exe", tmp_path):
+        with pytest.raises(ValueError, match="installed_probe_executable_required"):
+            probe(path)
