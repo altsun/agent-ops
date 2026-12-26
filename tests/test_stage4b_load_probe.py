@@ -1,6 +1,8 @@
 """Fast offline tests for the opt-in Stage 4B benchmark runner."""
 
+import os
 import runpy
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
@@ -61,3 +63,23 @@ def test_explain_prepared_statement_rolled_back(probe):
 def test_verification_requires_all_requested_cases(probe, code, results, expected, complete, ok):
     cases = [{'result': result} for result in results]
     assert probe['verification_passed'](code, cases, expected, complete) is ok
+
+
+@pytest.mark.skipif(os.name != 'posix', reason='Stage 4B file admission is POSIX-only')
+@pytest.mark.parametrize('counters,expected', [
+    ({'tests': '1', 'failures': '0', 'errors': '0', 'skipped': '0'}, True),
+    ({'tests': '1', 'failures': '1', 'errors': '0', 'skipped': '0'}, False),
+    ({'tests': '1', 'failures': '0', 'errors': '0'}, False),
+])
+def test_junit_aggregate_consistency(probe, tmp_path, counters, expected):
+    case = 'test_stage4b_probe'
+    root = ET.Element('testsuite', counters)
+    ET.SubElement(root, 'testcase', name=case, time='0.1')
+    path = tmp_path / 'synthetic.xml'
+    path.write_bytes(ET.tostring(root, encoding='utf-8'))
+    if expected:
+        cases = probe['read_junit_cases'](path, [case])
+        assert probe['verification_passed'](0, cases, 1, True) is True
+    else:
+        with pytest.raises(ValueError, match='^junit_aggregate$'):
+            probe['read_junit_cases'](path, [case])
