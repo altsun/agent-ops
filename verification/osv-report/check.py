@@ -1,4 +1,8 @@
 """Independent bounded contract check. No network, CLI or real repo scan."""
+
+# Assertions are part of this standalone verification contract.
+if not __debug__:
+    raise SystemExit("Verification requires assertions; rerun without Python optimization.")
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
 from itertools import combinations, product
