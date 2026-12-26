@@ -33,6 +33,7 @@ export function productionReadPoolConfig(env: {ENVIRONMENT?: string; DATABASE_UR
     if(env.ENVIRONMENT!=="production") throw Error();
     const url=new URL(env.DATABASE_URL??"");
     if(!["postgres:","postgresql:"].includes(url.protocol) ||
+        url.hostname.length>253 ||
         !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+neon\.tech$/i.test(url.hostname) ||
         (url.port!=="" && url.port!=="5432") || url.hash ||
         url.searchParams.getAll("sslmode").length!==1 || url.searchParams.get("sslmode")!=="verify-full" ||
