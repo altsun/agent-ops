@@ -8,6 +8,9 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+if not __debug__:
+    raise SystemExit("verification requires Python assertions enabled")
+
 ROOT = Path(__file__).resolve().parents[2]
 HOOKS = ROOT / ".githooks"
 BRANCH = "refs/heads/main"

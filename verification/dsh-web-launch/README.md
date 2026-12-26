@@ -1,0 +1,9 @@
+# DSH web launch shell-wrapper boundary (L3)
+
+The Windows generic .cmd/.bat fallback used a shell to launch DSH. Only the existing supported Desktop direct Electron-as-Node route is kept for shell wrapper entry paths. Unrecognized Windows .cmd/.bat wrappers are now explicitly refused; users must select a trusted native executable or a supported Desktop layout. Non-Windows behavior and direct argv, phone overlay, host/port and no-open arguments remain unchanged. Generic shell-shim compatibility is deliberately removed, not silently claimed.
+
+## Reproduce
+
+Base db1bcba1cf0794a03d5490b7b473c0b172ee2550; prepare an isolated temporary folder with baseline.py (git show that revision :src/agentops/dsh_connect.py), candidate dsh_connect.py and check.py from this directory. Run python -I -B check.py and python -I -B -O check.py in that directory. Only dummy files and benign synthetic input are used. The checker extracts two exact functions with a synthetic LaunchCommand class; it never launches DSH or accesses a real workspace, session, account or network.
+
+320 bounded OS/extension/layout/host/port/overlay states: 240 baseline-preserved accepted, 80 generic Windows shell-wrapper refusals with a baseline behavior witness. Two targeted mutants detected, Desktop-first precedence and missing no-open; native Windows and WSL normal/optimized receipts logically identical. First checker had an annotation-mock error and was corrected before the exact final result. Existing Linux targeted tests baseline/candidate 45 each; added two focused negative regression cases, baseline (with new tests) exactly two expected DID NOT RAISE controls and one supported Desktop positive; candidate full suite 47/47, verified 60 selected lock wheels in a network-none isolated container. Actual DSH installation/process, signing/asar authenticity, inherited environment, caller authorization, production behavior and the overall security gate remain unverified.
