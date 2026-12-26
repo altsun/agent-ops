@@ -1,0 +1,4721 @@
+[
+  {
+    "name": "budget-import",
+    "case_id": "valid-0",
+    "value": {
+      "schema_version": 1,
+      "budgets": [
+        {
+          "id": "fixture",
+          "version": 1,
+          "metric": "api_estimate",
+          "scope": {
+            "type": "global"
+          },
+          "currency": "USD",
+          "period": "calendar_month",
+          "timezone": "UTC",
+          "amount": "1",
+          "notify_at_percent": [
+            50
+          ]
+        }
+      ]
+    },
+    "expected": true
+  },
+  {
+    "name": "budget-import",
+    "case_id": "missing-0-schema_version",
+    "value": {
+      "budgets": [
+        {
+          "id": "fixture",
+          "version": 1,
+          "metric": "api_estimate",
+          "scope": {
+            "type": "global"
+          },
+          "currency": "USD",
+          "period": "calendar_month",
+          "timezone": "UTC",
+          "amount": "1",
+          "notify_at_percent": [
+            50
+          ]
+        }
+      ]
+    },
+    "expected": false
+  },
+  {
+    "name": "budget-import",
+    "case_id": "missing-0-budgets",
+    "value": {
+      "schema_version": 1
+    },
+    "expected": false
+  },
+  {
+    "name": "budget-import",
+    "case_id": "extra-0",
+    "value": {
+      "schema_version": 1,
+      "budgets": [
+        {
+          "id": "fixture",
+          "version": 1,
+          "metric": "api_estimate",
+          "scope": {
+            "type": "global"
+          },
+          "currency": "USD",
+          "period": "calendar_month",
+          "timezone": "UTC",
+          "amount": "1",
+          "notify_at_percent": [
+            50
+          ]
+        }
+      ],
+      "unexpected_fixture_field": 1
+    },
+    "expected": false
+  },
+  {
+    "name": "budget-import",
+    "case_id": "wrong-version-0",
+    "value": {
+      "schema_version": 2,
+      "budgets": [
+        {
+          "id": "fixture",
+          "version": 1,
+          "metric": "api_estimate",
+          "scope": {
+            "type": "global"
+          },
+          "currency": "USD",
+          "period": "calendar_month",
+          "timezone": "UTC",
+          "amount": "1",
+          "notify_at_percent": [
+            50
+          ]
+        }
+      ]
+    },
+    "expected": false
+  },
+  {
+    "name": "budget-import",
+    "case_id": "wrong-type-0",
+    "value": [],
+    "expected": false
+  },
+  {
+    "name": "dashboard-response",
+    "case_id": "valid-0",
+    "value": {
+      "schema_version": 1,
+      "limit": 1000,
+      "rows": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "slug": "fixture"
+        }
+      ]
+    },
+    "expected": true
+  },
+  {
+    "name": "dashboard-response",
+    "case_id": "missing-0-schema_version",
+    "value": {
+      "limit": 1000,
+      "rows": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "slug": "fixture"
+        }
+      ]
+    },
+    "expected": false
+  },
+  {
+    "name": "dashboard-response",
+    "case_id": "missing-0-limit",
+    "value": {
+      "schema_version": 1,
+      "rows": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "slug": "fixture"
+        }
+      ]
+    },
+    "expected": false
+  },
+  {
+    "name": "dashboard-response",
+    "case_id": "missing-0-rows",
+    "value": {
+      "schema_version": 1,
+      "limit": 1000
+    },
+    "expected": false
+  },
+  {
+    "name": "dashboard-response",
+    "case_id": "extra-0",
+    "value": {
+      "schema_version": 1,
+      "limit": 1000,
+      "rows": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "slug": "fixture"
+        }
+      ],
+      "unexpected_fixture_field": 1
+    },
+    "expected": false
+  },
+  {
+    "name": "dashboard-response",
+    "case_id": "wrong-version-0",
+    "value": {
+      "schema_version": 2,
+      "limit": 1000,
+      "rows": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "slug": "fixture"
+        }
+      ]
+    },
+    "expected": false
+  },
+  {
+    "name": "dashboard-response",
+    "case_id": "wrong-type-0",
+    "value": [],
+    "expected": false
+  },
+  {
+    "name": "dashboard-response",
+    "case_id": "valid-1",
+    "value": {
+      "schema_version": 1,
+      "from": "2026-01-01T00:00:00.000Z",
+      "to": "2026-02-01T00:00:00.000Z",
+      "timezone": "Asia/Ho_Chi_Minh",
+      "coverage": "received_events_only",
+      "rows": [],
+      "page": 1,
+      "has_more": false,
+      "metric": "usage",
+      "totals": {
+        "usage_events": "0",
+        "input_tokens": null,
+        "output_tokens": null
+      }
+    },
+    "expected": true
+  },
+  {
+    "name": "dashboard-response",
+    "case_id": "missing-1-schema_version",
+    "value": {
+      "from": "2026-01-01T00:00:00.000Z",
+      "to": "2026-02-01T00:00:00.000Z",
+      "timezone": "Asia/Ho_Chi_Minh",
+      "coverage": "received_events_only",
+      "rows": [],
+      "page": 1,
+      "has_more": false,
+      "metric": "usage",
+      "totals": {
+        "usage_events": "0",
+        "input_tokens": null,
+        "output_tokens": null
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "dashboard-response",
+    "case_id": "missing-1-from",
+    "value": {
+      "schema_version": 1,
+      "to": "2026-02-01T00:00:00.000Z",
+      "timezone": "Asia/Ho_Chi_Minh",
+      "coverage": "received_events_only",
+      "rows": [],
+      "page": 1,
+      "has_more": false,
+      "metric": "usage",
+      "totals": {
+        "usage_events": "0",
+        "input_tokens": null,
+        "output_tokens": null
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "dashboard-response",
+    "case_id": "missing-1-to",
+    "value": {
+      "schema_version": 1,
+      "from": "2026-01-01T00:00:00.000Z",
+      "timezone": "Asia/Ho_Chi_Minh",
+      "coverage": "received_events_only",
+      "rows": [],
+      "page": 1,
+      "has_more": false,
+      "metric": "usage",
+      "totals": {
+        "usage_events": "0",
+        "input_tokens": null,
+        "output_tokens": null
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "dashboard-response",
+    "case_id": "missing-1-timezone",
+    "value": {
+      "schema_version": 1,
+      "from": "2026-01-01T00:00:00.000Z",
+      "to": "2026-02-01T00:00:00.000Z",
+      "coverage": "received_events_only",
+      "rows": [],
+      "page": 1,
+      "has_more": false,
+      "metric": "usage",
+      "totals": {
+        "usage_events": "0",
+        "input_tokens": null,
+        "output_tokens": null
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "dashboard-response",
+    "case_id": "missing-1-coverage",
+    "value": {
+      "schema_version": 1,
+      "from": "2026-01-01T00:00:00.000Z",
+      "to": "2026-02-01T00:00:00.000Z",
+      "timezone": "Asia/Ho_Chi_Minh",
+      "rows": [],
+      "page": 1,
+      "has_more": false,
+      "metric": "usage",
+      "totals": {
+        "usage_events": "0",
+        "input_tokens": null,
+        "output_tokens": null
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "dashboard-response",
+    "case_id": "missing-1-rows",
+    "value": {
+      "schema_version": 1,
+      "from": "2026-01-01T00:00:00.000Z",
+      "to": "2026-02-01T00:00:00.000Z",
+      "timezone": "Asia/Ho_Chi_Minh",
+      "coverage": "received_events_only",
+      "page": 1,
+      "has_more": false,
+      "metric": "usage",
+      "totals": {
+        "usage_events": "0",
+        "input_tokens": null,
+        "output_tokens": null
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "dashboard-response",
+    "case_id": "missing-1-page",
+    "value": {
+      "schema_version": 1,
+      "from": "2026-01-01T00:00:00.000Z",
+      "to": "2026-02-01T00:00:00.000Z",
+      "timezone": "Asia/Ho_Chi_Minh",
+      "coverage": "received_events_only",
+      "rows": [],
+      "has_more": false,
+      "metric": "usage",
+      "totals": {
+        "usage_events": "0",
+        "input_tokens": null,
+        "output_tokens": null
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "dashboard-response",
+    "case_id": "missing-1-has_more",
+    "value": {
+      "schema_version": 1,
+      "from": "2026-01-01T00:00:00.000Z",
+      "to": "2026-02-01T00:00:00.000Z",
+      "timezone": "Asia/Ho_Chi_Minh",
+      "coverage": "received_events_only",
+      "rows": [],
+      "page": 1,
+      "metric": "usage",
+      "totals": {
+        "usage_events": "0",
+        "input_tokens": null,
+        "output_tokens": null
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "dashboard-response",
+    "case_id": "missing-1-metric",
+    "value": {
+      "schema_version": 1,
+      "from": "2026-01-01T00:00:00.000Z",
+      "to": "2026-02-01T00:00:00.000Z",
+      "timezone": "Asia/Ho_Chi_Minh",
+      "coverage": "received_events_only",
+      "rows": [],
+      "page": 1,
+      "has_more": false,
+      "totals": {
+        "usage_events": "0",
+        "input_tokens": null,
+        "output_tokens": null
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "dashboard-response",
+    "case_id": "missing-1-totals",
+    "value": {
+      "schema_version": 1,
+      "from": "2026-01-01T00:00:00.000Z",
+      "to": "2026-02-01T00:00:00.000Z",
+      "timezone": "Asia/Ho_Chi_Minh",
+      "coverage": "received_events_only",
+      "rows": [],
+      "page": 1,
+      "has_more": false,
+      "metric": "usage"
+    },
+    "expected": false
+  },
+  {
+    "name": "dashboard-response",
+    "case_id": "extra-1",
+    "value": {
+      "schema_version": 1,
+      "from": "2026-01-01T00:00:00.000Z",
+      "to": "2026-02-01T00:00:00.000Z",
+      "timezone": "Asia/Ho_Chi_Minh",
+      "coverage": "received_events_only",
+      "rows": [],
+      "page": 1,
+      "has_more": false,
+      "metric": "usage",
+      "totals": {
+        "usage_events": "0",
+        "input_tokens": null,
+        "output_tokens": null
+      },
+      "unexpected_fixture_field": 1
+    },
+    "expected": false
+  },
+  {
+    "name": "dashboard-response",
+    "case_id": "wrong-version-1",
+    "value": {
+      "schema_version": 2,
+      "from": "2026-01-01T00:00:00.000Z",
+      "to": "2026-02-01T00:00:00.000Z",
+      "timezone": "Asia/Ho_Chi_Minh",
+      "coverage": "received_events_only",
+      "rows": [],
+      "page": 1,
+      "has_more": false,
+      "metric": "usage",
+      "totals": {
+        "usage_events": "0",
+        "input_tokens": null,
+        "output_tokens": null
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "dashboard-response",
+    "case_id": "wrong-type-1",
+    "value": [],
+    "expected": false
+  },
+  {
+    "name": "dashboard-response",
+    "case_id": "valid-2",
+    "value": {
+      "schema_version": 1,
+      "from": "2026-01-01T00:00:00.000Z",
+      "to": "2026-02-01T00:00:00.000Z",
+      "timezone": "Asia/Ho_Chi_Minh",
+      "coverage": "received_events_only",
+      "rows": [],
+      "page": 1,
+      "has_more": false,
+      "metric": "api_estimate",
+      "totals": {
+        "unpriced_events": "0"
+      }
+    },
+    "expected": true
+  },
+  {
+    "name": "dashboard-response",
+    "case_id": "missing-2-schema_version",
+    "value": {
+      "from": "2026-01-01T00:00:00.000Z",
+      "to": "2026-02-01T00:00:00.000Z",
+      "timezone": "Asia/Ho_Chi_Minh",
+      "coverage": "received_events_only",
+      "rows": [],
+      "page": 1,
+      "has_more": false,
+      "metric": "api_estimate",
+      "totals": {
+        "unpriced_events": "0"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "dashboard-response",
+    "case_id": "missing-2-from",
+    "value": {
+      "schema_version": 1,
+      "to": "2026-02-01T00:00:00.000Z",
+      "timezone": "Asia/Ho_Chi_Minh",
+      "coverage": "received_events_only",
+      "rows": [],
+      "page": 1,
+      "has_more": false,
+      "metric": "api_estimate",
+      "totals": {
+        "unpriced_events": "0"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "dashboard-response",
+    "case_id": "missing-2-to",
+    "value": {
+      "schema_version": 1,
+      "from": "2026-01-01T00:00:00.000Z",
+      "timezone": "Asia/Ho_Chi_Minh",
+      "coverage": "received_events_only",
+      "rows": [],
+      "page": 1,
+      "has_more": false,
+      "metric": "api_estimate",
+      "totals": {
+        "unpriced_events": "0"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "dashboard-response",
+    "case_id": "missing-2-timezone",
+    "value": {
+      "schema_version": 1,
+      "from": "2026-01-01T00:00:00.000Z",
+      "to": "2026-02-01T00:00:00.000Z",
+      "coverage": "received_events_only",
+      "rows": [],
+      "page": 1,
+      "has_more": false,
+      "metric": "api_estimate",
+      "totals": {
+        "unpriced_events": "0"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "dashboard-response",
+    "case_id": "missing-2-coverage",
+    "value": {
+      "schema_version": 1,
+      "from": "2026-01-01T00:00:00.000Z",
+      "to": "2026-02-01T00:00:00.000Z",
+      "timezone": "Asia/Ho_Chi_Minh",
+      "rows": [],
+      "page": 1,
+      "has_more": false,
+      "metric": "api_estimate",
+      "totals": {
+        "unpriced_events": "0"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "dashboard-response",
+    "case_id": "missing-2-rows",
+    "value": {
+      "schema_version": 1,
+      "from": "2026-01-01T00:00:00.000Z",
+      "to": "2026-02-01T00:00:00.000Z",
+      "timezone": "Asia/Ho_Chi_Minh",
+      "coverage": "received_events_only",
+      "page": 1,
+      "has_more": false,
+      "metric": "api_estimate",
+      "totals": {
+        "unpriced_events": "0"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "dashboard-response",
+    "case_id": "missing-2-page",
+    "value": {
+      "schema_version": 1,
+      "from": "2026-01-01T00:00:00.000Z",
+      "to": "2026-02-01T00:00:00.000Z",
+      "timezone": "Asia/Ho_Chi_Minh",
+      "coverage": "received_events_only",
+      "rows": [],
+      "has_more": false,
+      "metric": "api_estimate",
+      "totals": {
+        "unpriced_events": "0"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "dashboard-response",
+    "case_id": "missing-2-has_more",
+    "value": {
+      "schema_version": 1,
+      "from": "2026-01-01T00:00:00.000Z",
+      "to": "2026-02-01T00:00:00.000Z",
+      "timezone": "Asia/Ho_Chi_Minh",
+      "coverage": "received_events_only",
+      "rows": [],
+      "page": 1,
+      "metric": "api_estimate",
+      "totals": {
+        "unpriced_events": "0"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "dashboard-response",
+    "case_id": "missing-2-metric",
+    "value": {
+      "schema_version": 1,
+      "from": "2026-01-01T00:00:00.000Z",
+      "to": "2026-02-01T00:00:00.000Z",
+      "timezone": "Asia/Ho_Chi_Minh",
+      "coverage": "received_events_only",
+      "rows": [],
+      "page": 1,
+      "has_more": false,
+      "totals": {
+        "unpriced_events": "0"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "dashboard-response",
+    "case_id": "missing-2-totals",
+    "value": {
+      "schema_version": 1,
+      "from": "2026-01-01T00:00:00.000Z",
+      "to": "2026-02-01T00:00:00.000Z",
+      "timezone": "Asia/Ho_Chi_Minh",
+      "coverage": "received_events_only",
+      "rows": [],
+      "page": 1,
+      "has_more": false,
+      "metric": "api_estimate"
+    },
+    "expected": false
+  },
+  {
+    "name": "dashboard-response",
+    "case_id": "extra-2",
+    "value": {
+      "schema_version": 1,
+      "from": "2026-01-01T00:00:00.000Z",
+      "to": "2026-02-01T00:00:00.000Z",
+      "timezone": "Asia/Ho_Chi_Minh",
+      "coverage": "received_events_only",
+      "rows": [],
+      "page": 1,
+      "has_more": false,
+      "metric": "api_estimate",
+      "totals": {
+        "unpriced_events": "0"
+      },
+      "unexpected_fixture_field": 1
+    },
+    "expected": false
+  },
+  {
+    "name": "dashboard-response",
+    "case_id": "wrong-version-2",
+    "value": {
+      "schema_version": 2,
+      "from": "2026-01-01T00:00:00.000Z",
+      "to": "2026-02-01T00:00:00.000Z",
+      "timezone": "Asia/Ho_Chi_Minh",
+      "coverage": "received_events_only",
+      "rows": [],
+      "page": 1,
+      "has_more": false,
+      "metric": "api_estimate",
+      "totals": {
+        "unpriced_events": "0"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "dashboard-response",
+    "case_id": "wrong-type-2",
+    "value": [],
+    "expected": false
+  },
+  {
+    "name": "dashboard-snapshot",
+    "case_id": "valid-0",
+    "value": {
+      "schema_version": 1,
+      "month": "2026-01",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "published_at": "2026-01-01T00:00:00.000Z",
+      "usage": {
+        "totals": {
+          "usage_events": "0",
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        "rows": []
+      },
+      "costs": {
+        "totals": {
+          "unpriced_events": "0"
+        },
+        "rows": []
+      }
+    },
+    "expected": true
+  },
+  {
+    "name": "dashboard-snapshot",
+    "case_id": "missing-0-schema_version",
+    "value": {
+      "month": "2026-01",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "published_at": "2026-01-01T00:00:00.000Z",
+      "usage": {
+        "totals": {
+          "usage_events": "0",
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        "rows": []
+      },
+      "costs": {
+        "totals": {
+          "unpriced_events": "0"
+        },
+        "rows": []
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "dashboard-snapshot",
+    "case_id": "missing-0-month",
+    "value": {
+      "schema_version": 1,
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "published_at": "2026-01-01T00:00:00.000Z",
+      "usage": {
+        "totals": {
+          "usage_events": "0",
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        "rows": []
+      },
+      "costs": {
+        "totals": {
+          "unpriced_events": "0"
+        },
+        "rows": []
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "dashboard-snapshot",
+    "case_id": "missing-0-captured_at",
+    "value": {
+      "schema_version": 1,
+      "month": "2026-01",
+      "published_at": "2026-01-01T00:00:00.000Z",
+      "usage": {
+        "totals": {
+          "usage_events": "0",
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        "rows": []
+      },
+      "costs": {
+        "totals": {
+          "unpriced_events": "0"
+        },
+        "rows": []
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "dashboard-snapshot",
+    "case_id": "missing-0-published_at",
+    "value": {
+      "schema_version": 1,
+      "month": "2026-01",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "usage": {
+        "totals": {
+          "usage_events": "0",
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        "rows": []
+      },
+      "costs": {
+        "totals": {
+          "unpriced_events": "0"
+        },
+        "rows": []
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "dashboard-snapshot",
+    "case_id": "missing-0-usage",
+    "value": {
+      "schema_version": 1,
+      "month": "2026-01",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "published_at": "2026-01-01T00:00:00.000Z",
+      "costs": {
+        "totals": {
+          "unpriced_events": "0"
+        },
+        "rows": []
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "dashboard-snapshot",
+    "case_id": "missing-0-costs",
+    "value": {
+      "schema_version": 1,
+      "month": "2026-01",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "published_at": "2026-01-01T00:00:00.000Z",
+      "usage": {
+        "totals": {
+          "usage_events": "0",
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        "rows": []
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "dashboard-snapshot",
+    "case_id": "extra-0",
+    "value": {
+      "schema_version": 1,
+      "month": "2026-01",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "published_at": "2026-01-01T00:00:00.000Z",
+      "usage": {
+        "totals": {
+          "usage_events": "0",
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        "rows": []
+      },
+      "costs": {
+        "totals": {
+          "unpriced_events": "0"
+        },
+        "rows": []
+      },
+      "unexpected_fixture_field": 1
+    },
+    "expected": false
+  },
+  {
+    "name": "dashboard-snapshot",
+    "case_id": "wrong-version-0",
+    "value": {
+      "schema_version": 2,
+      "month": "2026-01",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "published_at": "2026-01-01T00:00:00.000Z",
+      "usage": {
+        "totals": {
+          "usage_events": "0",
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        "rows": []
+      },
+      "costs": {
+        "totals": {
+          "unpriced_events": "0"
+        },
+        "rows": []
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "dashboard-snapshot",
+    "case_id": "wrong-type-0",
+    "value": [],
+    "expected": false
+  },
+  {
+    "name": "deepseek-billing-mode-declaration",
+    "case_id": "valid-0",
+    "value": {
+      "schema_version": 1,
+      "declaration_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "billing_mode": "api_metered",
+      "effective_from": "2026-01-01T00:00:00.000Z",
+      "effective_to": null,
+      "review_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "expected": true
+  },
+  {
+    "name": "deepseek-billing-mode-declaration",
+    "case_id": "missing-0-schema_version",
+    "value": {
+      "declaration_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "billing_mode": "api_metered",
+      "effective_from": "2026-01-01T00:00:00.000Z",
+      "effective_to": null,
+      "review_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "expected": false
+  },
+  {
+    "name": "deepseek-billing-mode-declaration",
+    "case_id": "missing-0-declaration_id",
+    "value": {
+      "schema_version": 1,
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "billing_mode": "api_metered",
+      "effective_from": "2026-01-01T00:00:00.000Z",
+      "effective_to": null,
+      "review_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "expected": false
+  },
+  {
+    "name": "deepseek-billing-mode-declaration",
+    "case_id": "missing-0-project_id",
+    "value": {
+      "schema_version": 1,
+      "declaration_id": "00000000-0000-4000-8000-000000000001",
+      "billing_mode": "api_metered",
+      "effective_from": "2026-01-01T00:00:00.000Z",
+      "effective_to": null,
+      "review_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "expected": false
+  },
+  {
+    "name": "deepseek-billing-mode-declaration",
+    "case_id": "missing-0-billing_mode",
+    "value": {
+      "schema_version": 1,
+      "declaration_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "effective_from": "2026-01-01T00:00:00.000Z",
+      "effective_to": null,
+      "review_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "expected": false
+  },
+  {
+    "name": "deepseek-billing-mode-declaration",
+    "case_id": "missing-0-effective_from",
+    "value": {
+      "schema_version": 1,
+      "declaration_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "billing_mode": "api_metered",
+      "effective_to": null,
+      "review_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "expected": false
+  },
+  {
+    "name": "deepseek-billing-mode-declaration",
+    "case_id": "missing-0-effective_to",
+    "value": {
+      "schema_version": 1,
+      "declaration_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "billing_mode": "api_metered",
+      "effective_from": "2026-01-01T00:00:00.000Z",
+      "review_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "expected": false
+  },
+  {
+    "name": "deepseek-billing-mode-declaration",
+    "case_id": "missing-0-review_sha256",
+    "value": {
+      "schema_version": 1,
+      "declaration_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "billing_mode": "api_metered",
+      "effective_from": "2026-01-01T00:00:00.000Z",
+      "effective_to": null
+    },
+    "expected": false
+  },
+  {
+    "name": "deepseek-billing-mode-declaration",
+    "case_id": "extra-0",
+    "value": {
+      "schema_version": 1,
+      "declaration_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "billing_mode": "api_metered",
+      "effective_from": "2026-01-01T00:00:00.000Z",
+      "effective_to": null,
+      "review_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "unexpected_fixture_field": 1
+    },
+    "expected": false
+  },
+  {
+    "name": "deepseek-billing-mode-declaration",
+    "case_id": "wrong-version-0",
+    "value": {
+      "schema_version": 2,
+      "declaration_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "billing_mode": "api_metered",
+      "effective_from": "2026-01-01T00:00:00.000Z",
+      "effective_to": null,
+      "review_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "expected": false
+  },
+  {
+    "name": "deepseek-billing-mode-declaration",
+    "case_id": "wrong-type-0",
+    "value": [],
+    "expected": false
+  },
+  {
+    "name": "deepseek-price-activation",
+    "case_id": "valid-0",
+    "value": {
+      "schema_version": 1,
+      "action_id": "00000000-0000-4000-8000-000000000001",
+      "version_id": "fixture",
+      "action": "activate",
+      "review_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "expected": true
+  },
+  {
+    "name": "deepseek-price-activation",
+    "case_id": "missing-0-schema_version",
+    "value": {
+      "action_id": "00000000-0000-4000-8000-000000000001",
+      "version_id": "fixture",
+      "action": "activate",
+      "review_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "expected": false
+  },
+  {
+    "name": "deepseek-price-activation",
+    "case_id": "missing-0-action_id",
+    "value": {
+      "schema_version": 1,
+      "version_id": "fixture",
+      "action": "activate",
+      "review_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "expected": false
+  },
+  {
+    "name": "deepseek-price-activation",
+    "case_id": "missing-0-version_id",
+    "value": {
+      "schema_version": 1,
+      "action_id": "00000000-0000-4000-8000-000000000001",
+      "action": "activate",
+      "review_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "expected": false
+  },
+  {
+    "name": "deepseek-price-activation",
+    "case_id": "missing-0-action",
+    "value": {
+      "schema_version": 1,
+      "action_id": "00000000-0000-4000-8000-000000000001",
+      "version_id": "fixture",
+      "review_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "expected": false
+  },
+  {
+    "name": "deepseek-price-activation",
+    "case_id": "missing-0-review_sha256",
+    "value": {
+      "schema_version": 1,
+      "action_id": "00000000-0000-4000-8000-000000000001",
+      "version_id": "fixture",
+      "action": "activate"
+    },
+    "expected": false
+  },
+  {
+    "name": "deepseek-price-activation",
+    "case_id": "extra-0",
+    "value": {
+      "schema_version": 1,
+      "action_id": "00000000-0000-4000-8000-000000000001",
+      "version_id": "fixture",
+      "action": "activate",
+      "review_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "unexpected_fixture_field": 1
+    },
+    "expected": false
+  },
+  {
+    "name": "deepseek-price-activation",
+    "case_id": "wrong-version-0",
+    "value": {
+      "schema_version": 2,
+      "action_id": "00000000-0000-4000-8000-000000000001",
+      "version_id": "fixture",
+      "action": "activate",
+      "review_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "expected": false
+  },
+  {
+    "name": "deepseek-price-activation",
+    "case_id": "wrong-type-0",
+    "value": [],
+    "expected": false
+  },
+  {
+    "name": "deepseek-scheduled-pricing-import",
+    "case_id": "valid-0",
+    "value": {
+      "schema_version": 1,
+      "import_id": "00000000-0000-4000-8000-000000000001",
+      "schedule_id": "fixture",
+      "pricing_evidence_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "calendar_evidence_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "catalog": {
+        "schema_version": 1,
+        "currency": "USD",
+        "unit": "per_million_tokens",
+        "source_url": "https://example.invalid/fixture",
+        "verified_at": "2026-01-01T00:00:00.000Z",
+        "versions": [
+          {
+            "version_id": "fixture",
+            "models": [
+              "deepseek-flash"
+            ],
+            "effective_from": "2026-01-01T00:00:00.000Z",
+            "effective_to": "2026-02-01T00:00:00.000Z",
+            "peak": {
+              "cache_hit": "0",
+              "cache_miss": "1",
+              "output": "2"
+            },
+            "off_peak": {
+              "cache_hit": "0",
+              "cache_miss": "1",
+              "output": "2"
+            }
+          }
+        ],
+        "calendar": {
+          "calendar_id": "fixture",
+          "timezone": "Asia/Shanghai",
+          "source_url": "https://example.invalid/fixture",
+          "coverage_from": "2026-01-01",
+          "coverage_to": "2026-02-01",
+          "holidays_inclusive": []
+        }
+      }
+    },
+    "expected": true
+  },
+  {
+    "name": "deepseek-scheduled-pricing-import",
+    "case_id": "missing-0-schema_version",
+    "value": {
+      "import_id": "00000000-0000-4000-8000-000000000001",
+      "schedule_id": "fixture",
+      "pricing_evidence_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "calendar_evidence_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "catalog": {
+        "schema_version": 1,
+        "currency": "USD",
+        "unit": "per_million_tokens",
+        "source_url": "https://example.invalid/fixture",
+        "verified_at": "2026-01-01T00:00:00.000Z",
+        "versions": [
+          {
+            "version_id": "fixture",
+            "models": [
+              "deepseek-flash"
+            ],
+            "effective_from": "2026-01-01T00:00:00.000Z",
+            "effective_to": "2026-02-01T00:00:00.000Z",
+            "peak": {
+              "cache_hit": "0",
+              "cache_miss": "1",
+              "output": "2"
+            },
+            "off_peak": {
+              "cache_hit": "0",
+              "cache_miss": "1",
+              "output": "2"
+            }
+          }
+        ],
+        "calendar": {
+          "calendar_id": "fixture",
+          "timezone": "Asia/Shanghai",
+          "source_url": "https://example.invalid/fixture",
+          "coverage_from": "2026-01-01",
+          "coverage_to": "2026-02-01",
+          "holidays_inclusive": []
+        }
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "deepseek-scheduled-pricing-import",
+    "case_id": "missing-0-import_id",
+    "value": {
+      "schema_version": 1,
+      "schedule_id": "fixture",
+      "pricing_evidence_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "calendar_evidence_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "catalog": {
+        "schema_version": 1,
+        "currency": "USD",
+        "unit": "per_million_tokens",
+        "source_url": "https://example.invalid/fixture",
+        "verified_at": "2026-01-01T00:00:00.000Z",
+        "versions": [
+          {
+            "version_id": "fixture",
+            "models": [
+              "deepseek-flash"
+            ],
+            "effective_from": "2026-01-01T00:00:00.000Z",
+            "effective_to": "2026-02-01T00:00:00.000Z",
+            "peak": {
+              "cache_hit": "0",
+              "cache_miss": "1",
+              "output": "2"
+            },
+            "off_peak": {
+              "cache_hit": "0",
+              "cache_miss": "1",
+              "output": "2"
+            }
+          }
+        ],
+        "calendar": {
+          "calendar_id": "fixture",
+          "timezone": "Asia/Shanghai",
+          "source_url": "https://example.invalid/fixture",
+          "coverage_from": "2026-01-01",
+          "coverage_to": "2026-02-01",
+          "holidays_inclusive": []
+        }
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "deepseek-scheduled-pricing-import",
+    "case_id": "missing-0-schedule_id",
+    "value": {
+      "schema_version": 1,
+      "import_id": "00000000-0000-4000-8000-000000000001",
+      "pricing_evidence_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "calendar_evidence_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "catalog": {
+        "schema_version": 1,
+        "currency": "USD",
+        "unit": "per_million_tokens",
+        "source_url": "https://example.invalid/fixture",
+        "verified_at": "2026-01-01T00:00:00.000Z",
+        "versions": [
+          {
+            "version_id": "fixture",
+            "models": [
+              "deepseek-flash"
+            ],
+            "effective_from": "2026-01-01T00:00:00.000Z",
+            "effective_to": "2026-02-01T00:00:00.000Z",
+            "peak": {
+              "cache_hit": "0",
+              "cache_miss": "1",
+              "output": "2"
+            },
+            "off_peak": {
+              "cache_hit": "0",
+              "cache_miss": "1",
+              "output": "2"
+            }
+          }
+        ],
+        "calendar": {
+          "calendar_id": "fixture",
+          "timezone": "Asia/Shanghai",
+          "source_url": "https://example.invalid/fixture",
+          "coverage_from": "2026-01-01",
+          "coverage_to": "2026-02-01",
+          "holidays_inclusive": []
+        }
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "deepseek-scheduled-pricing-import",
+    "case_id": "missing-0-pricing_evidence_sha256",
+    "value": {
+      "schema_version": 1,
+      "import_id": "00000000-0000-4000-8000-000000000001",
+      "schedule_id": "fixture",
+      "calendar_evidence_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "catalog": {
+        "schema_version": 1,
+        "currency": "USD",
+        "unit": "per_million_tokens",
+        "source_url": "https://example.invalid/fixture",
+        "verified_at": "2026-01-01T00:00:00.000Z",
+        "versions": [
+          {
+            "version_id": "fixture",
+            "models": [
+              "deepseek-flash"
+            ],
+            "effective_from": "2026-01-01T00:00:00.000Z",
+            "effective_to": "2026-02-01T00:00:00.000Z",
+            "peak": {
+              "cache_hit": "0",
+              "cache_miss": "1",
+              "output": "2"
+            },
+            "off_peak": {
+              "cache_hit": "0",
+              "cache_miss": "1",
+              "output": "2"
+            }
+          }
+        ],
+        "calendar": {
+          "calendar_id": "fixture",
+          "timezone": "Asia/Shanghai",
+          "source_url": "https://example.invalid/fixture",
+          "coverage_from": "2026-01-01",
+          "coverage_to": "2026-02-01",
+          "holidays_inclusive": []
+        }
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "deepseek-scheduled-pricing-import",
+    "case_id": "missing-0-calendar_evidence_sha256",
+    "value": {
+      "schema_version": 1,
+      "import_id": "00000000-0000-4000-8000-000000000001",
+      "schedule_id": "fixture",
+      "pricing_evidence_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "catalog": {
+        "schema_version": 1,
+        "currency": "USD",
+        "unit": "per_million_tokens",
+        "source_url": "https://example.invalid/fixture",
+        "verified_at": "2026-01-01T00:00:00.000Z",
+        "versions": [
+          {
+            "version_id": "fixture",
+            "models": [
+              "deepseek-flash"
+            ],
+            "effective_from": "2026-01-01T00:00:00.000Z",
+            "effective_to": "2026-02-01T00:00:00.000Z",
+            "peak": {
+              "cache_hit": "0",
+              "cache_miss": "1",
+              "output": "2"
+            },
+            "off_peak": {
+              "cache_hit": "0",
+              "cache_miss": "1",
+              "output": "2"
+            }
+          }
+        ],
+        "calendar": {
+          "calendar_id": "fixture",
+          "timezone": "Asia/Shanghai",
+          "source_url": "https://example.invalid/fixture",
+          "coverage_from": "2026-01-01",
+          "coverage_to": "2026-02-01",
+          "holidays_inclusive": []
+        }
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "deepseek-scheduled-pricing-import",
+    "case_id": "missing-0-catalog",
+    "value": {
+      "schema_version": 1,
+      "import_id": "00000000-0000-4000-8000-000000000001",
+      "schedule_id": "fixture",
+      "pricing_evidence_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "calendar_evidence_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "expected": false
+  },
+  {
+    "name": "deepseek-scheduled-pricing-import",
+    "case_id": "extra-0",
+    "value": {
+      "schema_version": 1,
+      "import_id": "00000000-0000-4000-8000-000000000001",
+      "schedule_id": "fixture",
+      "pricing_evidence_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "calendar_evidence_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "catalog": {
+        "schema_version": 1,
+        "currency": "USD",
+        "unit": "per_million_tokens",
+        "source_url": "https://example.invalid/fixture",
+        "verified_at": "2026-01-01T00:00:00.000Z",
+        "versions": [
+          {
+            "version_id": "fixture",
+            "models": [
+              "deepseek-flash"
+            ],
+            "effective_from": "2026-01-01T00:00:00.000Z",
+            "effective_to": "2026-02-01T00:00:00.000Z",
+            "peak": {
+              "cache_hit": "0",
+              "cache_miss": "1",
+              "output": "2"
+            },
+            "off_peak": {
+              "cache_hit": "0",
+              "cache_miss": "1",
+              "output": "2"
+            }
+          }
+        ],
+        "calendar": {
+          "calendar_id": "fixture",
+          "timezone": "Asia/Shanghai",
+          "source_url": "https://example.invalid/fixture",
+          "coverage_from": "2026-01-01",
+          "coverage_to": "2026-02-01",
+          "holidays_inclusive": []
+        }
+      },
+      "unexpected_fixture_field": 1
+    },
+    "expected": false
+  },
+  {
+    "name": "deepseek-scheduled-pricing-import",
+    "case_id": "wrong-version-0",
+    "value": {
+      "schema_version": 2,
+      "import_id": "00000000-0000-4000-8000-000000000001",
+      "schedule_id": "fixture",
+      "pricing_evidence_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "calendar_evidence_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "catalog": {
+        "schema_version": 1,
+        "currency": "USD",
+        "unit": "per_million_tokens",
+        "source_url": "https://example.invalid/fixture",
+        "verified_at": "2026-01-01T00:00:00.000Z",
+        "versions": [
+          {
+            "version_id": "fixture",
+            "models": [
+              "deepseek-flash"
+            ],
+            "effective_from": "2026-01-01T00:00:00.000Z",
+            "effective_to": "2026-02-01T00:00:00.000Z",
+            "peak": {
+              "cache_hit": "0",
+              "cache_miss": "1",
+              "output": "2"
+            },
+            "off_peak": {
+              "cache_hit": "0",
+              "cache_miss": "1",
+              "output": "2"
+            }
+          }
+        ],
+        "calendar": {
+          "calendar_id": "fixture",
+          "timezone": "Asia/Shanghai",
+          "source_url": "https://example.invalid/fixture",
+          "coverage_from": "2026-01-01",
+          "coverage_to": "2026-02-01",
+          "holidays_inclusive": []
+        }
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "deepseek-scheduled-pricing-import",
+    "case_id": "wrong-type-0",
+    "value": [],
+    "expected": false
+  },
+  {
+    "name": "expense-import",
+    "case_id": "valid-0",
+    "value": {
+      "schema_version": 1,
+      "expenses": [
+        {
+          "external_id": "fixture",
+          "category": "subscription",
+          "account_alias": "fixture",
+          "currency": "USD",
+          "amount": "1",
+          "paid_at": "2026-01-01T00:00:00.000Z",
+          "period_start": "2026-01-01",
+          "period_end": "2026-02-01",
+          "source": "manual"
+        }
+      ]
+    },
+    "expected": true
+  },
+  {
+    "name": "expense-import",
+    "case_id": "missing-0-schema_version",
+    "value": {
+      "expenses": [
+        {
+          "external_id": "fixture",
+          "category": "subscription",
+          "account_alias": "fixture",
+          "currency": "USD",
+          "amount": "1",
+          "paid_at": "2026-01-01T00:00:00.000Z",
+          "period_start": "2026-01-01",
+          "period_end": "2026-02-01",
+          "source": "manual"
+        }
+      ]
+    },
+    "expected": false
+  },
+  {
+    "name": "expense-import",
+    "case_id": "missing-0-expenses",
+    "value": {
+      "schema_version": 1
+    },
+    "expected": false
+  },
+  {
+    "name": "expense-import",
+    "case_id": "extra-0",
+    "value": {
+      "schema_version": 1,
+      "expenses": [
+        {
+          "external_id": "fixture",
+          "category": "subscription",
+          "account_alias": "fixture",
+          "currency": "USD",
+          "amount": "1",
+          "paid_at": "2026-01-01T00:00:00.000Z",
+          "period_start": "2026-01-01",
+          "period_end": "2026-02-01",
+          "source": "manual"
+        }
+      ],
+      "unexpected_fixture_field": 1
+    },
+    "expected": false
+  },
+  {
+    "name": "expense-import",
+    "case_id": "wrong-version-0",
+    "value": {
+      "schema_version": 2,
+      "expenses": [
+        {
+          "external_id": "fixture",
+          "category": "subscription",
+          "account_alias": "fixture",
+          "currency": "USD",
+          "amount": "1",
+          "paid_at": "2026-01-01T00:00:00.000Z",
+          "period_start": "2026-01-01",
+          "period_end": "2026-02-01",
+          "source": "manual"
+        }
+      ]
+    },
+    "expected": false
+  },
+  {
+    "name": "expense-import",
+    "case_id": "wrong-type-0",
+    "value": [],
+    "expected": false
+  },
+  {
+    "name": "ingest-request",
+    "case_id": "valid-0",
+    "value": {
+      "schema_version": 1,
+      "batch_id": "00000000-0000-4000-8000-000000000001",
+      "events": [
+        {}
+      ]
+    },
+    "expected": true
+  },
+  {
+    "name": "ingest-request",
+    "case_id": "missing-0-schema_version",
+    "value": {
+      "batch_id": "00000000-0000-4000-8000-000000000001",
+      "events": [
+        {}
+      ]
+    },
+    "expected": false
+  },
+  {
+    "name": "ingest-request",
+    "case_id": "missing-0-batch_id",
+    "value": {
+      "schema_version": 1,
+      "events": [
+        {}
+      ]
+    },
+    "expected": false
+  },
+  {
+    "name": "ingest-request",
+    "case_id": "missing-0-events",
+    "value": {
+      "schema_version": 1,
+      "batch_id": "00000000-0000-4000-8000-000000000001"
+    },
+    "expected": false
+  },
+  {
+    "name": "ingest-request",
+    "case_id": "extra-0",
+    "value": {
+      "schema_version": 1,
+      "batch_id": "00000000-0000-4000-8000-000000000001",
+      "events": [
+        {}
+      ],
+      "unexpected_fixture_field": 1
+    },
+    "expected": false
+  },
+  {
+    "name": "ingest-request",
+    "case_id": "wrong-version-0",
+    "value": {
+      "schema_version": 2,
+      "batch_id": "00000000-0000-4000-8000-000000000001",
+      "events": [
+        {}
+      ]
+    },
+    "expected": false
+  },
+  {
+    "name": "ingest-request",
+    "case_id": "wrong-type-0",
+    "value": [],
+    "expected": false
+  },
+  {
+    "name": "ingest-response",
+    "case_id": "valid-0",
+    "value": {
+      "schema_version": 1,
+      "batch_id": "00000000-0000-4000-8000-000000000001",
+      "received_at": "2026-01-01T00:00:00.000Z",
+      "results": [
+        {
+          "event_id": "00000000-0000-4000-8000-000000000001",
+          "status": "accepted"
+        }
+      ]
+    },
+    "expected": true
+  },
+  {
+    "name": "ingest-response",
+    "case_id": "missing-0-schema_version",
+    "value": {
+      "batch_id": "00000000-0000-4000-8000-000000000001",
+      "received_at": "2026-01-01T00:00:00.000Z",
+      "results": [
+        {
+          "event_id": "00000000-0000-4000-8000-000000000001",
+          "status": "accepted"
+        }
+      ]
+    },
+    "expected": false
+  },
+  {
+    "name": "ingest-response",
+    "case_id": "missing-0-batch_id",
+    "value": {
+      "schema_version": 1,
+      "received_at": "2026-01-01T00:00:00.000Z",
+      "results": [
+        {
+          "event_id": "00000000-0000-4000-8000-000000000001",
+          "status": "accepted"
+        }
+      ]
+    },
+    "expected": false
+  },
+  {
+    "name": "ingest-response",
+    "case_id": "missing-0-received_at",
+    "value": {
+      "schema_version": 1,
+      "batch_id": "00000000-0000-4000-8000-000000000001",
+      "results": [
+        {
+          "event_id": "00000000-0000-4000-8000-000000000001",
+          "status": "accepted"
+        }
+      ]
+    },
+    "expected": false
+  },
+  {
+    "name": "ingest-response",
+    "case_id": "missing-0-results",
+    "value": {
+      "schema_version": 1,
+      "batch_id": "00000000-0000-4000-8000-000000000001",
+      "received_at": "2026-01-01T00:00:00.000Z"
+    },
+    "expected": false
+  },
+  {
+    "name": "ingest-response",
+    "case_id": "extra-0",
+    "value": {
+      "schema_version": 1,
+      "batch_id": "00000000-0000-4000-8000-000000000001",
+      "received_at": "2026-01-01T00:00:00.000Z",
+      "results": [
+        {
+          "event_id": "00000000-0000-4000-8000-000000000001",
+          "status": "accepted"
+        }
+      ],
+      "unexpected_fixture_field": 1
+    },
+    "expected": false
+  },
+  {
+    "name": "ingest-response",
+    "case_id": "wrong-version-0",
+    "value": {
+      "schema_version": 2,
+      "batch_id": "00000000-0000-4000-8000-000000000001",
+      "received_at": "2026-01-01T00:00:00.000Z",
+      "results": [
+        {
+          "event_id": "00000000-0000-4000-8000-000000000001",
+          "status": "accepted"
+        }
+      ]
+    },
+    "expected": false
+  },
+  {
+    "name": "ingest-response",
+    "case_id": "wrong-type-0",
+    "value": [],
+    "expected": false
+  },
+  {
+    "name": "ingest-response",
+    "case_id": "valid-1",
+    "value": {
+      "schema_version": 1,
+      "batch_id": "00000000-0000-4000-8000-000000000001",
+      "received_at": "2026-01-01T00:00:00.000Z",
+      "results": [
+        {
+          "event_id": "00000000-0000-4000-8000-000000000001",
+          "status": "rejected",
+          "code": "invalid_event",
+          "retryable": false
+        }
+      ]
+    },
+    "expected": true
+  },
+  {
+    "name": "ingest-response",
+    "case_id": "missing-1-schema_version",
+    "value": {
+      "batch_id": "00000000-0000-4000-8000-000000000001",
+      "received_at": "2026-01-01T00:00:00.000Z",
+      "results": [
+        {
+          "event_id": "00000000-0000-4000-8000-000000000001",
+          "status": "rejected",
+          "code": "invalid_event",
+          "retryable": false
+        }
+      ]
+    },
+    "expected": false
+  },
+  {
+    "name": "ingest-response",
+    "case_id": "missing-1-batch_id",
+    "value": {
+      "schema_version": 1,
+      "received_at": "2026-01-01T00:00:00.000Z",
+      "results": [
+        {
+          "event_id": "00000000-0000-4000-8000-000000000001",
+          "status": "rejected",
+          "code": "invalid_event",
+          "retryable": false
+        }
+      ]
+    },
+    "expected": false
+  },
+  {
+    "name": "ingest-response",
+    "case_id": "missing-1-received_at",
+    "value": {
+      "schema_version": 1,
+      "batch_id": "00000000-0000-4000-8000-000000000001",
+      "results": [
+        {
+          "event_id": "00000000-0000-4000-8000-000000000001",
+          "status": "rejected",
+          "code": "invalid_event",
+          "retryable": false
+        }
+      ]
+    },
+    "expected": false
+  },
+  {
+    "name": "ingest-response",
+    "case_id": "missing-1-results",
+    "value": {
+      "schema_version": 1,
+      "batch_id": "00000000-0000-4000-8000-000000000001",
+      "received_at": "2026-01-01T00:00:00.000Z"
+    },
+    "expected": false
+  },
+  {
+    "name": "ingest-response",
+    "case_id": "extra-1",
+    "value": {
+      "schema_version": 1,
+      "batch_id": "00000000-0000-4000-8000-000000000001",
+      "received_at": "2026-01-01T00:00:00.000Z",
+      "results": [
+        {
+          "event_id": "00000000-0000-4000-8000-000000000001",
+          "status": "rejected",
+          "code": "invalid_event",
+          "retryable": false
+        }
+      ],
+      "unexpected_fixture_field": 1
+    },
+    "expected": false
+  },
+  {
+    "name": "ingest-response",
+    "case_id": "wrong-version-1",
+    "value": {
+      "schema_version": 2,
+      "batch_id": "00000000-0000-4000-8000-000000000001",
+      "received_at": "2026-01-01T00:00:00.000Z",
+      "results": [
+        {
+          "event_id": "00000000-0000-4000-8000-000000000001",
+          "status": "rejected",
+          "code": "invalid_event",
+          "retryable": false
+        }
+      ]
+    },
+    "expected": false
+  },
+  {
+    "name": "ingest-response",
+    "case_id": "wrong-type-1",
+    "value": [],
+    "expected": false
+  },
+  {
+    "name": "pricing-attestation",
+    "case_id": "valid-0",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "processing_tier": "standard",
+      "verified_input_tokens": 0,
+      "verification_source": "operator_reviewed_provider_request",
+      "evidence_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "expected": true
+  },
+  {
+    "name": "pricing-attestation",
+    "case_id": "missing-0-schema_version",
+    "value": {
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "processing_tier": "standard",
+      "verified_input_tokens": 0,
+      "verification_source": "operator_reviewed_provider_request",
+      "evidence_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "expected": false
+  },
+  {
+    "name": "pricing-attestation",
+    "case_id": "missing-0-event_id",
+    "value": {
+      "schema_version": 1,
+      "processing_tier": "standard",
+      "verified_input_tokens": 0,
+      "verification_source": "operator_reviewed_provider_request",
+      "evidence_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "expected": false
+  },
+  {
+    "name": "pricing-attestation",
+    "case_id": "missing-0-processing_tier",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "verified_input_tokens": 0,
+      "verification_source": "operator_reviewed_provider_request",
+      "evidence_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "expected": false
+  },
+  {
+    "name": "pricing-attestation",
+    "case_id": "missing-0-verified_input_tokens",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "processing_tier": "standard",
+      "verification_source": "operator_reviewed_provider_request",
+      "evidence_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "expected": false
+  },
+  {
+    "name": "pricing-attestation",
+    "case_id": "missing-0-verification_source",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "processing_tier": "standard",
+      "verified_input_tokens": 0,
+      "evidence_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "expected": false
+  },
+  {
+    "name": "pricing-attestation",
+    "case_id": "missing-0-evidence_sha256",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "processing_tier": "standard",
+      "verified_input_tokens": 0,
+      "verification_source": "operator_reviewed_provider_request"
+    },
+    "expected": false
+  },
+  {
+    "name": "pricing-attestation",
+    "case_id": "extra-0",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "processing_tier": "standard",
+      "verified_input_tokens": 0,
+      "verification_source": "operator_reviewed_provider_request",
+      "evidence_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "unexpected_fixture_field": 1
+    },
+    "expected": false
+  },
+  {
+    "name": "pricing-attestation",
+    "case_id": "wrong-version-0",
+    "value": {
+      "schema_version": 2,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "processing_tier": "standard",
+      "verified_input_tokens": 0,
+      "verification_source": "operator_reviewed_provider_request",
+      "evidence_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "expected": false
+  },
+  {
+    "name": "pricing-attestation",
+    "case_id": "wrong-type-0",
+    "value": [],
+    "expected": false
+  },
+  {
+    "name": "pricing-import",
+    "case_id": "valid-0",
+    "value": {
+      "schema_version": 1,
+      "prices": [
+        {
+          "price_id": "00000000-0000-4000-8000-000000000001",
+          "model_provider": "fixture",
+          "model_id": "fixture",
+          "currency": "USD",
+          "input_rate": "1",
+          "cached_input_rate": null,
+          "output_rate": "2",
+          "effective_from": "2026-01-01T00:00:00.000Z",
+          "effective_to": null,
+          "source_url": "https://example.invalid/fixture",
+          "verified_at": "2026-01-01T00:00:00.000Z",
+          "verification_status": "verified",
+          "equivalent_verified": false
+        }
+      ]
+    },
+    "expected": true
+  },
+  {
+    "name": "pricing-import",
+    "case_id": "missing-0-schema_version",
+    "value": {
+      "prices": [
+        {
+          "price_id": "00000000-0000-4000-8000-000000000001",
+          "model_provider": "fixture",
+          "model_id": "fixture",
+          "currency": "USD",
+          "input_rate": "1",
+          "cached_input_rate": null,
+          "output_rate": "2",
+          "effective_from": "2026-01-01T00:00:00.000Z",
+          "effective_to": null,
+          "source_url": "https://example.invalid/fixture",
+          "verified_at": "2026-01-01T00:00:00.000Z",
+          "verification_status": "verified",
+          "equivalent_verified": false
+        }
+      ]
+    },
+    "expected": false
+  },
+  {
+    "name": "pricing-import",
+    "case_id": "missing-0-prices",
+    "value": {
+      "schema_version": 1
+    },
+    "expected": false
+  },
+  {
+    "name": "pricing-import",
+    "case_id": "extra-0",
+    "value": {
+      "schema_version": 1,
+      "prices": [
+        {
+          "price_id": "00000000-0000-4000-8000-000000000001",
+          "model_provider": "fixture",
+          "model_id": "fixture",
+          "currency": "USD",
+          "input_rate": "1",
+          "cached_input_rate": null,
+          "output_rate": "2",
+          "effective_from": "2026-01-01T00:00:00.000Z",
+          "effective_to": null,
+          "source_url": "https://example.invalid/fixture",
+          "verified_at": "2026-01-01T00:00:00.000Z",
+          "verification_status": "verified",
+          "equivalent_verified": false
+        }
+      ],
+      "unexpected_fixture_field": 1
+    },
+    "expected": false
+  },
+  {
+    "name": "pricing-import",
+    "case_id": "wrong-version-0",
+    "value": {
+      "schema_version": 2,
+      "prices": [
+        {
+          "price_id": "00000000-0000-4000-8000-000000000001",
+          "model_provider": "fixture",
+          "model_id": "fixture",
+          "currency": "USD",
+          "input_rate": "1",
+          "cached_input_rate": null,
+          "output_rate": "2",
+          "effective_from": "2026-01-01T00:00:00.000Z",
+          "effective_to": null,
+          "source_url": "https://example.invalid/fixture",
+          "verified_at": "2026-01-01T00:00:00.000Z",
+          "verification_status": "verified",
+          "equivalent_verified": false
+        }
+      ]
+    },
+    "expected": false
+  },
+  {
+    "name": "pricing-import",
+    "case_id": "wrong-type-0",
+    "value": [],
+    "expected": false
+  },
+  {
+    "name": "reprice-request",
+    "case_id": "valid-0",
+    "value": {
+      "schema_version": 1,
+      "operation_id": "00000000-0000-4000-8000-000000000001",
+      "from": "2026-01-01T00:00:00.000Z",
+      "to": "2026-02-01T00:00:00.000Z",
+      "project_id": null
+    },
+    "expected": true
+  },
+  {
+    "name": "reprice-request",
+    "case_id": "missing-0-schema_version",
+    "value": {
+      "operation_id": "00000000-0000-4000-8000-000000000001",
+      "from": "2026-01-01T00:00:00.000Z",
+      "to": "2026-02-01T00:00:00.000Z",
+      "project_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "reprice-request",
+    "case_id": "missing-0-operation_id",
+    "value": {
+      "schema_version": 1,
+      "from": "2026-01-01T00:00:00.000Z",
+      "to": "2026-02-01T00:00:00.000Z",
+      "project_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "reprice-request",
+    "case_id": "missing-0-from",
+    "value": {
+      "schema_version": 1,
+      "operation_id": "00000000-0000-4000-8000-000000000001",
+      "to": "2026-02-01T00:00:00.000Z",
+      "project_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "reprice-request",
+    "case_id": "missing-0-to",
+    "value": {
+      "schema_version": 1,
+      "operation_id": "00000000-0000-4000-8000-000000000001",
+      "from": "2026-01-01T00:00:00.000Z",
+      "project_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "reprice-request",
+    "case_id": "missing-0-project_id",
+    "value": {
+      "schema_version": 1,
+      "operation_id": "00000000-0000-4000-8000-000000000001",
+      "from": "2026-01-01T00:00:00.000Z",
+      "to": "2026-02-01T00:00:00.000Z"
+    },
+    "expected": false
+  },
+  {
+    "name": "reprice-request",
+    "case_id": "extra-0",
+    "value": {
+      "schema_version": 1,
+      "operation_id": "00000000-0000-4000-8000-000000000001",
+      "from": "2026-01-01T00:00:00.000Z",
+      "to": "2026-02-01T00:00:00.000Z",
+      "project_id": null,
+      "unexpected_fixture_field": 1
+    },
+    "expected": false
+  },
+  {
+    "name": "reprice-request",
+    "case_id": "wrong-version-0",
+    "value": {
+      "schema_version": 2,
+      "operation_id": "00000000-0000-4000-8000-000000000001",
+      "from": "2026-01-01T00:00:00.000Z",
+      "to": "2026-02-01T00:00:00.000Z",
+      "project_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "reprice-request",
+    "case_id": "wrong-type-0",
+    "value": [],
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "valid-0",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "session.started",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": null,
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": true
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-0-schema_version",
+    "value": {
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "session.started",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": null,
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-0-event_id",
+    "value": {
+      "schema_version": 1,
+      "event_kind": "session.started",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": null,
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-0-event_kind",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": null,
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-0-device_id",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "session.started",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": null,
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-0-project_id",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "session.started",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": null,
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-0-project_slug",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "session.started",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": null,
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-0-agent_provider",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "session.started",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": null,
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-0-model_provider",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "session.started",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": null,
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-0-account_alias",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "session.started",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": null,
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-0-native_session_id",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "session.started",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": null,
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-0-native_turn_id",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "session.started",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": null,
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-0-native_agent_id",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "session.started",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": null,
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-0-native_attempt_id",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "session.started",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": null,
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-0-source_record_id",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "session.started",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": null,
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-0-source",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "session.started",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": null,
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-0-adapter_version",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "session.started",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": null,
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-0-agent_version",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "session.started",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": null,
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-0-model",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "session.started",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": null,
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-0-observed_effort",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "session.started",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": null,
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-0-billing_mode",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "session.started",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": null,
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-0-billing_mode_source",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "session.started",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": null,
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-0-status",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "session.started",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": null,
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-0-occurred_at",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "session.started",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": null,
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-0-captured_at",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "session.started",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": null,
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-0-time_source",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "session.started",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "usage": null,
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-0-usage",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "session.started",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-0-config_revision",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "session.started",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-0-task_id",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "session.started",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": null,
+      "config_revision": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "extra-0",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "session.started",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": null,
+      "config_revision": null,
+      "task_id": null,
+      "unexpected_fixture_field": 1
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "wrong-version-0",
+    "value": {
+      "schema_version": 2,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "session.started",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": null,
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "wrong-type-0",
+    "value": [],
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "valid-1",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "model.request.finished",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": {
+        "semantics": "attempt_delta",
+        "input_tokens": 1,
+        "cached_input_tokens": 0,
+        "output_tokens": 1,
+        "reasoning_output_tokens": null,
+        "quality": "reported"
+      },
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": true
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-1-schema_version",
+    "value": {
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "model.request.finished",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": {
+        "semantics": "attempt_delta",
+        "input_tokens": 1,
+        "cached_input_tokens": 0,
+        "output_tokens": 1,
+        "reasoning_output_tokens": null,
+        "quality": "reported"
+      },
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-1-event_id",
+    "value": {
+      "schema_version": 1,
+      "event_kind": "model.request.finished",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": {
+        "semantics": "attempt_delta",
+        "input_tokens": 1,
+        "cached_input_tokens": 0,
+        "output_tokens": 1,
+        "reasoning_output_tokens": null,
+        "quality": "reported"
+      },
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-1-event_kind",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": {
+        "semantics": "attempt_delta",
+        "input_tokens": 1,
+        "cached_input_tokens": 0,
+        "output_tokens": 1,
+        "reasoning_output_tokens": null,
+        "quality": "reported"
+      },
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-1-device_id",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "model.request.finished",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": {
+        "semantics": "attempt_delta",
+        "input_tokens": 1,
+        "cached_input_tokens": 0,
+        "output_tokens": 1,
+        "reasoning_output_tokens": null,
+        "quality": "reported"
+      },
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-1-project_id",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "model.request.finished",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": {
+        "semantics": "attempt_delta",
+        "input_tokens": 1,
+        "cached_input_tokens": 0,
+        "output_tokens": 1,
+        "reasoning_output_tokens": null,
+        "quality": "reported"
+      },
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-1-project_slug",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "model.request.finished",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": {
+        "semantics": "attempt_delta",
+        "input_tokens": 1,
+        "cached_input_tokens": 0,
+        "output_tokens": 1,
+        "reasoning_output_tokens": null,
+        "quality": "reported"
+      },
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-1-agent_provider",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "model.request.finished",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": {
+        "semantics": "attempt_delta",
+        "input_tokens": 1,
+        "cached_input_tokens": 0,
+        "output_tokens": 1,
+        "reasoning_output_tokens": null,
+        "quality": "reported"
+      },
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-1-model_provider",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "model.request.finished",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": {
+        "semantics": "attempt_delta",
+        "input_tokens": 1,
+        "cached_input_tokens": 0,
+        "output_tokens": 1,
+        "reasoning_output_tokens": null,
+        "quality": "reported"
+      },
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-1-account_alias",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "model.request.finished",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": {
+        "semantics": "attempt_delta",
+        "input_tokens": 1,
+        "cached_input_tokens": 0,
+        "output_tokens": 1,
+        "reasoning_output_tokens": null,
+        "quality": "reported"
+      },
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-1-native_session_id",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "model.request.finished",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": {
+        "semantics": "attempt_delta",
+        "input_tokens": 1,
+        "cached_input_tokens": 0,
+        "output_tokens": 1,
+        "reasoning_output_tokens": null,
+        "quality": "reported"
+      },
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-1-native_turn_id",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "model.request.finished",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": {
+        "semantics": "attempt_delta",
+        "input_tokens": 1,
+        "cached_input_tokens": 0,
+        "output_tokens": 1,
+        "reasoning_output_tokens": null,
+        "quality": "reported"
+      },
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-1-native_agent_id",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "model.request.finished",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": {
+        "semantics": "attempt_delta",
+        "input_tokens": 1,
+        "cached_input_tokens": 0,
+        "output_tokens": 1,
+        "reasoning_output_tokens": null,
+        "quality": "reported"
+      },
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-1-native_attempt_id",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "model.request.finished",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": {
+        "semantics": "attempt_delta",
+        "input_tokens": 1,
+        "cached_input_tokens": 0,
+        "output_tokens": 1,
+        "reasoning_output_tokens": null,
+        "quality": "reported"
+      },
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-1-source_record_id",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "model.request.finished",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": {
+        "semantics": "attempt_delta",
+        "input_tokens": 1,
+        "cached_input_tokens": 0,
+        "output_tokens": 1,
+        "reasoning_output_tokens": null,
+        "quality": "reported"
+      },
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-1-source",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "model.request.finished",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": {
+        "semantics": "attempt_delta",
+        "input_tokens": 1,
+        "cached_input_tokens": 0,
+        "output_tokens": 1,
+        "reasoning_output_tokens": null,
+        "quality": "reported"
+      },
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-1-adapter_version",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "model.request.finished",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": {
+        "semantics": "attempt_delta",
+        "input_tokens": 1,
+        "cached_input_tokens": 0,
+        "output_tokens": 1,
+        "reasoning_output_tokens": null,
+        "quality": "reported"
+      },
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-1-agent_version",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "model.request.finished",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": {
+        "semantics": "attempt_delta",
+        "input_tokens": 1,
+        "cached_input_tokens": 0,
+        "output_tokens": 1,
+        "reasoning_output_tokens": null,
+        "quality": "reported"
+      },
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-1-model",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "model.request.finished",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": {
+        "semantics": "attempt_delta",
+        "input_tokens": 1,
+        "cached_input_tokens": 0,
+        "output_tokens": 1,
+        "reasoning_output_tokens": null,
+        "quality": "reported"
+      },
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-1-observed_effort",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "model.request.finished",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": {
+        "semantics": "attempt_delta",
+        "input_tokens": 1,
+        "cached_input_tokens": 0,
+        "output_tokens": 1,
+        "reasoning_output_tokens": null,
+        "quality": "reported"
+      },
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-1-billing_mode",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "model.request.finished",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": {
+        "semantics": "attempt_delta",
+        "input_tokens": 1,
+        "cached_input_tokens": 0,
+        "output_tokens": 1,
+        "reasoning_output_tokens": null,
+        "quality": "reported"
+      },
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-1-billing_mode_source",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "model.request.finished",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": {
+        "semantics": "attempt_delta",
+        "input_tokens": 1,
+        "cached_input_tokens": 0,
+        "output_tokens": 1,
+        "reasoning_output_tokens": null,
+        "quality": "reported"
+      },
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-1-status",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "model.request.finished",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": {
+        "semantics": "attempt_delta",
+        "input_tokens": 1,
+        "cached_input_tokens": 0,
+        "output_tokens": 1,
+        "reasoning_output_tokens": null,
+        "quality": "reported"
+      },
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-1-occurred_at",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "model.request.finished",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": {
+        "semantics": "attempt_delta",
+        "input_tokens": 1,
+        "cached_input_tokens": 0,
+        "output_tokens": 1,
+        "reasoning_output_tokens": null,
+        "quality": "reported"
+      },
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-1-captured_at",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "model.request.finished",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": {
+        "semantics": "attempt_delta",
+        "input_tokens": 1,
+        "cached_input_tokens": 0,
+        "output_tokens": 1,
+        "reasoning_output_tokens": null,
+        "quality": "reported"
+      },
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-1-time_source",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "model.request.finished",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "usage": {
+        "semantics": "attempt_delta",
+        "input_tokens": 1,
+        "cached_input_tokens": 0,
+        "output_tokens": 1,
+        "reasoning_output_tokens": null,
+        "quality": "reported"
+      },
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-1-usage",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "model.request.finished",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-1-config_revision",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "model.request.finished",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": {
+        "semantics": "attempt_delta",
+        "input_tokens": 1,
+        "cached_input_tokens": 0,
+        "output_tokens": 1,
+        "reasoning_output_tokens": null,
+        "quality": "reported"
+      },
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "missing-1-task_id",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "model.request.finished",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": {
+        "semantics": "attempt_delta",
+        "input_tokens": 1,
+        "cached_input_tokens": 0,
+        "output_tokens": 1,
+        "reasoning_output_tokens": null,
+        "quality": "reported"
+      },
+      "config_revision": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "extra-1",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "model.request.finished",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": {
+        "semantics": "attempt_delta",
+        "input_tokens": 1,
+        "cached_input_tokens": 0,
+        "output_tokens": 1,
+        "reasoning_output_tokens": null,
+        "quality": "reported"
+      },
+      "config_revision": null,
+      "task_id": null,
+      "unexpected_fixture_field": 1
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "wrong-version-1",
+    "value": {
+      "schema_version": 2,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "model.request.finished",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": {
+        "semantics": "attempt_delta",
+        "input_tokens": 1,
+        "cached_input_tokens": 0,
+        "output_tokens": 1,
+        "reasoning_output_tokens": null,
+        "quality": "reported"
+      },
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "wrong-type-1",
+    "value": [],
+    "expected": false
+  },
+  {
+    "name": "budget-import",
+    "case_id": "empty-budgets",
+    "value": {
+      "schema_version": 1,
+      "budgets": []
+    },
+    "expected": false
+  },
+  {
+    "name": "telemetry-event",
+    "case_id": "session-with-usage",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "event_kind": "session.started",
+      "device_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "project_slug": "fixture",
+      "agent_provider": "codex",
+      "model_provider": null,
+      "account_alias": null,
+      "native_session_id": null,
+      "native_turn_id": null,
+      "native_agent_id": null,
+      "native_attempt_id": null,
+      "source_record_id": null,
+      "source": "normalized_import",
+      "adapter_version": "1",
+      "agent_version": null,
+      "model": null,
+      "observed_effort": null,
+      "billing_mode": "unknown",
+      "billing_mode_source": "unknown",
+      "status": "completed",
+      "occurred_at": "2026-01-01T00:00:00.000Z",
+      "captured_at": "2026-01-01T00:00:00.000Z",
+      "time_source": "capture_clock",
+      "usage": {
+        "semantics": "attempt_delta",
+        "input_tokens": 1,
+        "cached_input_tokens": 0,
+        "output_tokens": 1,
+        "reasoning_output_tokens": null,
+        "quality": "reported"
+      },
+      "config_revision": null,
+      "task_id": null
+    },
+    "expected": false
+  },
+  {
+    "name": "deepseek-billing-mode-declaration",
+    "case_id": "wrong-date",
+    "value": {
+      "schema_version": 1,
+      "declaration_id": "00000000-0000-4000-8000-000000000001",
+      "project_id": "00000000-0000-4000-8000-000000000001",
+      "billing_mode": "api_metered",
+      "effective_from": "not-a-date",
+      "effective_to": null,
+      "review_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "expected": false
+  },
+  {
+    "name": "pricing-attestation",
+    "case_id": "over-max",
+    "value": {
+      "schema_version": 1,
+      "event_id": "00000000-0000-4000-8000-000000000001",
+      "processing_tier": "standard",
+      "verified_input_tokens": 272001,
+      "verification_source": "operator_reviewed_provider_request",
+      "evidence_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "expected": false
+  },
+  {
+    "name": "ingest-response",
+    "case_id": "bad-status",
+    "value": {
+      "schema_version": 1,
+      "batch_id": "00000000-0000-4000-8000-000000000001",
+      "received_at": "2026-01-01T00:00:00.000Z",
+      "results": [
+        {
+          "event_id": "00000000-0000-4000-8000-000000000001",
+          "status": "unknown"
+        }
+      ]
+    },
+    "expected": false
+  }
+]
