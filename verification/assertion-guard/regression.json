@@ -1,0 +1,49 @@
+{
+  "container_digest": "sha256:f4a31709c79ea38eafccf1234211e87d36625b5f9752d3df28319b43b48c0f23",
+  "head": "db1bcba1cf0794a03d5490b7b473c0b172ee2550",
+  "initial_environment_failure": "P0 fixture missing in narrow copy; added two exact tracked synthetic fixtures to both sides, final pair exits zero",
+  "python": "3.12.16",
+  "rows": [
+    {
+      "baseline_exit": 0,
+      "candidate_exit": 0,
+      "exact_output_parity": true,
+      "exit_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "path": "verification/lifecycle-guard/verify.py",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout": "PASS: 1296 bounded oracle/report checks; 144 mixed dossier checks; 34 guarded CLI/history checks; 9/9 classifier mutants and 2/2 I/O fault controls rejected.\n",
+      "stdout_sha256": "ba55105e515859fa2ad7f66bb529bbafca875ea02097e398ef26543473034901"
+    },
+    {
+      "baseline_exit": 0,
+      "candidate_exit": 0,
+      "exact_output_parity": true,
+      "exit_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "path": "verification/lifecycle-guard/v2/verify_model_dossier.py",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout": "PASS 216 scope/order checks (6 observe/210 review); 7680 milestone/order checks (360 agree/3960 contradict/3360 malformed); 12 direct controls; 12 stdio controls; 4/4 semantic mutants and 2/2 prohibited-I/O controls\n",
+      "stdout_sha256": "f3849e253c87e76b6ef1ce9b186ceff3ea4a5471ae13abc15fb1d93fa8061b22"
+    },
+    {
+      "baseline_exit": 0,
+      "candidate_exit": 0,
+      "exact_output_parity": true,
+      "exit_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "path": "verification/windows-private-exports/model.py",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout": "FIXTURE_ONLY PASS: 6528 directory policy, 63 file policy, 11 path cases, 256 abstract states, 128 Windows bridge traces; 9 negative controls rejected.\n",
+      "stdout_sha256": "322766cd9a4c9f214fe8fe5e8166890bc1e9153c310d2771692f8be5634fb567"
+    },
+    {
+      "baseline_exit": 0,
+      "candidate_exit": 0,
+      "exact_output_parity": true,
+      "exit_sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "path": "verification/osv-report/check.py",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout": "Four exit-status controls passed.\n138 bounded policy cases passed (synthetic receipts and dates).\n10 synthetic archive/freshness cases passed.\nFour CRC-valid malformed/non-advisory database controls passed.\n27 active/compatible advisory archive controls passed.\n41 timestamp and Python version known-answer checks passed.\n44 npm explicit-version and range controls passed.\npackage-lock.json: 96 bounded complete/partial/foreign/empty receipt cases passed.\nuv.lock: 48 bounded complete/partial/foreign/empty receipt cases passed.\nTwo manifest known answers and 9 malformed/unsupported controls passed.\n",
+      "stdout_sha256": "64e446b55b764bdb5d862e878b29986d69220c594fb0e37adb059c7b98736847"
+    }
+  ],
+  "scope": "local synthetic verifiers; no external network or native execution"
+}

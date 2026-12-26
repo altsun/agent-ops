@@ -29,7 +29,7 @@ for(let a=0;a<=2;a++) for(let b=0;b<=2;b++) for(const outcome of ['ok','capacity
   assert.equal(m.ingestion.events_per_second,(a+b)/2);
   assert.equal(m.ingestion.all_attempts.p95_ms,9);
   assert.equal(m.reports.outcomes[outcome],1);
-  assert.equal(m.reports.attempts_per_second,.5);assert.equal(m.reports.successful_per_second,outcome==='ok'?.5:0);
+  assert.equal(m.reports.attempts_per_second,.5);assert.equal(m.reports.successful_per_second,outcome === 'ok' ? 0.5 : 0);
   assert.equal(Object.values(m.reports.outcomes).reduce((x,y)=>x+y,0),1);
   assert.equal(m.pool.min_headroom,1); assert.equal(m.pool.peak_waiting,2);
   assert.equal(m.server.min_nonreserved_headroom,7);
