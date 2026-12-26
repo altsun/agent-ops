@@ -3,6 +3,7 @@ import hashlib
 import inspect
 import itertools
 import json
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -101,7 +102,10 @@ def worlds(candidate, compose, ci, raw):
 def main():
     root = Path(__file__).resolve().parents[2]
     compose = (root / "deploy/compose.yaml").read_bytes()
-    ci = (root / ".github/workflows/ci.yml").read_bytes()
+    # Historical pin admission proof; current CI mapping has its own
+    # successor verifier in verification/postgres-ci-port/.
+    ci = subprocess.check_output(["git", "-C", str(root), "show",
+                                  "3a26a29ac3bde09f2fa537417e0499c691eb30a1:.github/workflows/ci.yml"])
     raw = (Path(__file__).resolve().parent / "index.json").read_bytes()
     require(compose.count(b"127.0.0.1:55432:5432") == 1, "missing compose control anchor")
     require(ci.count(b"127.0.0.1:55432") == 1, "missing CI control anchor")

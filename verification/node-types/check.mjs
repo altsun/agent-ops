@@ -101,6 +101,17 @@ function checkWorkflow(text) {
   const setupUv = pinnedAction('astral-sh/setup-uv', 2);
   for (const [job, os, tail] of [
     ['api-database', 'ubuntu-latest', [
+      "      - name: Bind the assigned PostgreSQL test port",
+      "        shell: bash",
+      "        env:",
+      "          POSTGRES_HOST_PORT: ${{ job.services.postgres.ports['5432'] }}",
+      "        run: |",
+      "          if [[ ! \"${POSTGRES_HOST_PORT:-}\" =~ ^[1-9][0-9]{0,4}$ ]] ||",
+      "             (( POSTGRES_HOST_PORT > 65535 )); then",
+      "            printf '%s\\n' 'Invalid PostgreSQL service port' >&2",
+      "            exit 1",
+      "          fi",
+      "          printf 'DATABASE_URL=postgresql://agentops:local-test-only@127.0.0.1:%s/agentops_test\\n' \"$POSTGRES_HOST_PORT\" >> \"$GITHUB_ENV\"",
       '      - uses: astral-sh/setup-uv@v7', '        with:', "          python-version: '3.12'",
       "          version: '0.14.0'", '          checksum: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9',
       "          enable-cache: 'false'", '      - run: python -B verification/build-toolchain/check.py --uv-binary',
@@ -359,6 +370,9 @@ function regressions(data) {
     d => { d.workflow = d.workflow.replace("node-version: '22'", "node-version: '26'"); },
     d => { d.workflow = d.workflow.replace('      - run: npm run verify:node-types\n',''); },
     d => { d.workflow = d.workflow.replace('      - run: npm ci','      - run: npm install'); },
+  d => { d.workflow = d.workflow.replace("ports['5432']", "ports['5433']"); },
+  d => { d.workflow = d.workflow.replace("(( POSTGRES_HOST_PORT > 65535 ))", "(( POSTGRES_HOST_PORT > 99999 ))"); },
+  d => { d.workflow = d.workflow.replace('>> "$GITHUB_ENV"', '> "$GITHUB_ENV"'); },
     d => { d.workflow = d.workflow.replace('  node-windows:', '  node-windows:\n    if: false'); },
     d => { d.workflow = d.workflow.replace('      - run: npm run verify:node-types','      - run: npm run verify:node-types\n        continue-on-error: true'); },
   ];
