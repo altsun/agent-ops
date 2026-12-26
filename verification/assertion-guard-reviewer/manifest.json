@@ -1,0 +1,44 @@
+{
+  "files": [
+    {
+      "baseline_sha256": "e90f52d1c5110acc6080d348391e1059635be8b23898b639f4aafc9cedce193f",
+      "candidate_sha256": "55ef696eeeee932e5368b0dc54e363907fdedd2264fa4c841a7af50c197a23d1",
+      "document": "verification/reviewer-guard/README.md",
+      "document_command_lines": [
+        12
+      ],
+      "document_sha256": "586fc83047c72b1f3a8a592b4213564e6c3b52efe58a1a3e134cbf03f71cc35d",
+      "insert_size": 176,
+      "offset": 128,
+      "path": "verification/reviewer-guard/check.py",
+      "reason": "offline pure reservation model (approved_claim only)"
+    },
+    {
+      "baseline_sha256": "58b261e1c35956aea36a39b46fedc0c5e45d1e3be4891371fadb75bea3d1a988",
+      "candidate_sha256": "d5edb8b42104df6107a7282280fdbcf2f6dee52420e4857649b2e8a3384aa9c3",
+      "document": "verification/reviewer-pilot/README.md",
+      "document_command_lines": [
+        13
+      ],
+      "document_sha256": "aaf03fa017edcd94a3938885f2edaac5165f18c9f20c7aa4c09760305f3b2229",
+      "insert_size": 176,
+      "offset": 104,
+      "path": "verification/reviewer-pilot/check.py",
+      "reason": "offline pure dispatch model (can_use_fake only)"
+    },
+    {
+      "baseline_sha256": "1790608fe7567e26ee267d97972d1d2647ce4f0e7220fa98f24fc0e6091220ba",
+      "candidate_sha256": "6e93ab56039b89537739fb648ac81b698f379de3091f5313fba9a6263fd346e2",
+      "document": "verification/security-review/README.md",
+      "document_command_lines": [
+        18
+      ],
+      "document_sha256": "592f661098cb26f49ca60ebb046348752491dd1bf33a9196b5b80ea709174e1f",
+      "insert_size": 176,
+      "offset": 128,
+      "path": "verification/security-review/check.py",
+      "reason": "offline synthetic pack+responses gate (prepare/evaluate/simulate)"
+    }
+  ],
+  "head": "db1bcba1cf0794a03d5490b7b473c0b172ee2550"
+}

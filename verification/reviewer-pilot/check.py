@@ -1,6 +1,10 @@
 """Exhaustive bounded check of the actual offline dispatch guard."""
 from __future__ import annotations
 
+# Assertions are part of this standalone verification contract.
+if not __debug__:
+    raise SystemExit("Verification requires assertions; rerun without Python optimization.")
+
 import itertools
 import sys
 from collections import deque
