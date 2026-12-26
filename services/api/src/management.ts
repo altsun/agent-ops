@@ -8,6 +8,7 @@ import deepseekBillingValidator from './validation/deepseek-billing-mode-declara
 import budgetValidator from './validation/budget-import.cjs';
 import repriceValidator from './validation/reprice-request.cjs';
 import type {Database} from './database.js';
+import {databaseRecord,databaseRecords} from './database-result.js';
 
 type Validator = (value: unknown)=>boolean;
 const imports: Record<string,{validator:Validator;kind:string;field:string}> = {
@@ -31,7 +32,7 @@ export async function managementWrite(path: string, body: unknown, db: ()=>Datab
     })) return reply({code:'invalid_price_source'},400);
     const rows=await db().query('SELECT import_admin($1,$2::jsonb,$3::boolean) AS result',
       [spec.kind,JSON.stringify(items),test]);
-    return reply(rows[0]!.result);
+    return reply(databaseRecord(rows,'result'));
   }
   if(path==='/v1/pricing/attest') {
     // A privileged operator must compare this event to provider request metadata.
@@ -40,28 +41,28 @@ export async function managementWrite(path: string, body: unknown, db: ()=>Datab
       return reply({code:'invalid_pricing_attestation'},400);
     const rows=await db().query('SELECT attest_pricing_context($1::jsonb) AS result',
       [JSON.stringify(body)]);
-    return reply(rows[0]!.result);
+    return reply(databaseRecord(rows,'result'));
   }
   if(path==='/v1/pricing/deepseek/import') {
     if(!deepseekPricingValidator(body))
       return reply({code:'invalid_deepseek_pricing_import'},400);
     const rows=await db().query('SELECT import_deepseek_scheduled_pricing($1::jsonb) AS result',
       [JSON.stringify(body)]);
-    return reply(rows[0]!.result);
+    return reply(databaseRecord(rows,'result'));
   }
   if(path==='/v1/pricing/deepseek/status') {
     if(!deepseekActivationValidator(body))
       return reply({code:'invalid_deepseek_pricing_activation'},400);
     const rows=await db().query('SELECT set_deepseek_rate_version_status($1::jsonb) AS result',
       [JSON.stringify(body)]);
-    return reply(rows[0]!.result);
+    return reply(databaseRecord(rows,'result'));
   }
   if(path==='/v1/pricing/deepseek/declare-billing') {
     if(!deepseekBillingValidator(body))
       return reply({code:'invalid_deepseek_pricing_declaration'},400);
     const rows=await db().query('SELECT declare_deepseek_billing_mode($1::jsonb) AS result',
       [JSON.stringify(body)]);
-    return reply(rows[0]!.result);
+    return reply(databaseRecord(rows,'result'));
   }
   if(!repriceValidator(body)) return reply({code:'invalid_reprice'},400);
   const p=body as {from:string;to:string};
@@ -69,7 +70,7 @@ export async function managementWrite(path: string, body: unknown, db: ()=>Datab
   if(span<=0 || span>366*86400000) return reply({code:'invalid_range'},400);
   const rows=await db().query('SELECT reprice_events($1::jsonb,$2::boolean) AS result',
     [JSON.stringify(body),test]);
-  return reply(rows[0]!.result);
+  return reply(databaseRecord(rows,'result'));
 }
 
 export const managementReads=['/v1/projects','/v1/devices','/v1/expenses',
@@ -83,7 +84,7 @@ export async function managementRead(url: URL, db: ()=>Database): Promise<Respon
     return reply({code:'invalid_query'},400);
   if(path==='/v1/budgets/status') {
     const rows=await db().query('SELECT budget_status() AS result',[]);
-    return reply({coverage:'received_events_only',rows:rows[0]!.result});
+    return reply({coverage:'received_events_only',rows:databaseRecords(rows,'result')});
   }
   if(path==='/v1/projects') return reply({rows:await db().query(
     'SELECT id,slug,created_at,archived_at FROM projects ORDER BY id LIMIT 1000',[]),limit:1000});

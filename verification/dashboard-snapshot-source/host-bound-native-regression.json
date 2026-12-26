@@ -1,0 +1,19 @@
+{
+  "head": "db1bcba1cf0794a03d5490b7b473c0b172ee2550",
+  "node_sha256": "86fc4785327db5f5c7558dc6156c543b433c313e813a222e088086222ab4afa6",
+  "results": {
+    "baseline": {
+      "elapsed_s": 0.469,
+      "exit": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "eeb775f120ba30f354af1ea783c3d7bf579087fa1199dbe4b989581d0dba26e5"
+    },
+    "candidate": {
+      "elapsed_s": 0.422,
+      "exit": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "eeb775f120ba30f354af1ea783c3d7bf579087fa1199dbe4b989581d0dba26e5"
+    }
+  },
+  "scope": "existing listener integration synthetic fake adapters only, pinned Windows Node and 67 verified cached package archives, clean process env, no production or credentials"
+}
