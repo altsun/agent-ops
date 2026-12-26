@@ -1,5 +1,10 @@
 # Stage 4B offline probe child environment isolation
 
+**Current integrated replay:** see [STACK-RECONCILIATION.md](STACK-RECONCILIATION.md)
+for exact baselines and current commands. The source pins and receipts below
+document their historical single-change scopes; replay those with the
+corresponding historical source and verifier revision.
+
 Risk L3: environment isolation of a verification harness, no application or deployment change. Base db1bcba1cf0794a03d5490b7b473c0b172ee2550. The old harness copied arbitrary parent variables to the local pytest child except a short denylist. The candidate reads only five explicit POSIX runtime configuration keys, assigns isolated home/temp paths in the new output directory, and reconstructs the required fixture keys. Existing preflight, exact checkout, argv, test selection, result gate and database fixture are unchanged. No actual credential value read or tested.
 
 ## Invariants, verification and limits
@@ -20,3 +25,43 @@ First attempt pytest passed (22.84 s), but external receipt printing failed beca
 Semgrep CE 1.188.0, same pinned 555 rule files, isolated comparison of one original/modified harness file. Before and after seven raw findings with the same rule-count multiset, no parse diagnostic; the subprocess audit still fires. This is mitigation of arbitrary environment forwarding, NOT suppression or adjudication of remaining scanner findings. Before SHA256 34c43bae906b0e86c230e7f96a63ad341a00979ecb40aa2f72cbe57a843b6fad; candidate SHA256 5fa50d1d307bce3c42d2c256023a4a7e819a75f3aee016d0af9b1f14264a0912.
 
 Scope limits: caller-provided values of five allowlisted configuration keys are not authenticated. The checker does not evaluate other subprocess paths, XML parsing, or whole-system security. No production, live credential, external database, paid API, whole-repository security conclusion, or release attestation. Hosted CI and independent exact-head review remain separate.
+
+## Short private temporary directory follow-up
+
+The exact prior reviewed head `d2b901da4845e4b811d89c10d23e5cd462c05875`
+derived all three child temp variables from the user-selected output directory.
+The existing PostgreSQL fixture adds a temporary directory and socket
+filename beneath that path, so a long output directory can exceed a local
+Unix socket path bound. The correction keeps the output and home directories
+unchanged, creates a new private temporary directory with an explicit short
+POSIX base (`/tmp`), passes it through the existing allowlisted environment,
+and cleans it after the child completes or its launch fails. Ambient temp
+variables remain excluded. This assumes a usable local POSIX `/tmp` and the
+existing non-root preflight; it is not a general filesystem sandbox.
+
+Run from a byte-preserving checkout with the exact prior source object:
+
+```sh
+git show d2b901da4845e4b811d89c10d23e5cd462c05875:scripts/stage4b_load_probe.py > /tmp/pr125-baseline.py
+python3 -B verification/stage4b-probe-env/check_short_temp.py --baseline /tmp/pr125-baseline.py
+python3 -O -B verification/stage4b-probe-env/check_short_temp.py --baseline /tmp/pr125-baseline.py
+python3 -B verification/stage4b-probe-env/check.py
+python3 -O -B verification/stage4b-probe-env/check.py
+```
+
+Observed on Python 3.12.16 POSIX: 256 bounded output-path cases and 1,024
+negative controls, independent exact environment oracle, actual nested
+temporary-directory paths of 203 bytes on the old source and 58 bytes on
+the candidate, mode 0700 and cleanup after normal and simulated failed
+spawn, using the real wrapper with synthetic process/JUnit/metrics fixtures.
+Both modes returned the same structured result; the prior 32,768 environment
+cases, five negatives and synthetic child/main controls passed in both modes.
+The definition-source comparison admits exactly the two changed definitions
+(`build_probe_env` and `main`); the JUnit parser and gate predicate are
+byte-identical. The unchanged historical JUnit verifier was also replayed
+against its exact prior baseline and reviewed head: 3,770 identity worlds,
+144 gate worlds, 41 parser cases, and 17 negatives, normal/-O identical.
+That historical evidence remains scoped to those original source bytes. Native PostgreSQL and real Unix socket binding were not executed
+for this follow-up (unavailable local binaries and sandbox socket restriction).
+The observed filesystem path lengths are not a claimed database or general
+socket-compatibility PASS. No live DB, provider or private project was used.

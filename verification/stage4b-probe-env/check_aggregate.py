@@ -14,8 +14,8 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "scripts/stage4b_load_probe.py"
-PARENT_SHA = "853227b2c8e8947a3f3d25126d97b111e1bb7a3ec52908140862807c5f7cb0fd"
-CANDIDATE_SHA = "467ae4ab5884aa43f5e1e817951e68173ff1f7c9d379153a4c659ac92976a8f4"
+PARENT_SHA = "ce1e4a63641587f022596713d6491d84bafbd2e4b8cb26052ebad57f8c5aadf8"
+CANDIDATE_SHA = "236e2b3a079bc94e6ac661cfec5be89afb4d9ad4dfbf50ece7a9ef028b9c5fcf"
 STATUSES = ("passed", "failure", "error", "skipped")
 KEYS = ("tests", "failures", "errors", "skipped")
 NAMES = ("test_stage4b_probe", "test_postgresql_revoke_over_legacy_cap")

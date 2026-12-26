@@ -3,6 +3,7 @@ import itertools
 import json
 import os
 import runpy
+import stat
 import subprocess
 import sys
 import tempfile
@@ -34,9 +35,9 @@ class Tracked(Mapping):
     def __len__(self):
         return len(self.values)
 
-def oracle(values,repo,out,events,samples):
+def oracle(values,repo,out,temp,events,samples):
     home=str(out/"probe-home")
-    temp=str(out/"probe-tmp")
+    temp=str(temp)
     wanted={"PATH":values.get("PATH",os.defpath),
             "HOME":home,"XDG_CONFIG_HOME":home+"/config","XDG_DATA_HOME":home+"/data",
             "XDG_CACHE_HOME":home+"/cache","XDG_STATE_HOME":home+"/state",
@@ -57,20 +58,21 @@ def main():
     build=scope["build_probe_env"]
     repo=Path("/synthetic/repo")
     out=Path("/synthetic/out")
+    temp=Path("/tmp/ao4b-synthetic")
     keys=sorted(ALLOW|DENY)
     count=0
     for bits in itertools.product((False,True),repeat=len(keys)):
         values={key:"synthetic-"+key for key,bit in zip(keys,bits) if bit}
         for events,samples in itertools.product((10001,100000),(2,50)):
             source=Tracked(values)
-            actual=build(source,repo,out,events,samples)
-            wanted=oracle(values,repo,out,events,samples)
+            actual=build(source,repo,out,temp,events,samples)
+            wanted=oracle(values,repo,out,temp,events,samples)
             compare(actual,wanted)
             require(source.reads<=ALLOW,"read scope")
             count+=1
     require(count==32768,"non-vacuity")
     values={key:"synthetic-"+key for key in keys}
-    wanted=oracle(values,repo,out,10001,2)
+    wanted=oracle(values,repo,out,temp,10001,2)
     controls=[({**wanted,"SYNTHETIC_UNRELATED":"fixture"},"key set"),
               ({**wanted,"HOME":"fixture"},"value projection"),
               ({**wanted,"PYTHONPATH":"fixture"},"value projection"),
@@ -88,9 +90,9 @@ def main():
     with tempfile.TemporaryDirectory() as temporary:
         r=Path(temporary)/"repo";r.mkdir()
         o=Path(temporary)/"out";o.mkdir()
-        (o/"probe-home").mkdir();(o/"probe-tmp").mkdir()
+        (o/"probe-home").mkdir(); t=Path(temporary)/"private-tmp"; t.mkdir(mode=0o700)
         synthetic={"PATH":os.defpath,"SYNTHETIC_UNRELATED":"fixture-not-a-secret"}
-        env=build(Tracked(synthetic),r,o,10001,2)
+        env=build(Tracked(synthetic),r,o,t,10001,2)
         got=subprocess.run([sys.executable,"-I","-c",
              "import json,os; print(json.dumps(sorted(os.environ)))"],
              env=env,cwd=r,check=True,capture_output=True,text=True,timeout=10)
@@ -102,13 +104,19 @@ def main():
     for aggregate_ok in (True, False):
         with tempfile.TemporaryDirectory() as temporary:
             r=Path(temporary)/"repo";r.mkdir()
-            o=Path(temporary)/"out"
+            o=Path(temporary)/("output-"+("x"*80))
             seen=[]
+            temp_paths=[]
             values={"PATH":os.defpath,"SYNTHETIC_UNRELATED":"fixture"}
             def fake_process(command,**kw):
-                compare(kw["env"],oracle(values,r,o,10001,2))
+                child_temp=Path(kw["env"]["TMPDIR"])
+                compare(kw["env"],oracle(values,r,o,child_temp,10001,2))
                 require(kw["cwd"]==r and not kw.get("shell",False),"child invocation")
-                require((o/"probe-home").is_dir() and (o/"probe-tmp").is_dir(),"isolated dirs")
+                require((o/"probe-home").is_dir() and child_temp.is_dir(),"isolated dirs")
+                require(child_temp.parent==Path("/tmp") and child_temp.name.startswith("ao4b-") and
+                        len(os.fsencode(child_temp)) <= 32 and o not in child_temp.parents and
+                        stat.S_IMODE(child_temp.stat().st_mode)==0o700,"private short child temp")
+                temp_paths.append(child_temp)
                 failures = "0" if aggregate_ok else "1"
                 (o/"junit.xml").write_text(f"<testsuite tests='1' failures='{failures}' errors='0' skipped='0'><testcase name='test_stage4b_probe' time='0'/></testsuite>")
                 (o/"metrics.json").write_text('{"complete":true}')
@@ -125,6 +133,7 @@ def main():
                                            "--output",str(o),"--events","10001","--samples","2","--probe-only"]):
                     code=fn()
             require(code==(0 if aggregate_ok else 1) and seen==[True],"main wrapper result")
+            require(len(temp_paths)==1 and not temp_paths[0].exists(),"child temporary cleanup")
             receipt=json.loads((o/"run.json").read_text())
             require(receipt["verified"] is aggregate_ok and receipt["junit_error"]==(None if aggregate_ok else "junit_aggregate"),
                     "main result receipt")

@@ -1,5 +1,10 @@
 # Stage 4B JUnit aggregate consistency
 
+**Current integrated replay:** see [STACK-RECONCILIATION.md](STACK-RECONCILIATION.md)
+for exact baselines and current commands. The source pins and receipts below
+document their historical single-change scopes; replay those with the
+corresponding historical source and verifier revision.
+
 Risk **L3**, verification-evidence integrity only. Parent #125 exact
 `d2b901da4845e4b811d89c10d23e5cd462c05875`. The formerly admitted
 identity-correct synthetic reports did not require consistent summary

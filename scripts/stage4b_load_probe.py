@@ -16,6 +16,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
@@ -133,12 +134,12 @@ def verification_passed(code, cases, expected, complete):
             and all(c['result'] == 'passed' for c in cases) and complete is True)
 
 
-def build_probe_env(source, repo, out, events, samples):
+def build_probe_env(source, repo, out, temp, events, samples):
     """Return a minimal POSIX child environment, without forwarding arbitrary variables."""
     env = {key: source[key] for key in ('PATH', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TZ')
            if key in source}
     env.setdefault('PATH', os.defpath)
-    home, temp = out / 'probe-home', out / 'probe-tmp'
+    home = out / 'probe-home'
     env.update(HOME=str(home), XDG_CONFIG_HOME=str(home / 'config'),
                XDG_DATA_HOME=str(home / 'data'), XDG_CACHE_HOME=str(home / 'cache'),
                XDG_STATE_HOME=str(home / 'state'), TMPDIR=str(temp),
@@ -254,8 +255,6 @@ def main():
         raise SystemExit('Output must be outside the disposable checkout.')
     out.mkdir(parents=True, exist_ok=False)
     (out / 'probe-home').mkdir()
-    (out / 'probe-tmp').mkdir()
-    env = build_probe_env(os.environ, repo, out, args.events, args.samples)
     targets = ([] if args.probe_only else [ORIGINAL]) + [
         str(Path(__file__).resolve()) + '::test_stage4b_probe']
     command = [sys.executable, '-m', 'pytest', '-q', '-s', '-rs',
@@ -265,15 +264,19 @@ def main():
             'platform': platform.platform(), 'cpu_count': os.cpu_count(), 'command': command}
     save_json(out / 'run.json', meta)
     print(f'Running isolated tests: {args.events} events. Output: {out}', flush=True)
-    with (out / 'pytest.log').open('w', encoding='utf-8') as log:
-        proc = subprocess.Popen(command, cwd=repo, env=env, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, text=True, bufsize=1)
-        assert proc.stdout is not None
-        for line in proc.stdout:
-            log.write(line)
-            log.flush()
-            print(line, end='', flush=True)
-        code = proc.wait()
+    # PostgreSQL uses Unix socket paths beneath the child's temporary directory.
+    # Do not inherit TMPDIR or derive this path from an arbitrarily long output path.
+    with tempfile.TemporaryDirectory(prefix='ao4b-', dir='/tmp') as temporary:
+        env = build_probe_env(os.environ, repo, out, Path(temporary), args.events, args.samples)
+        with (out / 'pytest.log').open('w', encoding='utf-8') as log:
+            proc = subprocess.Popen(command, cwd=repo, env=env, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, text=True, bufsize=1)
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                log.write(line)
+                log.flush()
+                print(line, end='', flush=True)
+            code = proc.wait()
     junit_error = None
     try:
         cases = read_junit_cases(out / 'junit.xml', [target.rsplit('::', 1)[-1] for target in targets])
