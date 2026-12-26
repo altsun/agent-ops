@@ -41,6 +41,23 @@ def _node_supports_zstd(node: str) -> bool:
 requires_node = pytest.mark.skipif(_node() is None, reason="Node is required for the DSH reader")
 
 
+
+@requires_node
+def test_dsh_reader_input_bound_verifier() -> None:
+    node = _node()
+    assert node is not None
+    checker = Path(__file__).resolve().parents[1] / "verification/dsh-reader-input-bound/check.mjs"
+    result = subprocess.run(
+        [node, str(checker)], capture_output=True, timeout=30, check=False,
+    )
+    assert result.returncode == 0, result.stderr.decode("utf-8", "replace")
+    receipt = json.loads(result.stdout)
+    assert receipt["worlds"] == {"total": 2560, "accepted": 12, "refused": 2548}
+    assert receipt["mutants"] == 8
+    assert receipt["faultControls"] == 8
+    assert receipt["flagControls"] == 8
+
+
 def _manifest(directory: Path, *, billing: str = "api_metered") -> None:
     manifest = {
         "schema_version": 1,

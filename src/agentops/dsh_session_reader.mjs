@@ -1,9 +1,8 @@
 // Read one DeepSeek Harness v4 session log and emit only allowlisted usage metadata.
 // Raw message, prompt, response, tool, and attachment content never reaches stdout.
-import { readFileSync, statSync } from 'node:fs'
+import { readBoundedSession, SessionInputError } from './dsh_reader_input.mjs'
 import * as zlib from 'node:zlib'
 
-const MAX_COMPRESSED_BYTES = 256 * 1024 * 1024
 const MAX_DECOMPRESSED_BYTES = 512 * 1024 * 1024
 const MAX_STRING = 256
 
@@ -17,11 +16,9 @@ if (typeof file !== 'string' || file.length === 0) fail('usage', 64)
 
 let raw
 try {
-  const stat = statSync(file)
-  if (!stat.isFile()) fail('session_not_file')
-  if (stat.size > MAX_COMPRESSED_BYTES) fail('session_too_large', 4)
-  raw = readFileSync(file)
-} catch {
+  raw = readBoundedSession(file)
+} catch (error) {
+  if (error instanceof SessionInputError) fail(error.code, error.exitCode)
   fail('session_unreadable', 3)
 }
 
