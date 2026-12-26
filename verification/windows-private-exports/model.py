@@ -1,6 +1,10 @@
 """Bounded exhaustive policy and publication model. Not a Win32 execution."""
 from __future__ import annotations
 
+# Assertions are part of this standalone verification contract.
+if not __debug__:
+    raise SystemExit("Verification requires assertions; rerun without Python optimization.")
+
 import ast
 import itertools
 import sys

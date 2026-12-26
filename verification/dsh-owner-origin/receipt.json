@@ -1,0 +1,34 @@
+{
+  "admission": {
+    "accepted": 48,
+    "mismatch": 0,
+    "rejected": 4752
+  },
+  "baseline_sha256": "b260f1653d77d89f0428192ea6f03af257d5ba7d0c6a560dcb0914637b189d89",
+  "diagnostic_controls": {
+    "cases": 32,
+    "mismatch": 0
+  },
+  "malformed_redirect_control": true,
+  "mutations": {
+    "host": true,
+    "initial_normalization": true,
+    "log_redaction": true,
+    "port": true,
+    "redirect": true,
+    "redirect_budget": true,
+    "rpc_redirect": true,
+    "token": true
+  },
+  "prepared_origin_controls": 2,
+  "redirect": {
+    "cases": 159,
+    "mismatch": 0,
+    "passed_paths": 16,
+    "refused_paths": 143
+  },
+  "rpc_refusal": true,
+  "scope": "bounded literal IP/port/token and mocked HTTP requests only; no real DSH, socket, DNS, credentials or service identity",
+  "source_sha256": "4b3d5d8c558b78a65cb0134b8724c4c413e3a50ed77f3417e996b74c53c04b90",
+  "unchanged_launch_functions": 2
+}

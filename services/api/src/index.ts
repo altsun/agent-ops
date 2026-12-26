@@ -1,6 +1,8 @@
 import {makeDashboardAdmission} from './dashboard-admission.mjs';
 import eventValidator from './validation/telemetry-event.cjs';
 import requestValidator from './validation/ingest-request.cjs';
+import responseValidator from './validation/ingest-response.cjs';
+import {databaseIngestResults} from './database-result.js';
 import dashboardValidator from './validation/dashboard-response.cjs';
 import {costReport, dashboardQuery, dashboardReport, neonDashboardDatabase, neonDatabase, type Database, type Group, type Row} from './database.js';
 import {DASHBOARD_PREFIX, DASHBOARD_SCOPE, DASHBOARD_TIMEZONE,
@@ -151,10 +153,12 @@ export function createHandler(database?: Database, clock: () => Date = () => new
           const rows=await db().query('SELECT ingest_events($1::jsonb,$2::uuid,$3::boolean,$4::boolean) AS results',
             [JSON.stringify(valid),key.device_id,key.scopes.includes('projects:register'),
               env.ENVIRONMENT==='test']);
-          results.push(...rows[0]!.results as Row[]);
+          results.push(...databaseIngestResults(rows,valid.map(event=>event.event_id)));
         }
-        return json({schema_version:1,batch_id:batch.batch_id,
-          received_at:new Date().toISOString(),results});
+        const response={schema_version:1,batch_id:batch.batch_id,
+          received_at:new Date().toISOString(),results};
+        if(!responseValidator(response)) throw Error('database_result_contract');
+        return json(response);
       }
       if(request.method==='GET' && ['/v1/costs','/v1/usage'].includes(url.pathname)) {
         if(!key.scopes.includes('reports:read')) return json({code:'forbidden'},403);

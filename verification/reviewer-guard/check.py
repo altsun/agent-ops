@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+# Assertions are part of this standalone verification contract.
+if not __debug__:
+    raise SystemExit("Verification requires assertions; rerun without Python optimization.")
+
 import importlib
 import itertools
 import sys

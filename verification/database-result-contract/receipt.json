@@ -1,0 +1,48 @@
+{
+  "base": "5e4b444f7eac256b2a12e030945c561c7d1f553e",
+  "baseline_regression_groups_failed": 3,
+  "canonical_uuid_real_db_positive": true,
+  "ingest": {
+    "accepted": 10,
+    "cases": 8205,
+    "mismatch": 0,
+    "rejected": 8195
+  },
+  "isolated_postgres": {
+    "log_sha256": "2f2e07fd73c0f6a848ba6f533488b4eeacc5924e22283b483662119de2abd553",
+    "passed": 67,
+    "skipped": 0,
+    "version": "17.12"
+  },
+  "mutants": {
+    "array_member": 4,
+    "canonical_expected": 3,
+    "event_identity": 117,
+    "extra_field": 4,
+    "object_shape": 16,
+    "row_count": 5
+  },
+  "native_vitest": {
+    "passed": 41,
+    "skipped": 26
+  },
+  "responseSchema": {
+    "accepted": 12,
+    "cases": 74,
+    "historical_missing_code_controls": 2,
+    "rejected": 62,
+    "unchanged_other_validators": 12
+  },
+  "runtime": [
+    "v24.22.3 native Windows",
+    "v22.24.0 Linux isolated"
+  ],
+  "scalar": {
+    "accepted": 8,
+    "cases": 220,
+    "mismatch": 0,
+    "rejected": 212
+  },
+  "scope": "Finite JSON row/cardinality/identity admit plus schema controls; actual mock/isolated DB only.",
+  "typecheck": "pass both"
+}

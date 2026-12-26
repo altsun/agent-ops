@@ -21,6 +21,43 @@ BLOBS = {
 }
 
 
+
+_CHILD_ENV = None
+
+
+def child_environment(parent, data, temp):
+    # PATH and platform runtime values are trusted prerequisites, not credentials.
+    keep=('PATH','SYSTEMROOT','WINDIR','SYSTEMDRIVE','COMSPEC','PATHEXT',
+          'OS','PROCESSOR_ARCHITECTURE','LANG','LC_ALL','LC_CTYPE')
+    env={name:parent[name] for name in keep if name in parent}
+    # Runtime caches must not enter the fixture journal. Only the two
+    # storage locator variables point to the synthetic data directory.
+    env.update(LOCALAPPDATA=str(data),XDG_DATA_HOME=str(data))
+    env.update({name:str(temp) for name in (
+        'HOME','USERPROFILE','APPDATA','XDG_CONFIG_HOME','XDG_CACHE_HOME',
+        'XDG_STATE_HOME','TEMP','TMP','TMPDIR')})
+    # Explicitly preserve the preview helper's offline Git policy.
+    env.update(GIT_CONFIG_NOSYSTEM='1',GIT_CONFIG_GLOBAL=os.devnull,
+               GIT_ATTR_NOSYSTEM='1',GIT_ALLOW_PROTOCOL='',GIT_NO_LAZY_FETCH='1',
+               GIT_TERMINAL_PROMPT='0',GIT_OPTIONAL_LOCKS='0',GIT_CONFIG_COUNT='2',
+               GIT_CONFIG_KEY_0='core.fsmonitor',GIT_CONFIG_VALUE_0='false',
+               GIT_CONFIG_KEY_1='core.untrackedCache',GIT_CONFIG_VALUE_1='false')
+    env.update(POWERSHELL_TELEMETRY_OPTOUT='1',POWERSHELL_UPDATECHECK='Off')
+    return env
+
+
+def child_run(*args, **kwargs):
+    if _CHILD_ENV is None or 'env' in kwargs:
+        raise RuntimeError('child_environment_required')
+    return subprocess.run(*args, env=dict(_CHILD_ENV), **kwargs)
+
+
+def child_check_output(*args, **kwargs):
+    if _CHILD_ENV is None or 'env' in kwargs:
+        raise RuntimeError('child_environment_required')
+    return subprocess.check_output(*args, env=dict(_CHILD_ENV), **kwargs)
+
+
 def put(root, rel, text):
     p = root / rel
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -29,7 +66,7 @@ def put(root, rel, text):
 
 
 def git(source, *args):
-    return subprocess.run(["git", "-C", str(source), *args], check=True,
+    return child_run(["git", "-C", str(source), *args], check=True,
                           capture_output=True, text=True).stdout.strip()
 
 
@@ -92,6 +129,9 @@ def model_check_upgrade(preview):
 
 
 def main():
+    global _CHILD_ENV
+    if not __debug__:
+        raise RuntimeError("verification requires assertions enabled")
     parser = argparse.ArgumentParser()
     parser.add_argument("--reference-catalog", type=Path, required=True)
     parser.add_argument("--upgrade-reference-catalog", type=Path, required=True,
@@ -108,6 +148,9 @@ def main():
             folder.mkdir()
         os.environ["XDG_DATA_HOME"] = str(data)
         os.environ["LOCALAPPDATA"] = str(data)
+        temp = base / "child-temp"
+        temp.mkdir()
+        _CHILD_ENV = child_environment(os.environ, data, temp)
         for rel, expected in BLOBS.items():
             raw = (args.reference_catalog / rel).read_bytes()
             if rel != "catalog/rules/core/verification.md":
@@ -253,7 +296,7 @@ def main():
         # Deliberately do not pass -B: the direct helper must enforce read-only imports.
         cmd = [sys.executable, "-I", str(HERE / "preview_shared_verification.py"),
                "--catalog", str(source), "--expected-commit", target2, "--include-diff", "--", *map(str, paths)]
-        run = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
+        run = child_run(cmd, capture_output=True, text=True, timeout=90)
         assert run.returncode == 2, (run.returncode, run.stdout, run.stderr)
         results = {Path(r["project"]).name: r for r in json.loads(run.stdout)["projects"]}
         expected = {"pinned": ("rule_update_preview", None), "unpinned": ("rule_update_preview", None),
@@ -312,11 +355,11 @@ def main():
         print("PASS byte-for-byte inventory: all project files, catalog files and recovery journal unchanged")
         bad = cmd.copy()
         bad[bad.index("--expected-commit") + 1] = "0" * 40
-        rr = subprocess.run(bad, capture_output=True, text=True, timeout=90)
+        rr = child_run(bad, capture_output=True, text=True, timeout=90)
         assert rr.returncode == 1 and json.loads(rr.stdout)["fatal"] == "catalog_head_mismatch"
         print("PASS negative control: wrong catalog HEAD rejected")
         dirty = put(source, "catalog/rules/core/coding.md", "# Dirty synthetic catalog\n")
-        rr = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
+        rr = child_run(cmd, capture_output=True, text=True, timeout=90)
         assert rr.returncode == 1 and json.loads(rr.stdout)["fatal"] == "catalog_dirty"
         git(source, "restore", "--", dirty.relative_to(source).as_posix())
         assert catalog_before == tree(source) or git(source, "status", "--porcelain") == ""
@@ -342,7 +385,7 @@ def main():
                 audit.write_text("\n".join("(Get-Acl -LiteralPath " + quote(path) + ").Sddl"
                                             for path in acl_paths), encoding="utf-8")
                 ps_command = [str(args.powershell), "-NoProfile", "-File"]
-                acl_before = subprocess.check_output([*ps_command, str(audit)], timeout=30)
+                acl_before = child_check_output([*ps_command, str(audit)], timeout=30)
                 assert len(acl_before.splitlines()) == len(acl_paths)
             for preference, expected_rc in itertools.product(("$false", "$true"), (0, 1, 2)):
                 selected = (pinned, current) if expected_rc == 0 else (optout_missing,)
@@ -356,7 +399,7 @@ def main():
                     "$rc = $LASTEXITCODE\n" +
                     "if ($PSNativeCommandUseErrorActionPreference -ne " + preference +
                     ") { throw 'Native preference changed in caller' }\nexit $rc\n", encoding="utf-8")
-                pp = subprocess.run([str(args.powershell), "-NoProfile", "-File", str(ps)],
+                pp = child_run([str(args.powershell), "-NoProfile", "-File", str(ps)],
                                     capture_output=True, text=True, timeout=90)
                 assert pp.returncode == expected_rc, (preference, expected_rc, pp.stdout, pp.stderr)
                 output = json.loads(pp.stdout)
@@ -369,16 +412,16 @@ def main():
             print("PASS PowerShell entrypoint: all exit statuses with both caller preferences")
             assert before == {p.name: tree(p) for p in paths} and journal_before == tree(data) and git(source, "status", "--porcelain") == ""
             if sys.platform == "win32":
-                assert subprocess.check_output([*ps_command, str(audit)], timeout=30) == acl_before
+                assert child_check_output([*ps_command, str(audit)], timeout=30) == acl_before
                 link = base / "fixture-project-junction"
                 mk_junction = base / "make-fixture-junction.ps1"
                 mk_junction.write_text("$ErrorActionPreference = 'Stop'\nNew-Item -ItemType Junction -Path "
                                        + quote(link) + " -Target " + quote(pinned)
                                        + " | Out-Null\n", encoding="utf-8")
-                subprocess.run([*ps_command, str(mk_junction)], check=True, timeout=30)
+                child_run([*ps_command, str(mk_junction)], check=True, timeout=30)
                 assert link.is_junction() and link.resolve() == pinned
                 try:
-                    link_run = subprocess.run([sys.executable, "-I", "-B",
+                    link_run = child_run([sys.executable, "-I", "-B",
                                                str(HERE / "preview_shared_verification.py"), "--catalog",
                                                str(source), "--expected-commit", target2, "--", str(link)],
                                               capture_output=True, text=True, timeout=90)
@@ -418,7 +461,7 @@ def main():
         assert preview.blob_id(new_rule) == "602d23439274c945c731b8397d90ca74af8e62cf"
         put(source, preview.RULE_PATH, new_rule.decode("utf-8"))
         upgraded_catalog = commit(source)
-        missing = subprocess.run(["git", "-C", str(source), "cat-file", "-e",
+        missing = child_run(["git", "-C", str(source), "cat-file", "-e",
                                   unknown_commit + "^{commit}"], capture_output=True, timeout=20)
         assert missing.returncode != 0
         assert git(source, "ls-tree", old, "--", preview.RULE_PATH) == ""
@@ -430,7 +473,7 @@ def main():
         cmd2 = [sys.executable, "-I", "-B", str(HERE / "preview_shared_verification.py"),
                 "--catalog", str(source), "--expected-commit", upgraded_catalog,
                 "--include-diff", "--", *map(str, upgrade_paths)]
-        run = subprocess.run(cmd2, capture_output=True, text=True, timeout=90)
+        run = child_run(cmd2, capture_output=True, text=True, timeout=90)
         assert run.returncode == 2, (run.returncode, run.stdout, run.stderr)
         reports = json.loads(run.stdout)["projects"]
         r_clean, r_drift, r_other, r_manual, r_baseline, r_first, r_missing = reports
