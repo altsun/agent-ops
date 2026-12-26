@@ -13,8 +13,10 @@ import os
 import platform
 import re
 import shutil
+import stat
 import subprocess
 import sys
+import tempfile
 import time
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
@@ -132,6 +134,84 @@ def verification_passed(code, cases, expected, complete):
             and all(c['result'] == 'passed' for c in cases) and complete is True)
 
 
+def build_probe_env(source, repo, out, temp, events, samples):
+    """Return a minimal POSIX child environment, without forwarding arbitrary variables."""
+    env = {key: source[key] for key in ('PATH', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TZ')
+           if key in source}
+    env.setdefault('PATH', os.defpath)
+    home = out / 'probe-home'
+    env.update(HOME=str(home), XDG_CONFIG_HOME=str(home / 'config'),
+               XDG_DATA_HOME=str(home / 'data'), XDG_CACHE_HOME=str(home / 'cache'),
+               XDG_STATE_HOME=str(home / 'state'), TMPDIR=str(temp),
+               TMP=str(temp), TEMP=str(temp),
+               AGENTOPS_STAGE4B_LOAD_EVENTS=str(events),
+               STAGE4B_PROBE_OUTPUT=str(out), STAGE4B_PROBE_SAMPLES=str(samples),
+               PYTHONPATH=os.pathsep.join([str(repo / 'tests'), str(repo / 'src')]),
+               PYTEST_DISABLE_PLUGIN_AUTOLOAD='1')
+    return env
+
+
+
+JUNIT_MAX_BYTES = 2 * 1024 * 1024
+
+
+class _JUnitTreeBuilder(ET.TreeBuilder):
+    def doctype(self, name, pubid, system):
+        raise ValueError('junit_doctype')
+
+
+def read_junit_cases(path, expected_names):
+    # Pytest writes an isolated UTF-8 report. Accept exactly the selected
+    # test identities, not merely a matching count of passing cases.
+    expected = tuple(expected_names)
+    if not 1 <= len(expected) <= 2 or len(set(expected)) != len(expected):
+        raise ValueError('junit_expected_identity')
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, 'rb') as stream:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                raise ValueError('junit_invalid_file')
+            raw = stream.read(JUNIT_MAX_BYTES + 1)
+    except OSError as exc:
+        raise ValueError('junit_invalid_file') from exc
+    if len(raw) > JUNIT_MAX_BYTES:
+        raise ValueError('junit_size')
+    try:
+        text = raw.decode('utf-8', 'strict')
+        root = ET.fromstring(text, parser=ET.XMLParser(target=_JUnitTreeBuilder()))
+    except (UnicodeError, ET.ParseError) as exc:
+        raise ValueError('junit_invalid_xml') from exc
+    if root.tag == 'testsuite':
+        suites = [root]
+    elif root.tag == 'testsuites':
+        suites = root.findall('testsuite')
+        if not suites or len(suites) != len(root):
+            raise ValueError('junit_schema')
+    else:
+        raise ValueError('junit_schema')
+    nodes = [node for suite in suites for node in suite.findall('testcase')]
+    if len(nodes) != sum(1 for _ in root.iter('testcase')):
+        raise ValueError('junit_schema')
+    names = [node.get('name') for node in nodes]
+    if len(names) != len(expected) or len(set(names)) != len(names) or set(names) != set(expected):
+        raise ValueError('junit_case_identity')
+    result = []
+    for node in nodes:
+        states = [child.tag for child in node if child.tag in ('failure', 'error', 'skipped')]
+        descendants = [child.tag for child in node.iter() if child is not node and child.tag in ('failure', 'error', 'skipped')]
+        if len(states) != len(descendants) or len(states) > 1:
+            raise ValueError('junit_case_state')
+        seconds = node.get('time')
+        try:
+            if seconds is None or not math.isfinite(float(seconds)) or float(seconds) < 0:
+                raise ValueError('junit_case_time')
+        except (TypeError, ValueError) as exc:
+            raise ValueError('junit_case_time') from exc
+        result.append({'name': node.get('name'), 'result': states[0] if states else 'passed',
+                       'seconds': seconds})
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--repo', type=Path, required=True)
@@ -146,12 +226,7 @@ def main():
     if out == repo or repo in out.parents:
         raise SystemExit('Output must be outside the disposable checkout.')
     out.mkdir(parents=True, exist_ok=False)
-    env = {k: v for k, v in os.environ.items() if not k.startswith('PG')
-           and k not in ('DATABASE_URL', 'PYTEST_ADDOPTS', 'PYTHONPATH')}
-    env.update(AGENTOPS_STAGE4B_LOAD_EVENTS=str(args.events),
-               STAGE4B_PROBE_OUTPUT=str(out), STAGE4B_PROBE_SAMPLES=str(args.samples),
-               PYTHONPATH=os.pathsep.join([str(repo / 'tests'), str(repo / 'src')]),
-               PYTEST_DISABLE_PLUGIN_AUTOLOAD='1')
+    (out / 'probe-home').mkdir()
     targets = ([] if args.probe_only else [ORIGINAL]) + [
         str(Path(__file__).resolve()) + '::test_stage4b_probe']
     command = [sys.executable, '-m', 'pytest', '-q', '-s', '-rs',
@@ -161,27 +236,30 @@ def main():
             'platform': platform.platform(), 'cpu_count': os.cpu_count(), 'command': command}
     save_json(out / 'run.json', meta)
     print(f'Running isolated tests: {args.events} events. Output: {out}', flush=True)
-    with (out / 'pytest.log').open('w', encoding='utf-8') as log:
-        proc = subprocess.Popen(command, cwd=repo, env=env, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, text=True, bufsize=1)
-        assert proc.stdout is not None
-        for line in proc.stdout:
-            log.write(line)
-            log.flush()
-            print(line, end='', flush=True)
-        code = proc.wait()
-    cases = []
-    if (out / 'junit.xml').is_file():
-        root = ET.parse(out / 'junit.xml').getroot()
-        for case in root.iter('testcase'):
-            result = next((k for k in ('failure', 'error', 'skipped')
-                           if case.find(k) is not None), 'passed')
-            cases.append({'name': case.get('name'), 'result': result, 'seconds': case.get('time')})
+    # PostgreSQL uses Unix socket paths beneath the child's temporary directory.
+    # Do not inherit TMPDIR or derive this path from an arbitrarily long output path.
+    with tempfile.TemporaryDirectory(prefix='ao4b-', dir='/tmp') as temporary:
+        env = build_probe_env(os.environ, repo, out, Path(temporary), args.events, args.samples)
+        with (out / 'pytest.log').open('w', encoding='utf-8') as log:
+            proc = subprocess.Popen(command, cwd=repo, env=env, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, text=True, bufsize=1)
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                log.write(line)
+                log.flush()
+                print(line, end='', flush=True)
+            code = proc.wait()
+    junit_error = None
+    try:
+        cases = read_junit_cases(out / 'junit.xml', [target.rsplit('::', 1)[-1] for target in targets])
+    except ValueError as exc:
+        cases = []
+        junit_error = str(exc)
     expected = 1 if args.probe_only else 2
     complete = ((out / 'metrics.json').is_file()
                 and json.loads((out / 'metrics.json').read_text(encoding='utf-8')).get('complete'))
     ok = verification_passed(code, cases, expected, complete)
-    meta.update(pytest_exit_code=code, cases=cases, verified=ok,
+    meta.update(pytest_exit_code=code, cases=cases, verified=ok, junit_error=junit_error,
                 original_100k_verified=bool(ok and not args.probe_only and args.events == 100000))
     save_json(out / 'run.json', meta)
     return 0 if ok else 1
