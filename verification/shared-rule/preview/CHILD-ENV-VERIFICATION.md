@@ -23,3 +23,32 @@ python -I -B test_preview.py --reference-catalog <old-catalog> --upgrade-referen
 Baseline 21.80 seconds and candidate 23.36 seconds, both exit 0 with 44 PASS lines including native PowerShell acceptance, same stdout SHA-256 `b9c8f41553dd496b0e593f671c0476c88679f269ba9ba2585f775be27ce0626c`, empty stderr. Candidate actual optimized entrypoint refused as intended. Earlier candidate's actual journal-inventory control failed when PowerShell startup cache landed in the journal; separating fixture runtime home fixes the observed failure (no suppressed assertion). No global installation, private projects, real credentials or paid services.
 
 Limits: retained PATH/platform values remain trusted inputs; this is not a general process sandbox, full dataflow/security clearance, or provider scan. No actual production or deployment. See the original preview README for historical inputs and native wrapper limits.
+
+## Delivered checksum follow-up
+
+The prior exact PR head `950ae4667ff116cad605b179f556d0dcd5c26183`
+listed the baseline harness hash in `SHA256SUMS.txt`. Independently
+reconstructed all nine delivered artifacts from the exact Git blobs (their
+raw bytes and Git blob IDs matched); GNU `sha256sum -c SHA256SUMS.txt`
+returned exit 1 with only `test_preview.py` mismatching. The one manifest
+row now records the already-reviewed candidate SHA-256. No harness or
+historical receipt bytes changed.
+
+On an LF-preserving checkout:
+
+```sh
+cd verification/shared-rule/preview
+sha256sum -c SHA256SUMS.txt
+python3 -B check_delivery_manifest.py
+python3 -O -B check_delivery_manifest.py
+```
+
+Observed 9/9 GNU checksum matches, and the independent fixed-inventory
+Python oracle accepted the candidate and rejected 24 controls (nine digest
+and nine payload mutations, missing/duplicate/extra row, malformed spacing,
+missing terminal LF, and the exact historical harness digest) in both modes.
+The original child-environment verifier was rerun with its original exact
+baseline and candidate bytes: 8,192 mappings and ten controls passed,
+normal/-O identical. This follow-up verifies the historical nine named
+delivery artifacts only, not package signatures or all files of the checkout;
+the native preview harness was not rerun because its source is unchanged.
