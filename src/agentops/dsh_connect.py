@@ -440,23 +440,73 @@ def build_launch(
         if desktop is not None:
             return desktop
         if dsh_command.suffix.lower() in (".cmd", ".bat"):
-            command_line = subprocess.list2cmdline([str(dsh_command), *web_args])
-            comspec = os.environ.get("COMSPEC", "cmd.exe")
-            return LaunchCommand(
-                argv=(comspec, "/d", "/s", "/c", command_line), tree_kill=True
+            # Unknown shell wrappers are not equivalent to direct process argv.
+            # The supported Desktop wrapper is resolved above without a shell.
+            raise DshConnectError(
+                "Unsupported DSH shell wrapper. Select a native DSH executable "
+                "or a supported DeepSeek Harness Desktop installation."
             )
     return LaunchCommand(argv=(str(dsh_command), *web_args))
 
 
 def _redact(line: str) -> str:
+    # Never keep raw advertised HTTP URLs in diagnostic tails, even if malformed.
+    line = re.sub(r"https?://\S+", "<redacted-url>", line, flags=re.IGNORECASE)
     return _TOKEN_QUERY_RE.sub(r"\1<redacted>", line)
+
+
+def _local_origin(url: str) -> tuple[str, ipaddress.IPv4Address | ipaddress.IPv6Address, int]:
+    """Parse a literal IP origin without DNS, user information, or implicit redirects."""
+    if any(ord(char) <= 32 or ord(char) == 127 for char in url):
+        raise DshConnectError("DSH advertised an invalid local URL.")
+    try:
+        parsed = urlsplit(url)
+        if (
+            parsed.scheme not in ("http", "https")
+            or parsed.username is not None
+            or parsed.password is not None
+        ):
+            raise ValueError("invalid origin")
+        address = ipaddress.ip_address(parsed.hostname or "")
+        port = parsed.port if parsed.port is not None else (443 if parsed.scheme == "https" else 80)
+        if not 1 <= port <= 65535:
+            raise ValueError("invalid port")
+    except ValueError:
+        raise DshConnectError("DSH advertised an invalid local URL.") from None
+    return parsed.scheme, address, port
+
+
+def _admit_owner_url(url: str, expected_host: str, expected_port: int) -> str | None:
+    """Accept only token URLs on the selected local listener or literal loopback."""
+    try:
+        _, address, port = _local_origin(url)
+        parsed = urlsplit(url)
+        expected = ipaddress.ip_address(expected_host)
+        if address != expected and address not in (
+            ipaddress.ip_address("127.0.0.1"), ipaddress.ip_address("::1")
+        ):
+            return None
+        if expected_port != 0 and port != expected_port:
+            return None
+        tokens = parse_qs(parsed.query, keep_blank_values=True).get("token", [])
+        if len(tokens) != 1 or not tokens[0] or parsed.fragment:
+            return None
+    except (DshConnectError, ValueError):
+        return None
+    path = parsed.path or "/"
+    if not path.endswith("/"):
+        path += "/"
+    return urlunsplit((parsed.scheme, parsed.netloc, path, "", ""))
 
 
 class DshWebHost:
     """Own one ``dsh --profile web`` child, capturing its launch URL privately."""
 
-    def __init__(self, launch: LaunchCommand, *, startup_timeout: float = DEFAULT_STARTUP_TIMEOUT):
+    def __init__(self, launch: LaunchCommand, *, expected_host: str, expected_port: int,
+                 startup_timeout: float = DEFAULT_STARTUP_TIMEOUT):
         self.launch = launch
+        self.expected_host = expected_host
+        self.expected_port = expected_port
         self.startup_timeout = startup_timeout
         self.proc: subprocess.Popen[str] | None = None
         self.base_url: str | None = None
@@ -507,23 +557,15 @@ class DshWebHost:
         try:
             for raw in stream:
                 clean = _ANSI_RE.sub("", raw).rstrip("\r\n")
-                self._tail.append(_redact(clean[:600]))
+                self._tail.append(_redact(clean)[:600])
                 if self._ready.is_set():
                     continue
                 for match in _URL_RE.finditer(clean):
                     candidate = match.group(0).rstrip(".,;)")
-                    try:
-                        parsed = urlsplit(candidate)
-                    except ValueError:
+                    admitted = _admit_owner_url(candidate, self.expected_host, self.expected_port)
+                    if admitted is None:
                         continue
-                    if parsed.scheme not in ("http", "https"):
-                        continue
-                    if not parse_qs(parsed.query).get("token"):
-                        continue
-                    path = parsed.path or "/"
-                    if not path.endswith("/"):
-                        path += "/"
-                    self.base_url = urlunsplit((parsed.scheme, parsed.netloc, path, "", ""))
+                    self.base_url = admitted
                     self._token_url = candidate
                     self._ready.set()
                     break
@@ -606,6 +648,7 @@ def _rpc(client: httpx.Client, base_url: str, method: str, args: dict[str, Any])
             base_url + "api/" + method,
             json=message,
             headers={"Origin": _origin(base_url)},
+            follow_redirects=False,
         )
     except httpx.HTTPError:
         raise DshConnectError("Could not call the local DSH web API.") from None
@@ -632,12 +675,26 @@ def _rpc(client: httpx.Client, base_url: str, method: str, args: dict[str, Any])
 
 @contextmanager
 def _open_owner_client(token_url: str) -> Iterator[httpx.Client]:
+    origin = _local_origin(token_url)
     with httpx.Client(
-        follow_redirects=True,
+        follow_redirects=False,
         trust_env=False,
         timeout=httpx.Timeout(20.0),
     ) as client:
-        response = client.get(token_url)
+        try:
+            first = client.build_request("GET", token_url)
+            if _local_origin(str(first.url)) != origin:
+                raise DshConnectError("DSH owner login URL normalization changed its origin.")
+            response = client.send(first, follow_redirects=False)
+            for _ in range(5):
+                if not response.is_redirect:
+                    break
+                request = response.next_request
+                if request is None or _local_origin(str(request.url)) != origin:
+                    raise DshConnectError("DSH owner login attempted a different origin.")
+                response = client.send(request, follow_redirects=False)
+        except (httpx.HTTPError, httpx.InvalidURL, ValueError):
+            raise DshConnectError("Local DSH owner login request failed.") from None
         if response.status_code != 200:
             raise DshConnectError(
                 f"Local owner login with the launch token failed (HTTP {response.status_code})."
@@ -818,7 +875,8 @@ def run_dsh_qr(
         phone_overlay = prepare_phone_overlay(root)
         mirrored = mirror_desktop_workspaces(root)
         launch = build_launch(command, selected_host, port, patch=phone_overlay)
-        server = DshWebHost(launch, startup_timeout=startup_timeout)
+        server = DshWebHost(launch, expected_host=selected_host, expected_port=port,
+                            startup_timeout=startup_timeout)
         claim.retain = True
         try:
             with server:

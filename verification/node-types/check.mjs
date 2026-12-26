@@ -74,10 +74,50 @@ function jobLines(text, name) {
 }
 function checkWorkflow(text) {
   let firstSetupNode;
+  // Validate setup-node first: preserve the existing targeted negative-control
+  // reason even when a malformed setup-node step also affects another count.
+  for (const job of ['api-database', 'node-windows']) {
+    const lines = jobLines(text, job);
+    const setupNode = lines[lines.indexOf('    steps:') + 2];
+    assert.match(setupNode, /^      - uses: actions\/setup-node@[a-f0-9]{40} # v7\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/, 'setup-node must use a full commit pin with a stable v7 release label');
+    if (firstSetupNode === undefined) firstSetupNode = setupNode;
+    else assert.equal(setupNode, firstSetupNode, 'setup-node pins and release labels must agree');
+  }
+  // Every existing first-party checkout and uv setup in this CI workflow must
+  // pin a stable v7 release consistently. Exact release-to-SHA provenance is
+  // reviewed separately; the syntax check is not a signature verification.
+  const pinnedAction = (action, count) => {
+    const prefix = '      - uses: ' + action + '@';
+    const lines = normalize(text).split('\n').filter(l => l.includes('- uses: ' + action + '@'));
+    assert.equal(lines.length, count, action + ' step count');
+    for (const line of lines) {
+      assert.ok(line.startsWith(prefix), action + ' pin line shape');
+      assert.match(line.slice(prefix.length), /^[a-f0-9]{40} # v7\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/, action + ' requires full stable release pin');
+      assert.equal(line, lines[0], action + ' pins and release labels must agree');
+    }
+    return lines[0];
+  };
+  const checkout = pinnedAction('actions/checkout', 4);
+  const setupUv = pinnedAction('astral-sh/setup-uv', 2);
   for (const [job, os, tail] of [
     ['api-database', 'ubuntu-latest', [
+      "      - name: Bind the assigned PostgreSQL test port",
+      "        shell: bash",
+      "        env:",
+      "          POSTGRES_HOST_PORT: ${{ job.services.postgres.ports['5432'] }}",
+      "        run: |",
+      "          if [[ ! \"${POSTGRES_HOST_PORT:-}\" =~ ^[1-9][0-9]{0,4}$ ]] ||",
+      "             (( POSTGRES_HOST_PORT > 65535 )); then",
+      "            printf '%s\\n' 'Invalid PostgreSQL service port' >&2",
+      "            exit 1",
+      "          fi",
+      "          printf 'DATABASE_URL=postgresql://agentops:local-test-only@127.0.0.1:%s/agentops_test\\n' \"$POSTGRES_HOST_PORT\" >> \"$GITHUB_ENV\"",
       '      - uses: astral-sh/setup-uv@v7', '        with:', "          python-version: '3.12'",
-      '      - run: uv sync --locked', '      - run: npm ci', '      - run: npm run verify:node-types',
+      "          version: '0.14.0'", '          checksum: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9',
+      "          enable-cache: 'false'", '      - run: python -B verification/build-toolchain/check.py --uv-binary',
+      '      - run: uv sync --locked --no-cache --require-build-hashes',
+      '      - run: uv run --locked --no-sync python -B verification/build-toolchain/check.py',
+      '      - run: npm ci', '      - run: npm run verify:node-types',
       '      - run: npm run db:migrate:local', '      - run: npm test', '      - run: npm run build',
       '      - run: git diff --exit-code -- services/api/src/validation', '      - run: npm run test:e2e']],
     ['node-windows', 'windows-latest', ['      - run: npm ci', '      - run: npm run verify:node-types', '      - run: npm run typecheck']],
@@ -90,12 +130,9 @@ function checkWorkflow(text) {
     const keys = lines.slice(0, i).filter(l => /^ {4}\S/.test(l));
     assert.deepEqual(keys, job === 'api-database' ? [`    runs-on: ${os}`, '    services:', '    env:'] : [`    runs-on: ${os}`]);
     const steps = lines.slice(i + 1);
-    assert.match(steps[0], /^      - uses: actions\/checkout@v[1-9]\d*$/);
-    const setupNode = steps[1];
-    assert.match(setupNode, /^      - uses: actions\/setup-node@[a-f0-9]{40} # v7\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/, 'setup-node must use a full commit pin with a stable v7 release label');
-    if (firstSetupNode === undefined) firstSetupNode = setupNode;
-    else assert.equal(setupNode, firstSetupNode, 'setup-node pins and release labels must agree');
-    assert.deepEqual(steps.slice(2).map(l => l.replace(/astral-sh\/setup-uv@v[1-9]\d*$/, 'astral-sh/setup-uv@v7')),
+    assert.equal(steps[0], checkout, 'checkout step must use reviewed consistent pin');
+    assert.equal(steps[1], firstSetupNode, 'setup-node step must retain the verified pin');
+    assert.deepEqual(steps.slice(2).map(l => l === setupUv ? '      - uses: astral-sh/setup-uv@v7' : l),
       ['        with:', "          node-version: '22'", '          cache: npm', ...tail]);
   }
 }
@@ -266,6 +303,52 @@ function setupNodePinModel(workflow) {
   assert.deepEqual([accepted, rejected], [12, 960], 'pin acceptance/rejection witnesses');
   return [accepted, rejected];
 }
+function otherActionPinModel(workflow) {
+  const canonical = normalize(workflow);
+  let accepted = 0, rejected = 0;
+  for (const [action, count] of [['actions/checkout',4],['astral-sh/setup-uv',2]]) {
+    const prefix = '      - uses: ' + action + '@';
+    const lines = canonical.split('\n');
+    const indices = lines.flatMap((line,index) => line.startsWith(prefix) ? [index] : []);
+    assert.equal(indices.length,count);
+    const live = lines[indices[0]];
+    const synthetic = 'a'.repeat(40);
+    // Pre-labeled symbolic identities: three valid equal identities, three invalid
+    // reference shapes. The oracle is equality of labels, not the pin regex.
+    const cases = [
+      [live, 'live'],
+      [prefix + synthetic + ' # v7.99.1','stable'],
+      [prefix + synthetic + ' # v7.99.2','relabeled'],
+      [prefix + 'v7',null],
+      [prefix + synthetic.slice(1) + ' # v7.99.1',null],
+      [prefix + synthetic + ' # v7.99.1-rc.1',null],
+    ];
+    assert.equal(new Set(cases.map(x => x[0])).size, cases.length);
+    function* combinations(n, a=[]) {
+      if (!n) { yield a; return; }
+      for (const c of cases) yield* combinations(n-1,[...a,c]);
+    }
+    for (const encode of [x=>x,x=>x.replaceAll('\n','\r\n'),
+      x=>x.split('\n').map((l,i)=>i%2 ? '\r\n'+l : i ? '\n'+l : l).join('')]) {
+      for (const combo of combinations(count)) {
+        const fixture=[...lines];
+        indices.forEach((i,n)=>{ fixture[i]=combo[n][0]; });
+        const expected = combo[0][1] !== null && combo.every(c=>c[1]===combo[0][1]);
+        if (expected) { checkWorkflow(encode(fixture.join('\n'))); accepted++; }
+        else { assert.throws(()=>checkWorkflow(encode(fixture.join('\n'))), assert.AssertionError); rejected++; }
+      }
+      // Modify the first, non-node-type-check job only. Count guard must reject
+      // a duplicated valid pinned step; unrelated job shape cannot mask it.
+      const duplicate=[...lines]; duplicate.splice(indices[0],0,live);
+      assert.throws(()=>checkWorkflow(encode(duplicate.join('\n'))), {
+        name:'AssertionError', message:new RegExp(action + ' step count')
+      });
+      rejected++;
+    }
+  }
+  assert.deepEqual([accepted,rejected],[18,3984],'other-action non-vacuity counts');
+  return [accepted,rejected];
+}
 function regressions(data) {
   const mutations = [
     d => { d.manifest.devDependencies[name] = '26.6.12'; d.lock.packages[''].devDependencies[name] = '26.6.12';
@@ -287,6 +370,9 @@ function regressions(data) {
     d => { d.workflow = d.workflow.replace("node-version: '22'", "node-version: '26'"); },
     d => { d.workflow = d.workflow.replace('      - run: npm run verify:node-types\n',''); },
     d => { d.workflow = d.workflow.replace('      - run: npm ci','      - run: npm install'); },
+  d => { d.workflow = d.workflow.replace("ports['5432']", "ports['5433']"); },
+  d => { d.workflow = d.workflow.replace("(( POSTGRES_HOST_PORT > 65535 ))", "(( POSTGRES_HOST_PORT > 99999 ))"); },
+  d => { d.workflow = d.workflow.replace('>> "$GITHUB_ENV"', '> "$GITHUB_ENV"'); },
     d => { d.workflow = d.workflow.replace('  node-windows:', '  node-windows:\n    if: false'); },
     d => { d.workflow = d.workflow.replace('      - run: npm run verify:node-types','      - run: npm run verify:node-types\n        continue-on-error: true'); },
   ];
@@ -320,4 +406,5 @@ const version = validate(data,args.length ? installedEvidence() : undefined);
 const [tuples,tupleMutants] = tupleModel();
 const [policies,policyMutants] = policyModel(checkConfig(data.config));
 const [pinsAccepted, pinsRejected] = setupNodePinModel(data.workflow);
-console.log(`Node types ${version}: ${tuples} tuple states, ${tupleMutants} weakened-invariant mutants; ${policies} policy states, ${policyMutants} policy mutants; ${regressions(data)} input controls rejected (LF, CRLF, mixed); ${pinsAccepted} setup-node pin pairs accepted and ${pinsRejected} rejected. ${args.length ? 'Installed evidence checked.' : 'Static metadata only.'}`);
+const [otherPinsAccepted, otherPinsRejected] = otherActionPinModel(data.workflow);
+console.log(`Node types ${version}: ${tuples} tuple states, ${tupleMutants} weakened-invariant mutants; ${policies} policy states, ${policyMutants} policy mutants; ${regressions(data)} input controls rejected (LF, CRLF, mixed); ${pinsAccepted} setup-node pin pairs accepted and ${pinsRejected} rejected; ${otherPinsAccepted} other-action pin cases accepted and ${otherPinsRejected} rejected. ${args.length ? 'Installed evidence checked.' : 'Static metadata only.'}`);
