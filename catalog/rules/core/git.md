@@ -19,6 +19,28 @@ non-fast-forward branch updates and replacement of existing non-branch refs
 after installation. See [setup and limits](../../../verification/no-force-push/README.md).
 This policy also applies when a push tool does not run local Git hooks.
 
+## Post-merge cleanup
+
+After a pull request is merged, verify the post-merge CI result where applicable,
+the integrated revision, and that its branch is no longer needed by another PR,
+worktree, or user. Clean up the merged remote branch and any unneeded local
+branch and agent-owned local worktree. Before deletion, confirm there are no
+unintegrated commits, uncommitted or untracked changes, active user work, or
+protected/default/release/shared refs. Use ordinary non-forced deletion and do
+not bypass hooks. If uncertain, retain the branch or worktree and report why.
+Verify cleanup results; do not remove user signing keys, credentials, or Git
+configuration.
+
+Decision examples (assuming cleanup is authorized):
+
+| Observed facts | Decision |
+| --- | --- |
+| Merged revision verified, applicable main CI passed (or CI is not applicable), and all ownership, integration, cleanliness and ref-use checks pass | Eligible for ordinary cleanup; verify the result. |
+| Main CI failed, pending or unknown when applicable, or integrated revision unverified | Retain; report the unresolved check. |
+| An open PR uses the branch as its base, or a worktree or user still needs it | Retain the needed branch or worktree. |
+| Unintegrated commits, uncommitted or untracked changes, active user work, or a protected/default/release/shared ref | Retain; do not force deletion. |
+| Checks are uncertain, an ordinary deletion fails, or a hook blocks it | Retain; report why, without bypassing the hook. |
+
 ## Source code provenance
 
 - Preserve author, co-author, license and copyright records. Never backdate,

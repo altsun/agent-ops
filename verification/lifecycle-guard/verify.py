@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
 """Finite specification/oracle plus exact stdio integration and mutation controls."""
+
+# Assertions are part of this standalone verification contract.
+if not __debug__:
+    raise SystemExit("Verification requires assertions; rerun without Python optimization.")
 import base64
 import hashlib
 import itertools

@@ -1,0 +1,37 @@
+{
+  "files": [
+    {
+      "baseline_sha256": "76b96c460bcde974d111f4a75a26f191e22b6f41238e39c4e3780145060976b6",
+      "candidate_sha256": "810a6f81d5bbd5dd86ad20abfd47be8c73ba2dbfe783869cd884556d38b4be2d",
+      "insert_size": 176,
+      "offset": 109,
+      "path": "verification/lifecycle-guard/verify.py",
+      "reason": "documented standalone synthetic classifier"
+    },
+    {
+      "baseline_sha256": "96c483edb467aafd07781633c2104ecccf654686e3684a9a6c533a5649582634",
+      "candidate_sha256": "5098f293512c5619dc42b42dcc97e860e967fa773d039c35198ae6653c882473",
+      "insert_size": 176,
+      "offset": 74,
+      "path": "verification/lifecycle-guard/v2/verify_model_dossier.py",
+      "reason": "documented standalone synthetic dossier"
+    },
+    {
+      "baseline_sha256": "2455efab511eb859d2c30f97696fa303eb36a7345a8e93310306153209e46b75",
+      "candidate_sha256": "b01bba730de767c1822e30e1e75c74c96af523f81e5080190e96108eafe8b770",
+      "insert_size": 176,
+      "offset": 113,
+      "path": "verification/windows-private-exports/model.py",
+      "reason": "documented standalone symbolic Win32 model; no native calls"
+    },
+    {
+      "baseline_sha256": "66419e531e0aa9494fd43eeee77db0e169ef138570b03960ad5b05b0b99d09e3",
+      "candidate_sha256": "5b552ee60fe4004a6efcf1f6d4c93fe1d49992b3f491a897d0bcfd96bb70c9da",
+      "insert_size": 176,
+      "offset": 77,
+      "path": "verification/osv-report/check.py",
+      "reason": "documented standalone synthetic OSV contract; wired in CI and OSV workflow"
+    }
+  ],
+  "head": "db1bcba1cf0794a03d5490b7b473c0b172ee2550"
+}
