@@ -1,0 +1,21 @@
+Python 3.12.16
+packaging 26.4
+5120 bounded states: {'UNVERIFIED': 5100, 'GHSA_VERSION_MATCH': 8, 'GHSA_VERSION_NO_MATCH': 12}
+8 invalid metadata controls and prior-finding/gap preservation witness PASS
+Supplemental evidence only; no Git-range provenance or gate authority
+5120 bounded states: {'UNVERIFIED': 5100, 'GHSA_VERSION_MATCH': 8, 'GHSA_VERSION_NO_MATCH': 12}
+8 invalid metadata controls and prior-finding/gap preservation witness PASS
+Supplemental evidence only; no Git-range provenance or gate authority
+stale REJECTED
+raw_digest REJECTED
+lock_identity REJECTED
+archive_identity REJECTED
+wrong_advisory REJECTED
+withdrawn REJECTED
+erase_finding REJECTED
+erase_gap REJECTED
+8/8 mutants rejected
+Native WSL Python 3.15.3, verified pinned packaging 26.3:
+5120 bounded states; identical partition; all eight invalid metadata controls and preservation witness PASS.
+Read-only public metadata replay: 10/10 GHSA_VERSION_NO_MATCH; original Git provenance gap retained for every entry.
+Raw acquisition receipts and source digests are not embedded in this synthetic projection. No gate mutation or Git-range equivalence claimed.

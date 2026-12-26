@@ -99,6 +99,50 @@
   evidence, hide failed or skipped checks, or weaken the fail-closed merge gate.
   When a gap remains, add the smallest additional verification that closes it.
 
+## Independent reviewer
+
+- Every agent-managed PR MUST have an independent reviewer before a merge
+  recommendation or merge, at the applicable risk level. The reviewer must not
+  be the patch author. Use the model designated by the owner or governing
+  policy for that scope (currently `gpt-6.2-astra` for Mana). If the designated
+  model or independent review is unavailable, stop and report the blocker;
+  never silently substitute a different model or self-review. An exception
+  requires explicit owner approval where the governing policy permits it.
+- Verify the full current PR HEAD SHA, base SHA, changed paths and relevant
+  callers, dependencies and assumptions before reviewing. Map the risk level,
+  affected invariants and source scope to versioned evidence. Check applicable
+  formal specifications/proofs, independent oracles, non-vacuity, positive and
+  negative controls, mutations and integration checks under this policy; do not
+  confuse model evidence with proof of implementation behavior.
+- Review existing evidence first. Reuse adequate current artifacts, including
+  prior scoped proof whose source identity and assumptions are unchanged.
+  Reassess changed scope or assumptions and require the smallest additional
+  evidence that closes a gap. Do not request duplicate review or rerun an
+  equivalent check merely to collect another label. A different HEAD requires
+  a fresh independent review of that exact HEAD; a changed base or relevant
+  assumption requires reassessment even if the HEAD has not changed.
+- Record concrete findings by severity with file/location, trigger and impact;
+  distinguish confirmed defects from unverified concerns. State scope,
+  assumptions, exclusions, evidence results, and any NOT RUN or NOT APPLICABLE
+  checks with reasons. Do not present scoped approval as an overall security
+  PASS or infer production behavior from synthetic evidence.
+- The independent reviewer MUST record an exact-HEAD comment on the PR when
+  authorized, with an explicit APPROVE or BLOCK verdict. If the comment cannot
+  be posted, the required review is incomplete; report the blocker. APPROVE is
+  scoped to reviewed evidence and is not merge or deploy authorization. Missing
+  required review or checks, stale evidence, or unresolved material findings
+  keep merge on HOLD. Independent review never replaces required CI, scanners,
+  protections or owner authority, and grants no new execution or write rights.
+
+Review comment template (use exact values; omit nothing required by scope):
+
+- Reviewer identity/model and independence:
+- PR / full HEAD SHA / reviewed base SHA / risk level:
+- Reviewed paths, affected invariants, dependencies and assumptions:
+- Versioned evidence paths, commands/results, oracle, controls and limits:
+- Findings (severity, location, trigger, impact) / unresolved or NOT RUN:
+- Verdict: APPROVE (named scope) or BLOCK (reason); remaining merge HOLD:
+
 ## Merge gate (fail closed)
 
 - Do not recommend or perform a merge while required checks fail, are missing,

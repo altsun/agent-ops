@@ -1,0 +1,92 @@
+{
+  "deferred": [
+    "reviewer-benchmark uses Git/child process harness",
+    "codex-plugin-otel dependency overlap PR116",
+    "native/browser/live test harnesses not executed"
+  ],
+  "excluded_open_prs": [
+    116,
+    119,
+    127
+  ],
+  "head": "db1bcba1cf0794a03d5490b7b473c0b172ee2550",
+  "open_pr_file_inventory_checked": [
+    116,
+    117,
+    118,
+    119,
+    120,
+    121,
+    122,
+    123,
+    124,
+    125,
+    126,
+    127
+  ],
+  "targets": [
+    {
+      "baseline_sha256": "e90f52d1c5110acc6080d348391e1059635be8b23898b639f4aafc9cedce193f",
+      "candidate_sha256": "55ef696eeeee932e5368b0dc54e363907fdedd2264fa4c841a7af50c197a23d1",
+      "document": "verification/reviewer-guard/README.md",
+      "document_command_lines": [
+        12
+      ],
+      "document_sha256": "586fc83047c72b1f3a8a592b4213564e6c3b52efe58a1a3e134cbf03f71cc35d",
+      "insert_size": 176,
+      "offset": 128,
+      "path": "verification/reviewer-guard/check.py",
+      "reason": "offline pure reservation model (approved_claim only)"
+    },
+    {
+      "baseline_sha256": "58b261e1c35956aea36a39b46fedc0c5e45d1e3be4891371fadb75bea3d1a988",
+      "candidate_sha256": "d5edb8b42104df6107a7282280fdbcf2f6dee52420e4857649b2e8a3384aa9c3",
+      "document": "verification/reviewer-pilot/README.md",
+      "document_command_lines": [
+        13
+      ],
+      "document_sha256": "aaf03fa017edcd94a3938885f2edaac5165f18c9f20c7aa4c09760305f3b2229",
+      "insert_size": 176,
+      "offset": 104,
+      "path": "verification/reviewer-pilot/check.py",
+      "reason": "offline pure dispatch model (can_use_fake only)"
+    },
+    {
+      "baseline_sha256": "1790608fe7567e26ee267d97972d1d2647ce4f0e7220fa98f24fc0e6091220ba",
+      "candidate_sha256": "6e93ab56039b89537739fb648ac81b698f379de3091f5313fba9a6263fd346e2",
+      "document": "verification/security-review/README.md",
+      "document_command_lines": [
+        18
+      ],
+      "document_sha256": "592f661098cb26f49ca60ebb046348752491dd1bf33a9196b5b80ea709174e1f",
+      "insert_size": 176,
+      "offset": 128,
+      "path": "verification/security-review/check.py",
+      "reason": "offline synthetic pack+responses gate (prepare/evaluate/simulate)"
+    }
+  ],
+  "tracked_inventory_sha256": "0e85413821c51828606db899f8cdfd3c78538c14d687dfca966f5793f8a785c5",
+  "tree": "18f5403cd6c8a29343290c9ff1d7d919fd85abf7",
+  "unchanged_dependencies": [
+    {
+      "path": "scripts/guard_deepseek_review_pilot.py",
+      "sha256": "c260504579e3828b5c001d5030703a61b38136f607c47788a3cc628beabd21a1"
+    },
+    {
+      "path": "scripts/deepseek_review_pilot.py",
+      "sha256": "5be1e932d9a4fbc0387c9b75e8fce9565279c94aa34dfb86ef6d2a35480e6ee4"
+    },
+    {
+      "path": "scripts/deepseek_security_review.py",
+      "sha256": "fb21ea13cd3043092d67c4b15fe47fd25928b1aa48b66156d640bfe5430e8bcc"
+    },
+    {
+      "path": "tests/fixtures/security-review/pack.json",
+      "sha256": "591130b01f35040cdd44022cdf76e693ab4f5d3cb23f87a7dfce1309609a14e2"
+    },
+    {
+      "path": "tests/fixtures/security-review/responses.json",
+      "sha256": "15c3e99ac34222c880d74e23e0ff0cb9cacddc42980c99d1d4aa5eaf5c5eccf1"
+    }
+  ]
+}
