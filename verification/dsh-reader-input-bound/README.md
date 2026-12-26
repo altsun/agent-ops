@@ -80,27 +80,82 @@ no unbounded actual file or real data is used.
 
 ## Wheel inclusion witness
 
-The source package is built using hatchling. Existing cached seven tool
-wheels checksum-verified against the reviewed pinned build-reference
-manifest (SHA-256
-`88a7acad9f8a8fa87dddcb583040d55a0bb2c9b0b287731e356b22e8358b2ed6`).
-Hatchling 1.33.0 is inside the baseline declared range, not a claim that
-baseline has a complete build lock. Reproducible `check-wheel.py` assumes
-a disposable Linux Python 3.12 container with the candidate source
-read-only at /repo, those seven cached wheels at /build-wheels, reviewed
-pin-reference pyproject.toml read-only at /pins.toml, and installed
-previously verified Node22.24.0 at /node/bin/node. Run with network none,
-nonroot, read-only root, writable disposable /tmp, no added capabilities:
-`python -I /repo/verification/dsh-reader-input-bound/check-wheel.py`.
-The built wheel contains both exact MJS source files; the extracted
-packaged reader processes one synthetic empty session with exit zero
-and no output. Actual wheel SHA-256
+Historical evidence (original PR before integration): seven cached tool wheels
+were checksum-verified against the reviewed reference manifest SHA-256
+`88a7acad9f8a8fa87dddcb583040d55a0bb2c9b0b287731e356b22e8358b2ed6`.
+Hatchling 1.33.0 was within that historical candidate's declared range; it
+was not a historical build lock. The resulting wheel contained both exact
+MJS source files and one synthetic empty-session reader witness exited zero,
+with no output. Historical wheel SHA-256
 `f960f598ce45977d48774e884eddbe4041cea3804b743195c63fd12381efa8e6`;
-log SHA-256 `b4e334c75390bd2cc6b71dafb3bd42cd23a262e82362a1bdbd318e803cb558a5`.
-No download, external execution, published wheel or release provenance
-claim. Prior DSH reader environment evidence, which pins the historical
-reader hash, remains historical; do not rewrite its hash to imply it
-evaluated this new input helper.
+historical log SHA-256
+`b4e334c75390bd2cc6b71dafb3bd42cd23a262e82362a1bdbd318e803cb558a5`.
+These are archived observations, not evidence that the integrated pinned
+build has run.
+
+Current integrated candidate: `check-wheel.py` now reuses the existing
+`verification/build-toolchain/check.py` exact project/lock pin oracle.
+It requires the current exact uv executable and all seven tool-wheel
+digests from the reviewed build-wheel manifest. It builds offline twice
+with fresh disposable cache directories and checks byte-identical wheel
+output, complete package/schema member inventory and bytes, both exact DSH
+module hashes, and project name/version/Python/dependency metadata. It does
+not extract or execute any packaged application module. Use a pristine
+checkout, a disposable nonroot Linux Python 3.12 environment, network none,
+read-only source and inputs, writable disposable temporary storage, and
+the exact reviewed wheel-only directory and Linux x86-64 uv 0.14.0 binary.
+The metadata parser is loaded directly from the SHA-verified packaging 26.3
+wheel, never from an ambient installation in actual mode. No new download
+is authorized by this receipt.
+
+    python -B verification/dsh-reader-input-bound/check-wheel.py --self-test
+    python -B -O verification/dsh-reader-input-bound/check-wheel.py --self-test
+    python -B verification/dsh-reader-input-bound/check-wheel.py --wheelhouse /build-wheels --uv /uv
+
+Self-test independently constructs literal ZIP members/metadata from the
+source fixture and checks the expected success and reason-specific refusals:
+four build-pin mutations, missing or changed bytes for each DSH module,
+unexpected member, invalid project identity/dependency metadata, duplicate
+archive member, unequal repeat bytes, and four explicit parser-admission
+refusals (preloaded ambient package or submodule, wrong version, wrong origin).
+These controls test the verifier,
+not an actual build. Both normal and optimized executions returned identical
+static receipts: 4 positive, 18 negative, `actual_build=false` (Python
+3.12.16 and ambient packaging 26.4 for synthetic controls only). Actual
+mode first verifies the exact packaging 26.3 wheel digest and rejects
+any preloaded packaging module before loading its parser directly from
+that wheel. The parser-origin controls use inert synthetic module metadata,
+not an actual pinned wheel import.
+Actual current build executed in a separate network namespace with no routes,
+nonroot UID 1000, read-only candidate and tool inputs, and fresh disposable
+caches. Official metadata and all eight exact artifact sizes/digests matched;
+the extracted uv executable also matched the pinned SHA-256. Both offline
+builds succeeded and produced identical wheel SHA-256
+`f049333cf6ba9b4758fcc0a3fa0d0863373978e9e2aff825d288d0aa367111a3`.
+The wheel matched all 43 package/schema source members byte-for-byte,
+both DSH module hashes, and required project metadata. The actual checker
+did not execute any packaged application module.
+After the callback-output change integrated on main
+`814728ddbf957222199dbb5a4b5e67b5c152b02a`, the exact 43-member
+source projection changed by one callback module. The prior wheel hash is
+preserved only as superseded historical evidence in the receipt; the two
+current builds used the complete merged projection and the same eight
+already verified inputs. Main and old PR HEAD were unchanged before and
+after this replay. No additional artifacts were acquired.
+The evaluated source tree was `85776cf5277ef925ff849ed21ab8a489892dfa1d`;
+this documentation and the receipt are added afterward without modifying
+any build inputs, checker, package or schema bytes.
+See `current-wheel-receipt.json` (SHA-256
+`e10fa6c9c7c42ee280095a3237d8d4d909311990808a840a2aea0923683960a2`) for input identities,
+environment, static control and actual build results. This is scoped current
+wheel inclusion/reproducibility evidence; existing ordinary CI editable sync
+is not itself a wheel inclusion proof. Independent exact-HEAD review and
+required integration checks remain separate.
+
+Prior DSH reader environment evidence, which pins the historical reader hash,
+remains historical; do not rewrite its hash to imply it evaluated this new
+input helper. No provider, production, scanner, published artifact, release
+authority or full security gate claim.
 
 Limits: finite state model of read admission, not arbitrary OS faults,
 filesystem authority, continuously mutable file content with indistinguishable
