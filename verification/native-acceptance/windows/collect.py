@@ -76,6 +76,30 @@ def read_small(path, limit=2_000_000):
     return p.read_bytes()
 
 
+
+class _SchedulerTreeBuilder(ET.TreeBuilder):
+    def doctype(self, name, pubid, system):
+        raise Invalid('scheduler_xml_doctype')
+
+
+def read_scheduler_xml(path):
+    # The isolated scheduler generator writes UTF-8 with no DTD. Bound bytes
+    # after opening, rather than trusting just a pre-read stat.
+    p=no_reparse(path)
+    need(p.is_file(),'invalid_input_file')
+    with p.open('rb') as stream:
+        raw=stream.read(65537)
+    need(len(raw)<=65536,'scheduler_xml_size')
+    try:
+        text=raw.decode('utf-8','strict')
+        root=ET.fromstring(text, parser=ET.XMLParser(target=_SchedulerTreeBuilder()))
+    except (UnicodeError, ET.ParseError) as exc:
+        raise Invalid('scheduler_xml_invalid') from exc
+    need(root.tag=='{http://schemas.microsoft.com/windows/2004/02/mit/task}Task',
+         'scheduler_xml_root')
+    return root
+
+
 def safe_env():
     # Minimal inherited environment; no provider credentials, proxy or PYTHONPATH.
     keep={'SYSTEMROOT','WINDIR','SYSTEMDRIVE','PATH','PATHEXT','TEMP','TMP','COMSPEC',
@@ -192,7 +216,7 @@ def plan(args, env, private, exe, receiver, home):
         run([exe,'scheduler','plan',exe,sp],env,cwd=args.repo)
         h=load_output(read_small(hp,65536))['hooks']; cmd=f'"{receiver}" codex'
         ok=all(sum(handler.get('command')==cmd for group in h[e] for handler in group['hooks'])==1 for e in HOOK_EVENTS)
-        root=ET.fromstring(read_small(sp,65536)); ns={'t':'http://schemas.microsoft.com/windows/2004/02/mit/task'}
+        root=read_scheduler_xml(sp); ns={'t':'http://schemas.microsoft.com/windows/2004/02/mit/task'}
         command=root.findtext('t:Actions/t:Exec/t:Command',namespaces=ns)
         arguments=root.findtext('t:Actions/t:Exec/t:Arguments',namespaces=ns)
         need(ok and command and arguments,'candidate_plan_invalid')
@@ -295,7 +319,7 @@ def collect(args):
             # Reuse scheduler plan only. Hook candidate may now contain active rehearsal hooks.
             with tempfile.TemporaryDirectory(dir=private,prefix='plan-') as temp:
                 sp=Path(temp)/'task.xml'; run([exe,'scheduler','plan',exe,sp],env,cwd=args.repo)
-                root=ET.fromstring(read_small(sp,65536)); ns={'t':'http://schemas.microsoft.com/windows/2004/02/mit/task'}
+                root=read_scheduler_xml(sp); ns={'t':'http://schemas.microsoft.com/windows/2004/02/mit/task'}
                 command=root.findtext('t:Actions/t:Exec/t:Command',namespaces=ns)
                 arguments=root.findtext('t:Actions/t:Exec/t:Arguments',namespaces=ns)
             need(tag(key,'task-plan',command+'\0'+arguments)==state['plan_hash'],'task_plan_drift')
