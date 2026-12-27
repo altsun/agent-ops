@@ -345,9 +345,11 @@ session:
   declaration is never inferred from token totals, times, span order or the
   presence of a hook. It is trusted caller input for this offline preview,
   not telemetry attestation or billing authority.
-- An OTLP-authoritative session without the resolvable native chain, model or
-  (when no attempt identity is present) span record identity stays excluded.
-  Complete counts and the explicit breakdown requirement are unchanged.
+- A native, attempt-less span in an OTLP-authoritative session without the
+  resolvable native chain, model or span record identity stays excluded. A
+  complete legacy `model-request` record with an explicit attempt ID keeps its
+  legacy span-local identity path and is accepted without a native chain or
+  record IDs. Complete counts and the explicit breakdown requirement are unchanged.
   Already unattributable observations remain in their original exclusion
   buckets.
 
@@ -365,11 +367,11 @@ alias failures), and the precedence controls for overlong identity, missing-turn
 counter errors, huge integer conversion, duplicate usage keys, incomplete
 partitions, absent legacy native chains, chain-empty local overlong identity,
 hook exclusion before token validation, and missing-turn range/partition
-quarantine. Five source mutants
+quarantine. Six source mutants
 are rejected (ignoring hook authority,
 counting hooks under OTLP authority, requiring an attempt ID for authorized
 native OTLP, dropping known attempt identity, and removing the structural
-identity-kind discriminator). Every one of the nine falsified results goes
+identity-kind discriminator, and zeroing the reasoning breakdown). Every one of the nine falsified results goes
 through the same validator as the real cases and is rejected for its intended
 diagnostic. Source mutants count only `AssertionError` from the shared
 validator; other exceptions surface as harness failures. All earlier bounded

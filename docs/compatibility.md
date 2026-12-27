@@ -234,12 +234,14 @@ caller-declared source of record for a session instead:
   The declaration is trusted caller input, never inferred from token totals,
   times, span order or the presence of a hook, and it is not telemetry
   attestation or billing authority.
-- A declared OTLP session without a resolvable native span chain, model or
-  (when no attempt identity is present) span record identity stays excluded.
-  Complete counts and the explicit breakdown requirement are unchanged.
+- A declared OTLP session's native, attempt-less span without a resolvable
+  native span chain, model or span record identity stays excluded. A complete
+  legacy `model-request` record with an explicit attempt ID keeps its legacy
+  span-local identity path and is accepted without a native chain or record
+  IDs. Complete counts and the explicit breakdown requirement are unchanged.
 
 The bounded check in `verification/codex-plugin-otel/check_authoritative_source.py`
-exhausts 648 labeled states, forty-six oracle cases, five policy mutants
+exhausts 648 labeled states, forty-six oracle cases, six policy mutants
 and nine falsified-result controls. This addresses the attempt-level join
 question by not attempting a cross-source join; native OTLP logs remain
 unconsumed because they have no per-attempt identity.

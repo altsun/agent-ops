@@ -132,6 +132,7 @@ class Expected:
     quarantined_sessions: tuple[str, ...] = ()
     input_tokens: int = 0
     output_tokens: int = 0
+    breakdowns: tuple[tuple[int, int, int], ...] = ()
 
 
 def expected(state: tuple[int, ...], authority: str | None) -> Expected:
@@ -166,6 +167,7 @@ def expected(state: tuple[int, ...], authority: str | None) -> Expected:
         entries=tuple(entries), excluded_identity=excluded_identity,
         excluded_authority=excluded_authority,
         input_tokens=100 * len(entries), output_tokens=20 * len(entries),
+        breakdowns=tuple((10, 0, 3) for _ in entries),
     )
 
 
@@ -178,8 +180,23 @@ def validate_result(result: dict, spec: Expected) -> None:
     observations = result["observations"]
     if len(observations) != len(spec.entries):
         failure("observation count")
-    if sorted((o.source, o.identity_kind, o.key[2]) for o in observations) != sorted(spec.entries):
-        failure("observation identities")
+    expected_breakdowns = (
+        spec.breakdowns or ((10, 0, 3),) * len(spec.entries)
+    )
+    if len(expected_breakdowns) != len(spec.entries):
+        failure("observation breakdown count")
+    expected_rows = sorted(
+        (entry[0], entry[1], entry[2], *breakdown)
+        for entry, breakdown in zip(spec.entries, expected_breakdowns, strict=True)
+    )
+    actual_rows = sorted(
+        (o.source, o.identity_kind, o.key[2],
+         o.cached_input_tokens, o.cache_write_input_tokens,
+         o.reasoning_output_tokens)
+        for o in observations
+    )
+    if actual_rows != expected_rows:
+        failure("observation identities and breakdowns")
     if tuple(result["conflicts"]) != spec.conflicts:
         failure("conflicts")
     if tuple(result["conflict_identity_kinds"]) != spec.conflict_kinds:
@@ -253,7 +270,8 @@ def validate_identity_kind_cases(run_reconcile: Callable[..., dict[str, Any]],
     differs = run_reconcile([], payload(
         native_spans(0) + [explicit_span(text, cache=9)]), authority=otlp_authority)
     validate_result(differs, Expected(entries=ho_entries, input_tokens=200,
-                                      output_tokens=40))
+                                      output_tokens=40,
+                                      breakdowns=((9, 0, 3), (10, 0, 3))))
     if sorted(o.cached_input_tokens for o in differs["observations"]) != [9, 10]:
         failure("distinct-kind usage preservation")
     checked += 1
@@ -864,6 +882,13 @@ def main() -> None:
         "    return (\"attempt\", *observation.key)\n",
         "remove-identity-kind-discriminator",
     )
+    source_mutant(
+        code,
+        "    return Observation(key, source, provider, model, **number,\n",
+        "    return Observation(key, source, provider, model, "
+        "**{**number, \"reasoning_output_tokens\": 0},\n",
+        "zero-reasoning-breakdown",
+    )
 
     base_state = (4, 0, 0)
     base = reconcile([hook(0)], payload(native_spans(0)),
@@ -893,7 +918,7 @@ def main() -> None:
         else:
             raise AssertionError(f"falsified result accepted: {label}")
     print(f"AUTHORITATIVE_SOURCE_PASS 648 bounded states; {identity_cases} oracle cases; "
-          f"5 source mutants; {len(mutations)} falsified-result controls; native=false")
+          f"6 source mutants; {len(mutations)} falsified-result controls; native=false")
 
 
 if __name__ == "__main__":
