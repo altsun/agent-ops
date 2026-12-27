@@ -259,3 +259,40 @@ regression NOT RUN locally: offline uv sync failed because the required
 typer 0.29.5 wheel was not cached. No dependencies downloaded or modified
 in the existing environment. Full hosted CI is a separate gate. These
 bounded results do not attest native exporters, transport or billing.
+
+### Explicit per-session authoritative source (2026-12-27)
+
+Native OTLP usage still carries no attempt or provider identity, so the
+preview does not guess a cross-source join. `reconcile(..., authority={...})`
+instead accepts an explicit caller-declared source of record per native
+session:
+
+- `SessionAuthority("hook")` admits only hook-attributed observations for that
+  session. OTLP observations that would otherwise be attributable are
+  counted as `excluded_non_authoritative_source`, never compared or added.
+- `SessionAuthority("otlp", "openai" | "deepseek")` admits only that session's
+  OTLP usage spans. A native span may omit attempt and provider; its key is
+  the OTLP span record identity `otlp-record:<traceId>:<spanId>` and the
+  provider is the caller's explicit declaration. An explicit provider that
+  disagrees fails closed. Hook observations for that session are counted as
+  `excluded_non_authoritative_source`.
+- Undeclared sessions keep the unchanged attempt-keyed contract. A
+  declaration is never inferred from token totals, times, span order or the
+  presence of a hook. It is trusted caller input for this offline preview,
+  not telemetry attestation or billing authority.
+- An OTLP-authoritative session without the resolvable native chain, model
+  or a span record identity stays excluded. Complete counts and the explicit
+  breakdown requirement are unchanged. Already unattributable observations
+  remain in their original exclusion buckets.
+
+    PYTHONPATH=src python -B verification/codex-plugin-otel/check_authoritative_source.py
+
+The independent truth table enumerates three attempts with six source states
+(6^3 = 216) under no declaration, hook authority, or OTLP authority (648
+checks). It derives expected sources, exclusion counts and totals only from
+the label contract, not from preview output. Three source mutants are
+rejected (ignoring hook authority, counting hooks under OTLP authority, and
+requiring an attempt ID for authorized native OTLP); five falsified results
+are also rejected. All earlier bounded checks remain green. This does not
+attest a native exporter, provider identity, transport, or production
+billing, and no live Codex binary was exercised for this follow-up.

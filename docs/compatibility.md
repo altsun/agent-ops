@@ -145,3 +145,32 @@ request/attempt identity or canonical provider, so their usage is excluded
 from attribution rather than guessed. See the
 [native acceptance note](../verification/codex-plugin-otel/native-acceptance-2026-12-20.md)
 for the observed evidence and limits.
+
+### Codex OTLP explicit per-session usage authority (2026-12-27)
+
+Native Codex traces still do not share an attempt identifier or canonical
+provider with the hook, so the preview still refuses an implicit cross-source
+join. `otlp_preview.reconcile(..., authority=...)` accepts an explicit
+caller-declared source of record for a session instead:
+
+- `SessionAuthority("hook")` admits only hook-attributed observations for that
+  session; otherwise attributable OTLP observations are reported as
+  `excluded_non_authoritative_source` and are never compared or added.
+- `SessionAuthority("otlp", "openai" | "deepseek")` admits only that session's
+  OTLP usage spans. Since native spans carry no attempt or provider, the
+  preview uses the span record identity `otlp-record:<traceId>:<spanId>` and
+  the caller's explicitly declared provider. An explicitly present provider
+  that disagrees fails closed. Hook observations for the session are counted
+  as `excluded_non_authoritative_source`.
+- Undeclared sessions keep the existing attempt-keyed cross-source contract.
+  The declaration is trusted caller input, never inferred from token totals,
+  times, span order or the presence of a hook, and it is not telemetry
+  attestation or billing authority.
+- A declared OTLP session without a resolvable native span chain, model or
+  span record identity stays excluded. Complete counts and the explicit
+  breakdown requirement are unchanged.
+
+The bounded check in `verification/codex-plugin-otel/check_authoritative_source.py`
+exhausts 648 labeled states plus three policy mutants. This closes the
+attempt-level join question by not attempting a cross-source join; native
+OTLP logs remain unconsumed because they have no per-attempt identity.

@@ -10,7 +10,7 @@ in ``verification/codex-plugin-otel/native-acceptance-2026-12-20.md``.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -86,6 +86,30 @@ class Observation:
 
 class _IncompleteBreakdown(ValueError):
     """An otherwise attributable source did not report every breakdown."""
+
+
+@dataclass(frozen=True)
+class SessionAuthority:
+    """Caller-declared source of record for one native session's usage.
+
+    ``hook`` admits only hook-attributed observations for the session.
+    ``otlp`` uses that session's OTLP usage spans as the source of record; the
+    caller supplies the model provider because native Codex spans carry none.
+    This declaration is trusted operator input, never evidence read from
+    telemetry. Undeclared sessions keep the default attempt-keyed contract.
+    """
+
+    source: str
+    model_provider: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.source not in ("hook", "otlp"):
+            raise ValueError("invalid_authoritative_source")
+        if self.source == "hook":
+            if self.model_provider is not None:
+                raise ValueError("invalid_authoritative_provider")
+        elif self.model_provider not in ("openai", "deepseek"):
+            raise ValueError("unverified_authoritative_provider")
 
 
 @dataclass(frozen=True)
@@ -270,6 +294,14 @@ def _span_chain(candidate: _Span, parents: dict[tuple[str, str], _Span | None]) 
     return chain
 
 
+def _authoritative_record_key(span: _Span) -> str | None:
+    """The OTLP span record's stable key, never a provider attempt identifier."""
+    if span.trace_id is None or span.span_id is None:
+        return None
+    key = f"otlp-record:{span.trace_id}:{span.span_id}"
+    return key if len(key) <= 128 else None
+
+
 def _native_correlation_chain(chain: list[_Span]) -> list[_Span]:
     """Keep the directly observed role path, with optional adjacent run_turn."""
     end = len(_NATIVE_REQUIRED_PATH)
@@ -348,11 +380,18 @@ def _native_counts(span: _Span) -> dict[str, object]:
     return counts
 
 
-def _collect_otlp(payload: dict[str, Any]) -> tuple[list[Observation], int, int]:
+def _collect_otlp(
+    payload: dict[str, Any],
+    otlp_authority: Mapping[str, str] | None = None,
+) -> tuple[list[Observation], int, int]:
     """Return complete spans and distinct incomplete-identity and breakdown counts.
 
     OTLP content may include sensitive prompt attributes. They are discarded.
     Caller must provide a trusted, bounded offline fixture and never log payloads.
+
+    ``otlp_authority`` maps an explicitly declared OTLP-authoritative session to
+    its declared model provider. Those sessions admit a native usage span
+    without an attempt attribute, keyed by the OTLP span record identity.
     """
     if not isinstance(payload, dict) or not isinstance(payload.get("resourceSpans"), list):
         raise ValueError("invalid_otlp_json")
@@ -430,10 +469,27 @@ def _collect_otlp(payload: dict[str, Any]) -> tuple[list[Observation], int, int]
                         or _field(linked, MODEL_ATTRIBUTES) is None):
                     skipped += 1
                     continue
-        key = (values["session"], values["turn"], values["attempt"])
-        if (any(value is None for value in key) or provider is None or model is None):
-            skipped += 1
-            continue
+        session_value = values["session"]
+        declared_provider = (
+            otlp_authority.get(session_value)
+            if isinstance(session_value, str) and otlp_authority is not None
+            else None
+        )
+        key: tuple[str | None, str | None, str | None]
+        if declared_provider is not None:
+            if provider is not None and provider != declared_provider:
+                raise ValueError("conflicting_authoritative_provider")
+            record_key = _authoritative_record_key(span)
+            if (values["turn"] is None or model is None or record_key is None):
+                skipped += 1
+                continue
+            key = (session_value, values["turn"], record_key)
+            provider = declared_provider
+        else:
+            key = (values["session"], values["turn"], values["attempt"])
+            if (any(value is None for value in key) or provider is None or model is None):
+                skipped += 1
+                continue
         try:
             accepted.append(_make(
                 cast(tuple[str, str, str], key), "otlp",
@@ -450,9 +506,56 @@ def otlp_observations(payload: dict[str, Any]) -> tuple[list[Observation], int]:
     return accepted, unidentified + incomplete
 
 
-def reconcile(hooks: Iterable[dict[str, Any]], otlp: dict[str, Any]) -> dict[str, Any]:
-    """At most one attributed usage charge per attempt; disagreement is quarantined."""
-    observations, excluded, incomplete = _collect_otlp(otlp)
+def _session_authority(
+    authority: Mapping[str, SessionAuthority] | None,
+) -> dict[str, SessionAuthority]:
+    if authority is None:
+        return {}
+    if not isinstance(authority, Mapping):
+        raise ValueError("invalid_authority")
+    result: dict[str, SessionAuthority] = {}
+    for session, declaration in authority.items():
+        if not isinstance(session, str) or not session or len(session) > 128:
+            raise ValueError("invalid_authority_session")
+        if not isinstance(declaration, SessionAuthority):
+            raise ValueError("invalid_authority")
+        result[session] = declaration
+    return result
+
+
+def reconcile(
+    hooks: Iterable[dict[str, Any]],
+    otlp: dict[str, Any],
+    *,
+    authority: Mapping[str, SessionAuthority] | None = None,
+) -> dict[str, Any]:
+    """At most one attributed usage charge per attempt; disagreement is quarantined.
+
+    ``authority`` optionally declares the single source of record per session:
+    ``SessionAuthority("hook")`` or ``SessionAuthority("otlp", model_provider)``.
+    Declared sessions never combine both sources. Sessions absent from the map
+    keep the unchanged attempt-keyed cross-source contract.
+    """
+    declared = _session_authority(authority)
+    otlp_sessions: dict[str, str] = {}
+    hook_sessions: set[str] = set()
+    for session, declaration in declared.items():
+        if declaration.source == "otlp":
+            provider = declaration.model_provider
+            if not isinstance(provider, str) or provider not in ("openai", "deepseek"):
+                raise ValueError("unverified_authoritative_provider")
+            otlp_sessions[session] = provider
+        else:
+            hook_sessions.add(session)
+    observations, excluded, incomplete = _collect_otlp(otlp, otlp_sessions or None)
+    excluded_by_authority = 0
+    authoritative: list[Observation] = []
+    for observation in observations:
+        if observation.source == "otlp" and observation.key[0] in hook_sessions:
+            excluded_by_authority += 1
+        else:
+            authoritative.append(observation)
+    observations = authoritative
     for event in hooks:
         try:
             one = _hook_observation(event)
@@ -461,6 +564,8 @@ def reconcile(hooks: Iterable[dict[str, Any]], otlp: dict[str, Any]) -> dict[str
             continue
         if one is None:
             excluded += 1
+        elif one.key[0] in otlp_sessions:
+            excluded_by_authority += 1
         else:
             observations.append(one)
     buckets: dict[tuple[str, str, str], list[Observation]] = {}
@@ -476,5 +581,6 @@ def reconcile(hooks: Iterable[dict[str, Any]], otlp: dict[str, Any]) -> dict[str
     return {"observations": accepted, "conflicts": conflicts,
             "excluded_without_proven_identity": excluded,
             "excluded_with_incomplete_breakdown": incomplete,
+            "excluded_non_authoritative_source": excluded_by_authority,
             "eligible_total_input_tokens": sum(v.input_tokens for v in accepted),
             "eligible_total_output_tokens": sum(v.output_tokens for v in accepted)}

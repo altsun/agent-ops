@@ -185,3 +185,21 @@ identity are implemented and fixture-tested. Native OTLP usage remains excluded
 from attribution because Codex does not export an identity that can be joined
 to the hook's `(request_id, attempt_number)`. That is a deliberate fail-closed
 result, not a claim of cross-source reconciliation or production billing.
+
+## Follow-up (2026-12-27): explicit authoritative-source alternative
+
+The remaining cross-source join is still not guessed. `otlp_preview.reconcile`
+now accepts an explicit per-session `SessionAuthority` declaration instead:
+`SessionAuthority("hook")` counts only hook observations for that session,
+while `SessionAuthority("otlp", provider)` counts only that session's OTLP
+usage spans. OTLP-authoritative spans use the OTLP span record identity
+`otlp-record:<traceId>:<spanId>` and the caller's declared provider because
+native spans carry neither attempt nor provider identity. The other source is
+reported as `excluded_non_authoritative_source` and is never added or
+compared. Undeclared sessions keep the previous attempt-keyed contract, and no
+source is inferred from token counts, times or span order.
+
+This is an offline preview contract only; no live exporter was re-run for it.
+OTLP logs remain unconsumed (no per-attempt identity), and no attribution to a
+real provider or billing effect is claimed. See
+`verification/codex-plugin-otel/check_authoritative_source.py`.
