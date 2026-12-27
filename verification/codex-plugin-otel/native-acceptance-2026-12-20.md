@@ -226,7 +226,9 @@ ownership evidence but disagreeing usage counters become a conflict in their
 shared bucket; differing ownership evidence still raises
 `ambiguous_otlp_span_identity`. Contradictory reported values on an incomplete
 duplicate conflict with a complete copy before the incomplete copy is dropped;
-missing values are never treated as zero. OTLP spans whose resolved session is
+missing values are never treated as zero. Comparison is limited to copies
+sharing trace/span identity, and incomplete-only contradictions are still
+reported. OTLP spans whose resolved session is
 hook-authoritative are excluded before usage validation, so malformed or
 invalid usage cannot abort the batch.
 

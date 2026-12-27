@@ -212,6 +212,12 @@ caller-declared source of record for a session instead:
   it and a complete copy report different values for a counter they both carry,
   the shared bucket conflicts before the incomplete copy is dropped. Missing
   values are never treated as zero or as agreement on an unreported counter.
+  Claim comparison is scoped to copies sharing the same trace/span identity, so
+  distinct explicit-attempt records with different span identities keep the
+  attempt-keyed behavior (a complete copy stays accepted, an incomplete copy
+  is excluded). A conflict bucket whose copies are all incomplete is still
+  reported in `conflicts`; `otlp_observations` adds observations removed by
+  conflict filtering to its exclusion count.
 - Undeclared sessions keep the existing attempt-keyed cross-source contract.
   The declaration is trusted caller input, never inferred from token totals,
   times, span order or the presence of a hook, and it is not telemetry
@@ -221,7 +227,7 @@ caller-declared source of record for a session instead:
   Complete counts and the explicit breakdown requirement are unchanged.
 
 The bounded check in `verification/codex-plugin-otel/check_authoritative_source.py`
-exhausts 648 labeled states, thirty-four oracle cases, five policy mutants
+exhausts 648 labeled states, thirty-six oracle cases, five policy mutants
 and nine falsified-result controls. This addresses the attempt-level join
 question by not attempting a cross-source join; native OTLP logs remain
 unconsumed because they have no per-attempt identity.

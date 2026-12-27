@@ -506,7 +506,10 @@ def _collect_otlp(
     skipped = incomplete = quarantined_excluded = 0
     quarantined_sessions: set[str] = set()
     excluded_hook_authority = 0
-    claims: dict[tuple[str, str, str, str], list[dict[str, object]]] = {}
+    claims: dict[
+        tuple[tuple[str, str, str, str], str | None, str | None],
+        list[dict[str, object]],
+    ] = {}
     for span in records:
         # Ignore ordinary non-generation spans; do not count the same total at
         # both session/agent and generation levels.
@@ -701,6 +704,7 @@ def _collect_otlp(
             cast(str, key[1]),
             cast(str, key[2]),
         )
+        claim_record = (claim_bucket, span.trace_id, span.span_id)
         try:
             observation = _make(
                 cast(tuple[str, str, str], key), "otlp",
@@ -708,7 +712,7 @@ def _collect_otlp(
             )
         except _IncompleteBreakdown:
             incomplete += 1
-            claims.setdefault(claim_bucket, []).append(dict(counts))
+            claims.setdefault(claim_record, []).append(dict(counts))
         except ValueError as error:
             if declared_provider is None or not isinstance(session_value, str):
                 raise
@@ -719,7 +723,7 @@ def _collect_otlp(
             quarantined_excluded += 1
         else:
             accepted.append(observation)
-            claims.setdefault(claim_bucket, []).append(dict(counts))
+            claims.setdefault(claim_record, []).append(dict(counts))
     if quarantined_sessions:
         still_accepted: list[Observation] = []
         for observation in accepted:
@@ -729,7 +733,8 @@ def _collect_otlp(
                 still_accepted.append(observation)
         accepted = still_accepted
     claim_conflicts = frozenset(
-        bucket_key for bucket_key, copies in claims.items()
+        bucket_key
+        for (bucket_key, _trace_id, _span_id), copies in claims.items()
         if bucket_key[1] not in quarantined_sessions
         and _usage_claims_conflict(copies)
     )
@@ -741,8 +746,9 @@ def otlp_observations(payload: dict[str, Any]) -> tuple[list[Observation], int]:
     """Return complete spans and the sum of attributable-candidate exclusions."""
     (accepted, unidentified, quarantined, incomplete, _, hook_excluded,
      claim_conflicts) = _collect_otlp(payload)
-    accepted = [item for item in accepted if _bucket_key(item) not in claim_conflicts]
-    return accepted, unidentified + quarantined + incomplete + hook_excluded
+    kept = [item for item in accepted if _bucket_key(item) not in claim_conflicts]
+    removed = len(accepted) - len(kept)
+    return kept, unidentified + quarantined + incomplete + hook_excluded + removed
 
 
 def _session_authority(
@@ -812,7 +818,8 @@ def reconcile(
     accepted: list[Observation] = []
     conflicts: list[tuple[str, str, str]] = []
     conflict_kinds: list[str] = []
-    for bucket_key, items in sorted(buckets.items()):
+    for bucket_key in sorted(set(buckets) | set(claim_conflicts)):
+        items = buckets.get(bucket_key, [])
         if (bucket_key in claim_conflicts
                 or len({item.comparable() for item in items}) != 1):
             conflict_kinds.append(bucket_key[0])

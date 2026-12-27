@@ -1326,6 +1326,61 @@ def test_default_attempt_path_incomplete_duplicate_conflict():
     assert result["eligible_total_input_tokens"] == 0
 
 
+def test_distinct_attempt_record_incomplete_does_not_conflict_with_complete():
+    complete = span(attempt="a1")
+    complete.update(traceId="trace-complete", spanId="span-complete")
+    incomplete = span(attempt="a1", cache=9)
+    incomplete.update(traceId="trace-incomplete", spanId="span-incomplete")
+    incomplete["attributes"] = [
+        attribute for attribute in incomplete["attributes"]
+        if attribute["key"] != "gen_ai.usage.input_tokens.cache_write"
+    ]
+    result = reconcile([], otlp(complete, incomplete))
+    assert len(result["observations"]) == 1
+    assert result["observations"][0].cached_input_tokens == 10
+    assert result["conflicts"] == []
+    assert result["excluded_with_incomplete_breakdown"] == 1
+    assert result["eligible_total_input_tokens"] == 100
+
+
+def test_incomplete_only_duplicate_claims_report_conflict_diagnostic():
+    payload = native_trace(attempt=None, provider=None)
+    spans = payload["resourceSpans"][0]["scopeSpans"][0]["spans"]
+    first = spans[0]
+    first["attributes"] = [
+        attribute for attribute in first["attributes"]
+        if attribute["key"] != "gen_ai.usage.cache_write.input_tokens"
+    ]
+    for attribute in first["attributes"]:
+        if attribute["key"] == "gen_ai.usage.cache_read.input_tokens":
+            attribute["value"] = {"intValue": "9"}
+    second = copy.deepcopy(first)
+    for attribute in second["attributes"]:
+        if attribute["key"] == "gen_ai.usage.cache_read.input_tokens":
+            attribute["value"] = {"intValue": "10"}
+    spans.append(second)
+    result = reconcile([], payload, authority={
+        "session": SessionAuthority("otlp", "openai"),
+    })
+    assert result["observations"] == []
+    assert result["conflicts"] == [("session", "turn", "otlp-record:12:native-trace:usage")]
+    assert result["conflict_identity_kinds"] == ["otlp-record"]
+    assert result["excluded_with_incomplete_breakdown"] == 2
+    assert result["eligible_total_input_tokens"] == 0
+
+
+def test_otlp_observations_counts_claim_conflict_removals():
+    first = span(attempt="a1")
+    first.update(traceId="trace-conflict", spanId="span-conflict")
+    second = copy.deepcopy(first)
+    for attribute in second["attributes"]:
+        if attribute["key"] == "gen_ai.usage.input_tokens.cache_read":
+            attribute["value"] = {"intValue": "9"}
+    observations, excluded = otlp_observations(otlp(first, second))
+    assert observations == []
+    assert excluded == 2
+
+
 def test_authority_requires_an_explicit_valid_declaration():
     for args in (("other",), ("otlp",), ("hook", "openai"), ("otlp", "alien")):
         with pytest.raises(ValueError):

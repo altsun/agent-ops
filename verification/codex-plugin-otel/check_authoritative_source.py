@@ -621,6 +621,39 @@ def validate_identity_kind_cases(run_reconcile: Callable[..., dict[str, Any]],
         conflicts=((SESSION, TURN, "explicit-attempt"),),
         conflict_kinds=("attempt",), excluded_incomplete=1))
     checked += 1
+
+    distinct_complete = explicit_span(
+        "explicit-attempt", span_id="distinct-complete",
+        trace_id="distinct-complete-trace")
+    distinct_incomplete = explicit_span(
+        "explicit-attempt", span_id="distinct-incomplete",
+        trace_id="distinct-incomplete-trace")
+    for attribute in distinct_incomplete["attributes"]:
+        if attribute["key"] == "gen_ai.usage.input_tokens.cache_read":
+            attribute["value"] = {"intValue": "9"}
+    distinct_incomplete["attributes"] = [
+        attribute for attribute in distinct_incomplete["attributes"]
+        if attribute["key"] != "gen_ai.usage.input_tokens.cache_write"
+    ]
+    distinct_result = run_reconcile(
+        [], payload([distinct_complete, distinct_incomplete]))
+    validate_result(distinct_result, Expected(
+        entries=(("otlp", "attempt", "explicit-attempt"),),
+        excluded_incomplete=1, input_tokens=100, output_tokens=20))
+    checked += 1
+
+    incomplete_only = native_spans(0)
+    incomplete_only[0]["attributes"] = [
+        attribute for attribute in incomplete_only[0]["attributes"]
+        if attribute["key"] != "gen_ai.usage.cache_write.input_tokens"
+    ]
+    incomplete_only.append(with_cache_read(incomplete_only[0], 9))
+    incomplete_only_result = run_reconcile(
+        [], payload(incomplete_only), authority=otlp_authority)
+    validate_result(incomplete_only_result, Expected(
+        conflicts=((SESSION, TURN, text),), conflict_kinds=("otlp-record",),
+        excluded_incomplete=2))
+    checked += 1
     return checked
 
 
