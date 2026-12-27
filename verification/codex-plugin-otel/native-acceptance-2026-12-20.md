@@ -197,14 +197,16 @@ dedup/conflict contract. Attempt-less usage spans use the length-prefixed OTLP
 span record identity `otlp-record:<traceId length>:<traceId>:<spanId>` and the
 caller's declared provider because native spans carry neither attempt nor
 provider identity. If an explicit provider contradicts that declaration, the
-affected session is quarantined (`conflicting_authoritative_sessions`) without
-suppressing unrelated sessions. The other source is reported as
+affected session is quarantined (`quarantined_authoritative_sessions`) without
+suppressing unrelated sessions; a token-validation failure in a declared
+session is contained the same way. The other source is reported as
 `excluded_non_authoritative_source` and is never added or compared. Undeclared
 sessions keep the previous attempt-keyed contract, and no source is inferred
 from token counts, times or span order. Explicit-attempt and fallback-record
 identities are structurally distinct (`Observation.identity_kind` is `attempt`
 or `otlp-record` and both enter the bucket key), so equal display text in the
-two kinds neither coalesces nor causes a false conflict.
+two kinds neither coalesces nor causes a false conflict. Conflict diagnostics
+carry that kind as `(identity_kind, session, turn, identity)`.
 
 This is an offline preview contract only; no live exporter was re-run for it.
 OTLP logs remain unconsumed (no per-attempt identity), and no attribution to a

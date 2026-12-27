@@ -277,14 +277,20 @@ session:
   `otlp-record:<traceId length>:<traceId>:<spanId>` and the provider is the
   caller's explicit declaration. An explicit provider that disagrees
   quarantines the affected session: its other eligible observations are
-  excluded and the session id is listed in `conflicting_authoritative_sessions`,
+  excluded and the session id is listed in `quarantined_authoritative_sessions`,
   while unrelated sessions still return results. Hook observations for that
   session are counted as `excluded_non_authoritative_source`.
+- A token-validation failure in a declared OTLP session (for example an
+  invalid token partition) likewise quarantines only that session and lists it
+  in `quarantined_authoritative_sessions`; it does not abort unrelated hooks
+  or sessions. Undeclared-session validation behavior is unchanged.
 - Identity kinds are structural: `Observation.identity_kind` is `attempt` or
   `otlp-record`, and reconciliation buckets by that kind plus the identity
   key. Equal display text in the two kinds cannot coalesce or cause a false
   conflict; repeated attempts still deduplicate and conflict within their own
-  kind.
+  kind. Each `conflicts` entry is the tagged four-tuple
+  `(identity_kind, session, turn, identity)` so equal-text conflicts from
+  different kinds remain distinguishable.
 - Undeclared sessions keep the unchanged attempt-keyed contract. A
   declaration is never inferred from token totals, times, span order or the
   presence of a hook. It is trusted caller input for this offline preview,
@@ -300,15 +306,18 @@ session:
 The independent truth table enumerates three attempts with six source states
 (6^3 = 216) under no declaration, hook authority, or OTLP authority (648
 checks) and derives expected sources, identity kinds, exclusion counts and
-totals only from the label contract, not from preview output. Eight additional
+totals only from the label contract, not from preview output. Nine additional
 oracle cases cover equal-text identities from different kinds, repeated
 explicit attempts, repeated fallback records, and divergent usage within each
-kind; they also verify unchanged undeclared-session and non-authoritative
-exclusion behavior. Five source mutants are rejected (ignoring hook authority,
+kind, plus unchanged undeclared-session and non-authoritative exclusion
+behavior and the contained token-validation quarantine. Five source mutants
+are rejected (ignoring hook authority,
 counting hooks under OTLP authority, requiring an attempt ID for authorized
 native OTLP, dropping known attempt identity, and removing the structural
 identity-kind discriminator). Every one of the seven falsified results goes
 through the same validator as the real cases and is rejected for its intended
-diagnostic. All earlier bounded checks remain green. This does not attest a
-native exporter, provider identity, transport, or production billing, and no
-live Codex binary was exercised for this follow-up.
+diagnostic. Source mutants count only `AssertionError` from the shared
+validator; other exceptions surface as harness failures. All earlier bounded
+checks remain green. This does not attest a native exporter, provider
+identity, transport, or production billing, and no live Codex binary was
+exercised for this follow-up.

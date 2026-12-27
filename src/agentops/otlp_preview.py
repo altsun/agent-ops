@@ -408,8 +408,9 @@ def _collect_otlp(
     ``otlp_authority`` maps an explicitly declared OTLP-authoritative session to
     its declared model provider. Those sessions admit a native usage span
     without an attempt attribute, keyed by the OTLP span record identity.
-    A session whose explicit provider contradicts that declaration is
-    quarantined and returned separately rather than aborting the whole batch.
+    A session whose explicit provider contradicts that declaration, or whose
+    authoritative usage fails token validation, is quarantined and returned
+    separately rather than aborting the whole batch.
     """
     if not isinstance(payload, dict) or not isinstance(payload.get("resourceSpans"), list):
         raise ValueError("invalid_otlp_json")
@@ -435,7 +436,7 @@ def _collect_otlp(
     children = _children(records)
     accepted: list[Observation] = []
     skipped = incomplete = 0
-    conflicting_sessions: set[str] = set()
+    quarantined_sessions: set[str] = set()
     for span in records:
         # Ignore ordinary non-generation spans; do not count the same total at
         # both session/agent and generation levels.
@@ -498,7 +499,7 @@ def _collect_otlp(
         identity_kind = _ATTEMPT_IDENTITY
         if declared_provider is not None and isinstance(session_value, str):
             if provider is not None and provider != declared_provider:
-                conflicting_sessions.add(session_value)
+                quarantined_sessions.add(session_value)
                 skipped += 1
                 continue
             if values["attempt"] is not None:
@@ -528,15 +529,20 @@ def _collect_otlp(
             ))
         except _IncompleteBreakdown:
             incomplete += 1
-    if conflicting_sessions:
+        except ValueError:
+            if declared_provider is None or not isinstance(session_value, str):
+                raise
+            quarantined_sessions.add(session_value)
+            skipped += 1
+    if quarantined_sessions:
         still_accepted: list[Observation] = []
         for observation in accepted:
-            if observation.key[0] in conflicting_sessions:
+            if observation.key[0] in quarantined_sessions:
                 skipped += 1
             else:
                 still_accepted.append(observation)
         accepted = still_accepted
-    return accepted, skipped, incomplete, frozenset(conflicting_sessions)
+    return accepted, skipped, incomplete, frozenset(quarantined_sessions)
 
 
 def otlp_observations(payload: dict[str, Any]) -> tuple[list[Observation], int]:
@@ -613,16 +619,16 @@ def reconcile(
     for observation in observations:
         buckets.setdefault(_bucket_key(observation), []).append(observation)
     accepted: list[Observation] = []
-    conflicts: list[tuple[str, str, str]] = []
+    conflicts: list[tuple[str, str, str, str]] = []
     for bucket_key, items in sorted(buckets.items()):
         if len({item.comparable() for item in items}) != 1:
-            conflicts.append(bucket_key[1:])
+            conflicts.append(bucket_key)
         else:
             accepted.append(next((item for item in items if item.source == "hook"), items[0]))
     return {"observations": accepted, "conflicts": conflicts,
             "excluded_without_proven_identity": excluded,
             "excluded_with_incomplete_breakdown": incomplete,
             "excluded_non_authoritative_source": excluded_by_authority,
-            "conflicting_authoritative_sessions": sorted(authority_conflicts),
+            "quarantined_authoritative_sessions": sorted(authority_conflicts),
             "eligible_total_input_tokens": sum(v.input_tokens for v in accepted),
             "eligible_total_output_tokens": sum(v.output_tokens for v in accepted)}

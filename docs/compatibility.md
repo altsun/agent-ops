@@ -163,14 +163,21 @@ caller-declared source of record for a session instead:
   `otlp-record:<traceId length>:<traceId>:<spanId>` and the caller's declared
   provider. A span whose explicit provider contradicts that declaration
   quarantines the affected session: its other eligible observations are
-  excluded and the session id is listed in `conflicting_authoritative_sessions`;
+  excluded and the session id is listed in `quarantined_authoritative_sessions`;
   unrelated sessions still return results. Hook observations for the session
   are counted as `excluded_non_authoritative_source`.
+- A token-validation failure (for example an invalid token partition) in a
+  declared OTLP session also quarantines only that session instead of aborting
+  the whole preview. Its otherwise eligible observations are excluded and the
+  same session list reports it; the existing undeclared-session validation
+  behavior is unchanged.
 - Identity kinds are structural: `Observation.identity_kind` is `attempt` or
   `otlp-record`, and reconciliation buckets by that kind plus the identity
   key. Equal display text across the two kinds therefore cannot coalesce or
   create a false conflict; repeated attempts still deduplicate and conflict
-  within their own kind.
+  within their own kind. Each `conflicts` entry is the tagged four-tuple
+  `(identity_kind, session, turn, identity)` so equal-text conflicts from
+  distinct kinds remain distinguishable.
 - Undeclared sessions keep the existing attempt-keyed cross-source contract.
   The declaration is trusted caller input, never inferred from token totals,
   times, span order or the presence of a hook, and it is not telemetry
@@ -180,7 +187,7 @@ caller-declared source of record for a session instead:
   Complete counts and the explicit breakdown requirement are unchanged.
 
 The bounded check in `verification/codex-plugin-otel/check_authoritative_source.py`
-exhausts 648 labeled states, eight identity-kind cases, five policy mutants
+exhausts 648 labeled states, nine oracle cases, five policy mutants
 and seven falsified-result controls. This addresses the attempt-level join
 question by not attempting a cross-source join; native OTLP logs remain
 unconsumed because they have no per-attempt identity.

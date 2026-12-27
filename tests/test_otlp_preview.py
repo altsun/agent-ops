@@ -59,7 +59,7 @@ def test_cross_source_duplicate_is_one_request():
 def test_conflicting_metadata_fails_closed_not_first_wins():
     mismatch = reconcile([hook()], otlp(span(cache=9)))
     assert mismatch["observations"] == []
-    assert mismatch["conflicts"] == [("session", "turn", "a1")]
+    assert mismatch["conflicts"] == [("attempt", "session", "turn", "a1")]
     assert mismatch["eligible_total_input_tokens"] == 0
 
 
@@ -125,7 +125,7 @@ def test_missing_breakdown_does_not_contradict_reported_cache_read():
 
 def test_reported_zero_can_contradict_an_explicit_nonzero():
     result = reconcile([hook()], otlp(span(cache=0)))
-    assert result["conflicts"] == [("session", "turn", "a1")]
+    assert result["conflicts"] == [("attempt", "session", "turn", "a1")]
     assert result["eligible_total_input_tokens"] == 0
     assert result["excluded_with_incomplete_breakdown"] == 0
 
@@ -286,7 +286,7 @@ def test_native_matching_attempt_is_one_observation_and_conflict_quarantines():
     assert matched["eligible_total_input_tokens"] == 100
     conflict = reconcile([hook(attempt="a1")], native_trace(attempt="a1", cached=9))
     assert conflict["observations"] == []
-    assert conflict["conflicts"] == [("session", "turn", "a1")]
+    assert conflict["conflicts"] == [("attempt", "session", "turn", "a1")]
     assert conflict["eligible_total_input_tokens"] == 0
 
 
@@ -680,7 +680,7 @@ def test_authority_otlp_attemptless_span_requires_a_record_identity():
     })
     assert excluded["observations"] == []
     assert excluded["excluded_without_proven_identity"] == 1
-    assert excluded["conflicting_authoritative_sessions"] == []
+    assert excluded["quarantined_authoritative_sessions"] == []
 
     item.update(traceId="trace-x", spanId="span-y")
     accepted = reconcile([], otlp(item), authority={
@@ -792,7 +792,7 @@ def test_authority_otlp_keeps_attempt_level_dedup_and_conflict():
         "session": SessionAuthority("otlp", "openai"),
     })
     assert conflict["observations"] == []
-    assert conflict["conflicts"] == [("session", "turn", "a1")]
+    assert conflict["conflicts"] == [("attempt", "session", "turn", "a1")]
     assert conflict["eligible_total_input_tokens"] == 0
 
 
@@ -802,7 +802,7 @@ def test_authority_otlp_accepts_an_agreeing_explicit_provider():
         "session": SessionAuthority("otlp", "openai"),
     })
     assert [item.model_provider for item in accepted["observations"]] == ["openai"]
-    assert accepted["conflicting_authoritative_sessions"] == []
+    assert accepted["quarantined_authoritative_sessions"] == []
 
 
 def test_authority_provider_conflict_quarantines_only_the_affected_session():
@@ -818,7 +818,31 @@ def test_authority_provider_conflict_quarantines_only_the_affected_session():
     assert [(item.source, item.key) for item in result["observations"]] == [
         ("hook", ("unrelated", "turn", "b1")),
     ]
-    assert result["conflicting_authoritative_sessions"] == ["session"]
+    assert result["quarantined_authoritative_sessions"] == ["session"]
+    assert result["conflicts"] == []
+    assert result["excluded_without_proven_identity"] == 2
+    assert result["excluded_non_authoritative_source"] == 0
+    assert result["eligible_total_input_tokens"] == 100
+
+
+def test_authority_token_validation_failure_quarantines_only_its_session():
+    payload = native_trace(attempt=None, provider=None)
+    spans = payload["resourceSpans"][0]["scopeSpans"][0]["spans"]
+    valid_copy = copy.deepcopy(spans[0])
+    valid_copy["spanId"] = "usage-valid"
+    spans.append(valid_copy)
+    for attribute in spans[0]["attributes"]:
+        if attribute["key"] == "gen_ai.usage.cache_read.input_tokens":
+            attribute["value"] = {"intValue": "101"}
+    unrelated = hook(attempt="b1")
+    unrelated["native_session_id"] = "unrelated"
+    result = reconcile([unrelated], payload, authority={
+        "session": SessionAuthority("otlp", "openai"),
+    })
+    assert [(item.source, item.key) for item in result["observations"]] == [
+        ("hook", ("unrelated", "turn", "b1")),
+    ]
+    assert result["quarantined_authoritative_sessions"] == ["session"]
     assert result["conflicts"] == []
     assert result["excluded_without_proven_identity"] == 2
     assert result["excluded_non_authoritative_source"] == 0

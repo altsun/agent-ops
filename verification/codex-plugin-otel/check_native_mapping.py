@@ -153,7 +153,7 @@ def main() -> None:
         else:
             raise AssertionError(f"negative control accepted: {label}")
     conflict = reconcile([note(hook_cache=9)], representative)
-    if conflict["conflicts"] != [("session", "turn", "attempt-1")] \
+    if conflict["conflicts"] != [("attempt", "session", "turn", "attempt-1")] \
             or conflict["eligible_total_input_tokens"] != 0:
         raise AssertionError("disagreement not quarantined")
     print(f"NATIVE_MAPPING_PASS {checked} states x 2 sources; controls=4/4; native=false")

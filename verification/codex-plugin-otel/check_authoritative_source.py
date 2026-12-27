@@ -122,11 +122,11 @@ def otlp_kind(state: int) -> str | None:
 @dataclass(frozen=True)
 class Expected:
     entries: tuple[tuple[str, str, str], ...] = ()
-    conflicts: tuple[tuple[str, str, str], ...] = ()
+    conflicts: tuple[tuple[str, str, str, str], ...] = ()
     excluded_identity: int = 0
     excluded_incomplete: int = 0
     excluded_authority: int = 0
-    conflicting_sessions: tuple[str, ...] = ()
+    quarantined_sessions: tuple[str, ...] = ()
     input_tokens: int = 0
     output_tokens: int = 0
 
@@ -187,8 +187,8 @@ def validate_result(result: dict, spec: Expected) -> None:
         failure("excluded incomplete breakdown count")
     if result["excluded_non_authoritative_source"] != spec.excluded_authority:
         failure("excluded non-authoritative source count")
-    if tuple(result["conflicting_authoritative_sessions"]) != spec.conflicting_sessions:
-        failure("conflicting authoritative sessions")
+    if tuple(result["quarantined_authoritative_sessions"]) != spec.quarantined_sessions:
+        failure("quarantined authoritative sessions")
     if result["eligible_total_input_tokens"] != spec.input_tokens:
         failure("input accounting")
     if result["eligible_total_output_tokens"] != spec.output_tokens:
@@ -269,7 +269,8 @@ def validate_identity_kind_cases(run_reconcile: Callable[..., dict[str, Any]],
         explicit_span("explicit-attempt", span_id="second", trace_id="trace-b", cache=9),
     ]
     conflict = run_reconcile([], payload(conflicting_explicit), authority=otlp_authority)
-    validate_result(conflict, Expected(conflicts=((SESSION, TURN, "explicit-attempt"),)))
+    validate_result(conflict, Expected(
+        conflicts=(("attempt", SESSION, TURN, "explicit-attempt"),)))
     checked += 1
 
     # Repeated fallback record: equal copy collapses; divergent counts fail closed.
@@ -304,6 +305,14 @@ def validate_identity_kind_cases(run_reconcile: Callable[..., dict[str, Any]],
                                  authority=hook_authority)
     validate_result(other_source, Expected(excluded_identity=1, excluded_authority=1))
     checked += 1
+
+    # A token-partition failure in one authoritative session is contained to it.
+    invalid_usage = native_spans(0)
+    invalid_usage[0] = with_cache_read(invalid_usage[0], 101)
+    quarantine = run_reconcile([], payload(invalid_usage), authority=otlp_authority)
+    validate_result(quarantine, Expected(
+        excluded_identity=1, quarantined_sessions=(SESSION,)))
+    checked += 1
     return checked
 
 
@@ -322,14 +331,14 @@ def source_mutant(source: str, old: str, new: str, label: str) -> None:
                 "hook": {SESSION: module.SessionAuthority("hook")},
                 "otlp": {SESSION: module.SessionAuthority("otlp", "openai")},
             }[authority]
+            result = module.reconcile(hooks, payload(spans), authority=declared)
             try:
-                result = module.reconcile(hooks, payload(spans), authority=declared)
                 validate_result(result, expected(state, authority))
-            except (AssertionError, ValueError, KeyError):
+            except AssertionError:
                 failures += 1
     try:
         validate_identity_kind_cases(module.reconcile, module.SessionAuthority)
-    except (AssertionError, ValueError, KeyError, TypeError):
+    except AssertionError:
         failures += 1
     if not failures:
         raise AssertionError(f"mutation survived: {label}")
@@ -394,12 +403,12 @@ def main() -> None:
                      authority={SESSION: SessionAuthority("otlp", "openai")})
     base_expected = expected(base_state, "otlp")
     mutations = (
-        ("conflicts", "conflicts", [("s", "t", "a0")]),
+        ("conflicts", "conflicts", [("attempt", "s", "t", "a0")]),
         ("excluded identity count", "excluded_without_proven_identity", 99),
         ("excluded incomplete breakdown count", "excluded_with_incomplete_breakdown", 99),
         ("excluded non-authoritative source count",
          "excluded_non_authoritative_source", 99),
-        ("conflicting authoritative sessions", "conflicting_authoritative_sessions",
+        ("quarantined authoritative sessions", "quarantined_authoritative_sessions",
          ["s"]),
         ("input accounting", "eligible_total_input_tokens", 1),
         ("output accounting", "eligible_total_output_tokens", 1),
@@ -414,7 +423,7 @@ def main() -> None:
                 raise
         else:
             raise AssertionError(f"falsified result accepted: {label}")
-    print(f"AUTHORITATIVE_SOURCE_PASS 648 bounded states; {identity_cases} identity-kind cases; "
+    print(f"AUTHORITATIVE_SOURCE_PASS 648 bounded states; {identity_cases} oracle cases; "
           f"5 source mutants; {len(mutations)} falsified-result controls; native=false")
 
 
