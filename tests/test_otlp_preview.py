@@ -564,6 +564,14 @@ def set_conversation(payload, conversation):
     return payload
 
 
+def set_trace_identity(payload, trace, usage_span_id):
+    for item in payload["resourceSpans"][0]["scopeSpans"][0]["spans"]:
+        item["traceId"] = trace
+        if item["name"] == "handle_responses":
+            item["spanId"] = usage_span_id
+    return payload
+
+
 def test_authority_otlp_admits_native_span_without_attempt_or_provider():
     payload = native_trace(attempt=None, provider=None)
     result = reconcile([], payload, authority={
@@ -571,7 +579,7 @@ def test_authority_otlp_admits_native_span_without_attempt_or_provider():
     })
     assert [item.source for item in result["observations"]] == ["otlp"]
     item = result["observations"][0]
-    assert item.key == ("session", "turn", "otlp-record:native-trace:usage")
+    assert item.key == ("session", "turn", "otlp-record:12:native-trace:usage")
     assert item.model_provider == "openai"
     assert item.model == "gpt-6.3-astra"
     assert (item.input_tokens, item.output_tokens) == (100, 20)
@@ -644,21 +652,44 @@ def test_authority_is_scoped_to_the_declared_session():
     keys = sorted((item.source, item.key) for item in result["observations"])
     assert keys == [
         ("hook", ("session", "turn", "a1")),
-        ("otlp", ("native-session", "turn", "otlp-record:native-trace:usage")),
+        ("otlp", ("native-session", "turn", "otlp-record:12:native-trace:usage")),
     ]
     assert result["excluded_non_authoritative_source"] == 0
     assert result["eligible_total_input_tokens"] == 200
 
 
-def test_authority_otlp_requires_a_span_record_identity():
+def test_authority_otlp_keeps_explicit_attempt_identity_without_record_ids():
     accepted = reconcile([], otlp(span()))
     assert len(accepted["observations"]) == 1
     result = reconcile([], otlp(span()), authority={
         "session": SessionAuthority("otlp", "openai"),
     })
-    assert result["observations"] == []
-    assert result["excluded_without_proven_identity"] == 1
-    assert result["eligible_total_input_tokens"] == 0
+    assert [item.key for item in result["observations"]] == [("session", "turn", "a1")]
+    assert result["eligible_total_input_tokens"] == 100
+    assert result["excluded_without_proven_identity"] == 0
+
+
+def test_authority_otlp_attemptless_span_requires_a_record_identity():
+    item = span()
+    item["attributes"] = [
+        attribute for attribute in item["attributes"]
+        if attribute["key"] not in {"codex.attempt.id", "gen_ai.provider.name"}
+    ]
+    excluded = reconcile([], otlp(item), authority={
+        "session": SessionAuthority("otlp", "openai"),
+    })
+    assert excluded["observations"] == []
+    assert excluded["excluded_without_proven_identity"] == 1
+    assert excluded["conflicting_authoritative_sessions"] == []
+
+    item.update(traceId="trace-x", spanId="span-y")
+    accepted = reconcile([], otlp(item), authority={
+        "session": SessionAuthority("otlp", "openai"),
+    })
+    assert [entry.key for entry in accepted["observations"]] == [
+        ("session", "turn", "otlp-record:7:trace-x:span-y"),
+    ]
+    assert accepted["eligible_total_input_tokens"] == 100
 
 
 def test_authority_otlp_equal_duplicate_record_is_counted_once_but_distinct_spans_twice():
@@ -678,23 +709,76 @@ def test_authority_otlp_equal_duplicate_record_is_counted_once_but_distinct_span
         "session": SessionAuthority("otlp", "openai"),
     })
     assert [item.key[2] for item in distinct["observations"]] == [
-        "otlp-record:native-trace:usage", "otlp-record:native-trace:usage2",
+        "otlp-record:12:native-trace:usage", "otlp-record:12:native-trace:usage2",
     ]
     assert distinct["eligible_total_input_tokens"] == 200
     assert distinct["eligible_total_output_tokens"] == 40
 
 
-def test_authority_otlp_requires_declared_or_agreeing_provider():
+def test_authority_otlp_record_key_is_unambiguous_for_delimiter_values():
+    first = set_trace_identity(native_trace(attempt=None, provider=None), "a:b", "c")
+    second = set_trace_identity(native_trace(attempt=None, provider=None), "a", "b:c")
+    spans = (first["resourceSpans"][0]["scopeSpans"][0]["spans"]
+             + second["resourceSpans"][0]["scopeSpans"][0]["spans"])
+    result = reconcile([], otlp(*spans), authority={
+        "session": SessionAuthority("otlp", "openai"),
+    })
+    assert len(result["observations"]) == 2
+    assert result["eligible_total_input_tokens"] == 200
+    assert result["conflicts"] == []
+    assert sorted(item.key[2] for item in result["observations"]) == [
+        "otlp-record:1:a:b:c", "otlp-record:3:a:b:c",
+    ]
+
+
+def test_authority_otlp_keeps_attempt_level_dedup_and_conflict():
+    first = span(attempt="a1")
+    first.update(traceId="trace-1", spanId="span-1")
+    second = span(attempt="a1")
+    second.update(traceId="trace-2", spanId="span-2")
+    duplicate = reconcile([], otlp(first, second), authority={
+        "session": SessionAuthority("otlp", "openai"),
+    })
+    assert [item.key for item in duplicate["observations"]] == [("session", "turn", "a1")]
+    assert duplicate["eligible_total_input_tokens"] == 100
+
+    conflicting = span(attempt="a1", cache=9)
+    conflicting.update(traceId="trace-2", spanId="span-2")
+    conflict = reconcile([], otlp(first, conflicting), authority={
+        "session": SessionAuthority("otlp", "openai"),
+    })
+    assert conflict["observations"] == []
+    assert conflict["conflicts"] == [("session", "turn", "a1")]
+    assert conflict["eligible_total_input_tokens"] == 0
+
+
+def test_authority_otlp_accepts_an_agreeing_explicit_provider():
     matching = native_trace(attempt=None, provider="openai")
     accepted = reconcile([], matching, authority={
         "session": SessionAuthority("otlp", "openai"),
     })
     assert [item.model_provider for item in accepted["observations"]] == ["openai"]
-    conflicting = native_trace(attempt=None, provider="deepseek")
-    with pytest.raises(ValueError, match="conflicting_authoritative_provider"):
-        reconcile([], conflicting, authority={
-            "session": SessionAuthority("otlp", "openai"),
-        })
+    assert accepted["conflicting_authoritative_sessions"] == []
+
+
+def test_authority_provider_conflict_quarantines_only_the_affected_session():
+    matching = native_trace(attempt=None, provider="openai")
+    conflicting = span(attempt="a2", provider="deepseek")
+    conflicting.update(traceId="trace-2", spanId="span-2")
+    matching["resourceSpans"][0]["scopeSpans"][0]["spans"].append(conflicting)
+    unrelated = hook(attempt="b1")
+    unrelated["native_session_id"] = "unrelated"
+    result = reconcile([unrelated], matching, authority={
+        "session": SessionAuthority("otlp", "openai"),
+    })
+    assert [(item.source, item.key) for item in result["observations"]] == [
+        ("hook", ("unrelated", "turn", "b1")),
+    ]
+    assert result["conflicting_authoritative_sessions"] == ["session"]
+    assert result["conflicts"] == []
+    assert result["excluded_without_proven_identity"] == 2
+    assert result["excluded_non_authoritative_source"] == 0
+    assert result["eligible_total_input_tokens"] == 100
 
 
 def test_authority_requires_an_explicit_valid_declaration():

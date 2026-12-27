@@ -157,20 +157,25 @@ caller-declared source of record for a session instead:
   session; otherwise attributable OTLP observations are reported as
   `excluded_non_authoritative_source` and are never compared or added.
 - `SessionAuthority("otlp", "openai" | "deepseek")` admits only that session's
-  OTLP usage spans. Since native spans carry no attempt or provider, the
-  preview uses the span record identity `otlp-record:<traceId>:<spanId>` and
-  the caller's explicitly declared provider. An explicitly present provider
-  that disagrees fails closed. Hook observations for the session are counted
-  as `excluded_non_authoritative_source`.
+  OTLP usage spans. A span with an explicit provider attempt identifier keeps
+  the existing attempt-keyed dedup/conflict contract. Without an attempt
+  identity, the preview uses the length-prefixed span record identity
+  `otlp-record:<traceId length>:<traceId>:<spanId>` and the caller's declared
+  provider. A span whose explicit provider contradicts that declaration
+  quarantines the affected session: its other eligible observations are
+  excluded and the session id is listed in `conflicting_authoritative_sessions`;
+  unrelated sessions still return results. Hook observations for the session
+  are counted as `excluded_non_authoritative_source`.
 - Undeclared sessions keep the existing attempt-keyed cross-source contract.
   The declaration is trusted caller input, never inferred from token totals,
   times, span order or the presence of a hook, and it is not telemetry
   attestation or billing authority.
 - A declared OTLP session without a resolvable native span chain, model or
-  span record identity stays excluded. Complete counts and the explicit
-  breakdown requirement are unchanged.
+  (when no attempt identity is present) span record identity stays excluded.
+  Complete counts and the explicit breakdown requirement are unchanged.
 
 The bounded check in `verification/codex-plugin-otel/check_authoritative_source.py`
-exhausts 648 labeled states plus three policy mutants. This closes the
-attempt-level join question by not attempting a cross-source join; native
-OTLP logs remain unconsumed because they have no per-attempt identity.
+exhausts 648 labeled states, four policy mutants and seven falsified-result
+controls. This addresses the attempt-level join question by not attempting a
+cross-source join; native OTLP logs remain unconsumed because they have no
+per-attempt identity.

@@ -192,12 +192,16 @@ The remaining cross-source join is still not guessed. `otlp_preview.reconcile`
 now accepts an explicit per-session `SessionAuthority` declaration instead:
 `SessionAuthority("hook")` counts only hook observations for that session,
 while `SessionAuthority("otlp", provider)` counts only that session's OTLP
-usage spans. OTLP-authoritative spans use the OTLP span record identity
-`otlp-record:<traceId>:<spanId>` and the caller's declared provider because
-native spans carry neither attempt nor provider identity. The other source is
-reported as `excluded_non_authoritative_source` and is never added or
-compared. Undeclared sessions keep the previous attempt-keyed contract, and no
-source is inferred from token counts, times or span order.
+usage spans. An explicit provider attempt identifier keeps the attempt-keyed
+dedup/conflict contract. Attempt-less usage spans use the length-prefixed OTLP
+span record identity `otlp-record:<traceId length>:<traceId>:<spanId>` and the
+caller's declared provider because native spans carry neither attempt nor
+provider identity. If an explicit provider contradicts that declaration, the
+affected session is quarantined (`conflicting_authoritative_sessions`) without
+suppressing unrelated sessions. The other source is reported as
+`excluded_non_authoritative_source` and is never added or compared. Undeclared
+sessions keep the previous attempt-keyed contract, and no source is inferred
+from token counts, times or span order.
 
 This is an offline preview contract only; no live exporter was re-run for it.
 OTLP logs remain unconsumed (no per-attempt identity), and no attribution to a

@@ -295,10 +295,14 @@ def _span_chain(candidate: _Span, parents: dict[tuple[str, str], _Span | None]) 
 
 
 def _authoritative_record_key(span: _Span) -> str | None:
-    """The OTLP span record's stable key, never a provider attempt identifier."""
+    """The OTLP span record's stable key, never a provider attempt identifier.
+
+    The trace length prefix keeps arbitrary trace/span strings unambiguous, so
+    two distinct span records can never collapse into one key via a delimiter.
+    """
     if span.trace_id is None or span.span_id is None:
         return None
-    key = f"otlp-record:{span.trace_id}:{span.span_id}"
+    key = f"otlp-record:{len(span.trace_id)}:{span.trace_id}:{span.span_id}"
     return key if len(key) <= 128 else None
 
 
@@ -383,7 +387,7 @@ def _native_counts(span: _Span) -> dict[str, object]:
 def _collect_otlp(
     payload: dict[str, Any],
     otlp_authority: Mapping[str, str] | None = None,
-) -> tuple[list[Observation], int, int]:
+) -> tuple[list[Observation], int, int, frozenset[str]]:
     """Return complete spans and distinct incomplete-identity and breakdown counts.
 
     OTLP content may include sensitive prompt attributes. They are discarded.
@@ -392,6 +396,8 @@ def _collect_otlp(
     ``otlp_authority`` maps an explicitly declared OTLP-authoritative session to
     its declared model provider. Those sessions admit a native usage span
     without an attempt attribute, keyed by the OTLP span record identity.
+    A session whose explicit provider contradicts that declaration is
+    quarantined and returned separately rather than aborting the whole batch.
     """
     if not isinstance(payload, dict) or not isinstance(payload.get("resourceSpans"), list):
         raise ValueError("invalid_otlp_json")
@@ -417,6 +423,7 @@ def _collect_otlp(
     children = _children(records)
     accepted: list[Observation] = []
     skipped = incomplete = 0
+    conflicting_sessions: set[str] = set()
     for span in records:
         # Ignore ordinary non-generation spans; do not count the same total at
         # both session/agent and generation levels.
@@ -476,14 +483,24 @@ def _collect_otlp(
             else None
         )
         key: tuple[str | None, str | None, str | None]
-        if declared_provider is not None:
+        if declared_provider is not None and isinstance(session_value, str):
             if provider is not None and provider != declared_provider:
-                raise ValueError("conflicting_authoritative_provider")
-            record_key = _authoritative_record_key(span)
-            if (values["turn"] is None or model is None or record_key is None):
+                conflicting_sessions.add(session_value)
                 skipped += 1
                 continue
-            key = (session_value, values["turn"], record_key)
+            if values["attempt"] is not None:
+                # A provider attempt identifier the preview already accepts
+                # keeps its at-most-one guarantee even under OTLP authority.
+                key = (session_value, values["turn"], values["attempt"])
+            else:
+                record_key = _authoritative_record_key(span)
+                if record_key is None:
+                    skipped += 1
+                    continue
+                key = (session_value, values["turn"], record_key)
+            if any(value is None for value in key) or model is None:
+                skipped += 1
+                continue
             provider = declared_provider
         else:
             key = (values["session"], values["turn"], values["attempt"])
@@ -497,12 +514,20 @@ def _collect_otlp(
             ))
         except _IncompleteBreakdown:
             incomplete += 1
-    return accepted, skipped, incomplete
+    if conflicting_sessions:
+        still_accepted: list[Observation] = []
+        for observation in accepted:
+            if observation.key[0] in conflicting_sessions:
+                skipped += 1
+            else:
+                still_accepted.append(observation)
+        accepted = still_accepted
+    return accepted, skipped, incomplete, frozenset(conflicting_sessions)
 
 
 def otlp_observations(payload: dict[str, Any]) -> tuple[list[Observation], int]:
     """Return complete spans and the sum of attributable-candidate exclusions."""
-    accepted, unidentified, incomplete = _collect_otlp(payload)
+    accepted, unidentified, incomplete, _ = _collect_otlp(payload)
     return accepted, unidentified + incomplete
 
 
@@ -547,7 +572,9 @@ def reconcile(
             otlp_sessions[session] = provider
         else:
             hook_sessions.add(session)
-    observations, excluded, incomplete = _collect_otlp(otlp, otlp_sessions or None)
+    observations, excluded, incomplete, authority_conflicts = _collect_otlp(
+        otlp, otlp_sessions or None,
+    )
     excluded_by_authority = 0
     authoritative: list[Observation] = []
     for observation in observations:
@@ -582,5 +609,6 @@ def reconcile(
             "excluded_without_proven_identity": excluded,
             "excluded_with_incomplete_breakdown": incomplete,
             "excluded_non_authoritative_source": excluded_by_authority,
+            "conflicting_authoritative_sessions": sorted(authority_conflicts),
             "eligible_total_input_tokens": sum(v.input_tokens for v in accepted),
             "eligible_total_output_tokens": sum(v.output_tokens for v in accepted)}
