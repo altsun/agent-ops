@@ -206,7 +206,7 @@ fails parsing or integer conversion, a duplicate usage-counter key, disagreeing
 counter aliases, or an invalid partition of complete counters — is contained
 the same way and counted in `excluded_with_quarantined_session`. An overlong
 present attempt/turn identity excludes only its span even with another fault;
-a missing identity with a counter error quarantines the declared session. A
+a missing identity with a token-validation error quarantines the declared session. A
 span missing an optional breakdown counter is excluded as incomplete before
 the partition check. A `model.request.finished` hook for an OTLP-authoritative
 session is excluded as non-authoritative before its usage is validated. The
@@ -218,7 +218,12 @@ identities are structurally distinct (`Observation.identity_kind` is `attempt`
 or `otlp-record` and both enter the bucket key), so equal display text in the
 two kinds neither coalesces nor causes a false conflict. `conflicts` keeps its
 three-tuple shape and the parallel `conflict_identity_kinds` list records the
-identity kind for each entry.
+identity kind for each entry. Records sharing a trace/span ID with agreeing
+ownership evidence but disagreeing usage counters become a conflict in their
+shared bucket; differing ownership evidence still raises
+`ambiguous_otlp_span_identity`. OTLP spans whose resolved session is
+hook-authoritative are excluded before usage validation, so malformed or
+invalid usage cannot abort the batch.
 
 This is an offline preview contract only; no live exporter was re-run for it.
 OTLP logs remain unconsumed (no per-attempt identity), and no attribution to a

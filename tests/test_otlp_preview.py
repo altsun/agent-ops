@@ -763,7 +763,7 @@ def test_authority_otlp_equal_text_identity_kinds_do_not_conflict_on_divergent_u
     assert result["eligible_total_input_tokens"] == 200
 
 
-def test_authority_otlp_divergent_fallback_record_fails_closed():
+def test_authority_otlp_divergent_fallback_record_is_conflict():
     payload = native_trace(attempt=None, provider=None)
     spans = payload["resourceSpans"][0]["scopeSpans"][0]["spans"]
     duplicate = copy.deepcopy(spans[0])
@@ -771,10 +771,14 @@ def test_authority_otlp_divergent_fallback_record_fails_closed():
         if attribute["key"] == "gen_ai.usage.cache_read.input_tokens":
             attribute["value"] = {"intValue": "9"}
     spans.append(duplicate)
-    with pytest.raises(ValueError, match="ambiguous_otlp_span_identity"):
-        reconcile([], payload, authority={
-            "session": SessionAuthority("otlp", "openai"),
-        })
+    result = reconcile([], payload, authority={
+        "session": SessionAuthority("otlp", "openai"),
+    })
+    assert result["observations"] == []
+    assert result["conflicts"] == [("session", "turn", "otlp-record:12:native-trace:usage")]
+    assert result["conflict_identity_kinds"] == ["otlp-record"]
+    assert result["eligible_total_input_tokens"] == 0
+    assert result["quarantined_authoritative_sessions"] == []
 
 
 def test_authority_otlp_keeps_attempt_level_dedup_and_conflict():
@@ -873,8 +877,9 @@ def test_authority_invalid_counter_quarantines_only_its_session():
     assert result["excluded_without_proven_identity"] == 0
     assert result["eligible_total_input_tokens"] == 100
 
-    with pytest.raises(ValueError, match="invalid_otlp_int"):
+    with pytest.raises(ValueError) as caught:
         reconcile([], payload)
+    assert str(caught.value) in {"invalid_otlp_int", "invalid_token_count"}
 
 
 def test_authority_conflicting_counter_aliases_quarantine_only_its_session():
@@ -1064,6 +1069,86 @@ def test_authority_excludes_otlp_session_hook_before_token_validation():
     assert result["excluded_without_proven_identity"] == 0
     assert result["excluded_with_incomplete_breakdown"] == 0
     assert result["eligible_total_input_tokens"] == 100
+
+
+def test_authority_hook_excludes_otlp_usage_validation_failures():
+    owner = hook(attempt="a1")
+    authority = {"session": SessionAuthority("hook")}
+    invalid_partition = span(attempt="a1", cache=101)
+    result = reconcile([owner], otlp(invalid_partition), authority=authority)
+    assert [(item.source, item.key) for item in result["observations"]] == [
+        ("hook", ("session", "turn", "a1")),
+    ]
+    assert result["excluded_non_authoritative_source"] == 1
+    assert result["excluded_with_quarantined_session"] == 0
+    assert result["quarantined_authoritative_sessions"] == []
+    assert result["eligible_total_input_tokens"] == 100
+
+    invalid_parse = span(attempt="a1")
+    for attribute in invalid_parse["attributes"]:
+        if attribute["key"] == "gen_ai.usage.input_tokens.cache_read":
+            attribute["value"] = {"intValue": "-1"}
+    parsed = reconcile([owner], otlp(invalid_parse), authority=authority)
+    assert [(item.source, item.key) for item in parsed["observations"]] == [
+        ("hook", ("session", "turn", "a1")),
+    ]
+    assert parsed["excluded_non_authoritative_source"] == 1
+    assert parsed["quarantined_authoritative_sessions"] == []
+
+
+def test_authority_missing_turn_range_or_partition_failure_quarantines():
+    for value in ("9007199254740992", "101"):
+        payload = native_trace(attempt=None, provider=None)
+        for item in payload["resourceSpans"][0]["scopeSpans"][0]["spans"]:
+            item["attributes"] = [
+                attribute for attribute in item["attributes"]
+                if attribute["key"] not in {"turn_id", "turn.id", "codex.turn.id"}
+            ]
+        for attribute in payload["resourceSpans"][0]["scopeSpans"][0]["spans"][0]["attributes"]:
+            if attribute["key"] == "gen_ai.usage.cache_read.input_tokens":
+                attribute["value"] = {"intValue": value}
+        result = reconcile([], payload, authority={
+            "session": SessionAuthority("otlp", "openai"),
+        })
+        assert result["observations"] == []
+        assert result["quarantined_authoritative_sessions"] == ["session"]
+        assert result["excluded_with_quarantined_session"] == 1
+
+
+def test_authority_huge_python_int_counter_quarantines_only_its_session():
+    payload = native_trace(attempt=None, provider=None)
+    for attribute in payload["resourceSpans"][0]["scopeSpans"][0]["spans"][0]["attributes"]:
+        if attribute["key"] == "gen_ai.usage.cache_read.input_tokens":
+            attribute["value"] = {"intValue": 10 ** 5000}
+    unrelated = hook(attempt="b1")
+    unrelated["native_session_id"] = "unrelated"
+    result = reconcile([unrelated], payload, authority={
+        "session": SessionAuthority("otlp", "openai"),
+    })
+    assert [(item.source, item.key) for item in result["observations"]] == [
+        ("hook", ("unrelated", "turn", "b1")),
+    ]
+    assert result["quarantined_authoritative_sessions"] == ["session"]
+    assert result["excluded_with_quarantined_session"] == 1
+    assert result["eligible_total_input_tokens"] == 100
+    with pytest.raises(ValueError) as caught:
+        reconcile([], payload)
+    assert str(caught.value) in {"invalid_otlp_int", "invalid_token_count"}
+
+
+def test_duplicate_span_usage_disagreement_is_conflict_in_default_mode():
+    payload = native_trace()
+    spans = payload["resourceSpans"][0]["scopeSpans"][0]["spans"]
+    duplicate = copy.deepcopy(spans[0])
+    for attribute in duplicate["attributes"]:
+        if attribute["key"] == "gen_ai.usage.cache_read.input_tokens":
+            attribute["value"] = {"intValue": "9"}
+    spans.append(duplicate)
+    result = reconcile([], payload)
+    assert result["observations"] == []
+    assert result["conflicts"] == [("session", "turn", "a1")]
+    assert result["conflict_identity_kinds"] == ["attempt"]
+    assert result["eligible_total_input_tokens"] == 0
 
 
 def test_authority_requires_an_explicit_valid_declaration():

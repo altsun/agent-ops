@@ -155,7 +155,9 @@ caller-declared source of record for a session instead:
 
 - `SessionAuthority("hook")` admits only hook-attributed observations for that
   session; otherwise attributable OTLP observations are reported as
-  `excluded_non_authoritative_source` and are never compared or added.
+  `excluded_non_authoritative_source` and are never compared or added. OTLP
+  spans whose resolved session is hook-authoritative are excluded before usage
+  validation, so their malformed or invalid usage cannot abort the batch.
 - `SessionAuthority("otlp", "openai" | "deepseek")` admits only that session's
   OTLP usage spans. A span with an explicit provider attempt identifier keeps
   the existing attempt-keyed dedup/conflict contract. Without an attempt
@@ -190,7 +192,11 @@ caller-declared source of record for a session instead:
   `(session, turn, identity)` shape; the parallel `conflict_identity_kinds`
   list records `attempt` or `otlp-record` for each entry so equal-text
   conflicts from distinct kinds remain distinguishable without breaking the
-  previous diagnostic contract.
+  previous diagnostic contract. Records with the same trace/span ID whose
+  ownership attributes (session, turn, attempt, provider, model) agree but
+  whose usage counters disagree are reported as a conflict in their shared
+  bucket; genuinely different ownership evidence still raises
+  `ambiguous_otlp_span_identity`.
 - Undeclared sessions keep the existing attempt-keyed cross-source contract.
   The declaration is trusted caller input, never inferred from token totals,
   times, span order or the presence of a hook, and it is not telemetry
@@ -200,7 +206,7 @@ caller-declared source of record for a session instead:
   Complete counts and the explicit breakdown requirement are unchanged.
 
 The bounded check in `verification/codex-plugin-otel/check_authoritative_source.py`
-exhausts 648 labeled states, twenty oracle cases, five policy mutants
+exhausts 648 labeled states, twenty-five oracle cases, five policy mutants
 and nine falsified-result controls. This addresses the attempt-level join
 question by not attempting a cross-source join; native OTLP logs remain
 unconsumed because they have no per-attempt identity.

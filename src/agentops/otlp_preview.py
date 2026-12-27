@@ -140,12 +140,21 @@ def _complete_legacy_identity(span: _Span) -> bool:
                for key in _LEGACY_IDENTITY_KEYS)
 
 
-def _attribution_evidence(span: _Span) -> tuple[object, ...]:
-    """Ignore discarded text when deciding whether duplicate span records conflict."""
+def _ownership_evidence(span: _Span) -> tuple[object, ...]:
+    """Ownership attributes only: usage disagreement is a bucket conflict.
+
+    Two records with one trace/span ID but different identity, provider or
+    model evidence are ambiguous and fail closed as before. Differences only in
+    usage counters stay as separate records for the conflict bucket.
+    """
     attributes = tuple(sorted(
-        (key, value) for key, value in span.attrs.items() if key in _RELEVANT_ATTRIBUTES
+        (key, value) for key, value in span.attrs.items()
+        if key in _RELEVANT_ATTRIBUTES and key not in _USAGE_ATTRIBUTES
     ))
-    ambiguous = frozenset(key for key in span.ambiguous if key in _RELEVANT_ATTRIBUTES)
+    ambiguous = frozenset(
+        key for key in span.ambiguous
+        if key in _RELEVANT_ATTRIBUTES and key not in _USAGE_ATTRIBUTES
+    )
     return (span.trace_id, span.span_id, span.parent_id, span.name, attributes, ambiguous)
 
 
@@ -155,13 +164,7 @@ def strict_count(value: object) -> int:
     return value
 
 
-def _make(key: tuple[str, str, str], source: str, provider: object,
-          model: object, counts: dict[str, object],
-          identity_kind: str = _ATTEMPT_IDENTITY) -> Observation:
-    if any(not isinstance(value, str) or not value or len(value) > 128 for value in key):
-        raise ValueError("missing_attempt_identity")
-    if provider not in ("openai", "deepseek") or not isinstance(model, str) or not model:
-        raise ValueError("unverified_provider_or_model")
+def _validated_usage(counts: dict[str, object]) -> dict[str, int]:
     required = {"input_tokens", "output_tokens"}
     if any(counts.get(name) is None for name in required):
         raise ValueError("unknown_total_tokens")
@@ -180,6 +183,17 @@ def _make(key: tuple[str, str, str], source: str, provider: object,
             > number["input_tokens"]
             or number["reasoning_output_tokens"] > number["output_tokens"]):
         raise ValueError("invalid_token_partition")
+    return number
+
+
+def _make(key: tuple[str, str, str], source: str, provider: object,
+          model: object, counts: dict[str, object],
+          identity_kind: str = _ATTEMPT_IDENTITY) -> Observation:
+    if any(not isinstance(value, str) or not value or len(value) > 128 for value in key):
+        raise ValueError("missing_attempt_identity")
+    if provider not in ("openai", "deepseek") or not isinstance(model, str) or not model:
+        raise ValueError("unverified_provider_or_model")
+    number = _validated_usage(counts)
     return Observation(key, source, provider, model, **number,
                        identity_kind=identity_kind)
 
@@ -246,7 +260,10 @@ def _attributes(
         datatype, raw = next(iter(value.items()))
         if datatype == "intValue":
             if type(raw) is int:
-                raw = str(raw)
+                try:
+                    raw = str(raw)
+                except ValueError:
+                    raw = None
             if not isinstance(raw, str) or not raw.isascii() or not raw.isdecimal():
                 if key in _USAGE_ATTRIBUTES:
                     counter_errors.append("invalid_otlp_int")
@@ -285,7 +302,7 @@ def _span_parents(records: list[_Span]) -> dict[tuple[str, str], _Span | None]:
         else:
             existing = index[key]
             if (existing is not None
-                    and _attribution_evidence(existing) != _attribution_evidence(record)):
+                    and _ownership_evidence(existing) != _ownership_evidence(record)):
                 # Two different spans claiming one identity cannot be used for correlation.
                 index[key] = None
     return index
@@ -423,7 +440,8 @@ def _native_counts(span: _Span) -> dict[str, object]:
 def _collect_otlp(
     payload: dict[str, Any],
     otlp_authority: Mapping[str, str] | None = None,
-) -> tuple[list[Observation], int, int, int, frozenset[str]]:
+    hook_authority: set[str] | None = None,
+) -> tuple[list[Observation], int, int, int, frozenset[str], int]:
     """Return complete spans and distinct incomplete-identity and breakdown counts.
 
     OTLP content may include sensitive prompt attributes. They are discarded.
@@ -432,6 +450,8 @@ def _collect_otlp(
     ``otlp_authority`` maps an explicitly declared OTLP-authoritative session to
     its declared model provider. Those sessions admit a native usage span
     without an attempt attribute, keyed by the OTLP span record identity.
+    ``hook_authority`` names sessions whose OTLP spans are excluded as
+    non-authoritative before any usage-counter validation.
     A session whose explicit provider contradicts that declaration, or whose
     authoritative usage fails token validation, is quarantined and returned
     separately rather than aborting the whole batch.
@@ -461,6 +481,7 @@ def _collect_otlp(
     accepted: list[Observation] = []
     skipped = incomplete = quarantined_excluded = 0
     quarantined_sessions: set[str] = set()
+    excluded_hook_authority = 0
     for span in records:
         # Ignore ordinary non-generation spans; do not count the same total at
         # both session/agent and generation levels.
@@ -517,6 +538,11 @@ def _collect_otlp(
                             for name, aliases in IDENTITY_ALIASES.items()
                         }
                         local_session = local_values["session"]
+                        if (hook_authority is not None
+                                and isinstance(local_session, str)
+                                and local_session in hook_authority):
+                            excluded_hook_authority += 1
+                            continue
                         declared_local = (
                             otlp_authority.get(local_session)
                             if isinstance(local_session, str) and otlp_authority is not None
@@ -551,6 +577,10 @@ def _collect_otlp(
             if isinstance(session_value, str) and otlp_authority is not None
             else None
         )
+        if (hook_authority is not None and isinstance(session_value, str)
+                and session_value in hook_authority):
+            excluded_hook_authority += 1
+            continue
         if declared_provider is not None and isinstance(session_value, str):
             # An overlong present identity is unresolvable by contract and
             # excludes only this span, before counter/provider quarantine.
@@ -565,6 +595,15 @@ def _collect_otlp(
                 continue
             raise ValueError(counter_error)
         if linked_incomplete:
+            if declared_provider is not None and isinstance(session_value, str):
+                try:
+                    _validated_usage(counts)
+                except _IncompleteBreakdown:
+                    pass
+                except ValueError:
+                    quarantined_sessions.add(session_value)
+                    quarantined_excluded += 1
+                    continue
             skipped += 1
             continue
         key: tuple[str | None, str | None, str | None]
@@ -620,13 +659,14 @@ def _collect_otlp(
             else:
                 still_accepted.append(observation)
         accepted = still_accepted
-    return accepted, skipped, quarantined_excluded, incomplete, frozenset(quarantined_sessions)
+    return (accepted, skipped, quarantined_excluded, incomplete,
+            frozenset(quarantined_sessions), excluded_hook_authority)
 
 
 def otlp_observations(payload: dict[str, Any]) -> tuple[list[Observation], int]:
     """Return complete spans and the sum of attributable-candidate exclusions."""
-    accepted, unidentified, quarantined, incomplete, _ = _collect_otlp(payload)
-    return accepted, unidentified + quarantined + incomplete
+    accepted, unidentified, quarantined, incomplete, _, hook_excluded = _collect_otlp(payload)
+    return accepted, unidentified + quarantined + incomplete + hook_excluded
 
 
 def _session_authority(
@@ -670,17 +710,11 @@ def reconcile(
             otlp_sessions[session] = provider
         else:
             hook_sessions.add(session)
-    observations, excluded, quarantined_excluded, incomplete, authority_conflicts = _collect_otlp(
-        otlp, otlp_sessions or None,
+    (observations, excluded, quarantined_excluded, incomplete, authority_conflicts,
+     hook_excluded) = _collect_otlp(
+        otlp, otlp_sessions or None, hook_sessions or None,
     )
-    excluded_by_authority = 0
-    authoritative: list[Observation] = []
-    for observation in observations:
-        if observation.source == "otlp" and observation.key[0] in hook_sessions:
-            excluded_by_authority += 1
-        else:
-            authoritative.append(observation)
-    observations = authoritative
+    excluded_by_authority = hook_excluded
     for event in hooks:
         event_session = event.get("native_session_id")
         if (event.get("event_kind") == "model.request.finished"

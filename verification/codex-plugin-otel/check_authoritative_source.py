@@ -153,10 +153,8 @@ def expected(state: tuple[int, ...], authority: str | None) -> Expected:
         elif authority == "hook":
             if present_hook:
                 entries.append(("hook", "attempt", attempt))
-            if kind == "legacy":
+            if kind in ("legacy", "native"):
                 excluded_authority += 1
-            elif kind == "native":
-                excluded_identity += 1
         else:
             if kind == "native":
                 entries.append(("otlp", "otlp-record", native_record_key(index)))
@@ -290,13 +288,10 @@ def validate_identity_kind_cases(run_reconcile: Callable[..., dict[str, Any]],
 
     divergent_record = native_spans(0)
     divergent_record.append(with_cache_read(divergent_record[0], 9))
-    try:
-        run_reconcile([], payload(divergent_record), authority=otlp_authority)
-    except ValueError as error:
-        if str(error) != "ambiguous_otlp_span_identity":
-            raise
-    else:
-        failure("divergent fallback record accepted")
+    divergent_result = run_reconcile(
+        [], payload(divergent_record), authority=otlp_authority)
+    validate_result(divergent_result, Expected(
+        conflicts=((SESSION, TURN, text),), conflict_kinds=("otlp-record",)))
     checked += 1
 
     # Undeclared session keeps the attempt-keyed contract: only the explicit kind.
@@ -310,7 +305,7 @@ def validate_identity_kind_cases(run_reconcile: Callable[..., dict[str, Any]],
     hook_authority = {SESSION: authority_type("hook")}
     other_source = run_reconcile([], payload(native_spans(0) + [explicit_span(text)]),
                                  authority=hook_authority)
-    validate_result(other_source, Expected(excluded_identity=1, excluded_authority=1))
+    validate_result(other_source, Expected(excluded_authority=2))
     checked += 1
 
     # A token-partition failure in one authoritative session is contained to it.
@@ -438,6 +433,57 @@ def validate_identity_kind_cases(run_reconcile: Callable[..., dict[str, Any]],
         failure("otlp-authority hook was validated")
     validate_result(hook_result, Expected(excluded_authority=1))
     checked += 1
+
+    hook_owner = hook(0)
+    hook_authority = {SESSION: authority_type("hook")}
+    try:
+        hook_partition = run_reconcile(
+            [hook_owner], payload([explicit_span("a0", cache=101)]),
+            authority=hook_authority)
+    except ValueError:
+        failure("hook-authority OTLP partition was validated")
+    validate_result(hook_partition, Expected(
+        entries=(("hook", "attempt", "a0"),), excluded_authority=1,
+        input_tokens=100, output_tokens=20))
+    checked += 1
+
+    hook_parse_span = explicit_span("a0")
+    for attribute in hook_parse_span["attributes"]:
+        if attribute["key"] == "gen_ai.usage.input_tokens.cache_read":
+            attribute["value"] = {"intValue": "-1"}
+    try:
+        hook_parse = run_reconcile(
+            [hook_owner], payload([hook_parse_span]), authority=hook_authority)
+    except ValueError:
+        failure("hook-authority OTLP counter was validated")
+    validate_result(hook_parse, Expected(
+        entries=(("hook", "attempt", "a0"),), excluded_authority=1,
+        input_tokens=100, output_tokens=20))
+    checked += 1
+
+    for invalid_cache in (9007199254740992, 101):
+        missing_turn_range = native_spans(0)
+        for item in missing_turn_range:
+            item["attributes"] = [
+                attribute for attribute in item["attributes"]
+                if attribute["key"] not in {"turn_id", "turn.id", "codex.turn.id"}
+            ]
+        missing_turn_range[0] = with_cache_read(missing_turn_range[0], invalid_cache)
+        range_result = run_reconcile(
+            [], payload(missing_turn_range), authority=otlp_authority)
+        validate_result(range_result, Expected(
+            excluded_quarantined=1, quarantined_sessions=(SESSION,)))
+        checked += 1
+
+    huge_python_int = native_spans(0)
+    for attribute in huge_python_int[0]["attributes"]:
+        if attribute["key"] == "gen_ai.usage.cache_read.input_tokens":
+            attribute["value"] = {"intValue": 10 ** 5000}
+    huge_python_result = run_reconcile(
+        [], payload(huge_python_int), authority=otlp_authority)
+    validate_result(huge_python_result, Expected(
+        excluded_quarantined=1, quarantined_sessions=(SESSION,)))
+    checked += 1
     return checked
 
 
@@ -486,11 +532,8 @@ def main() -> None:
     code = Path(source).read_text(encoding="utf-8")
     source_mutant(
         code,
-        "        if observation.source == \"otlp\" and observation.key[0] in hook_sessions:\n"
-        "            excluded_by_authority += 1\n"
-        "        else:\n"
-        "            authoritative.append(observation)\n",
-        "        authoritative.append(observation)\n",
+        "        otlp, otlp_sessions or None, hook_sessions or None,\n",
+        "        otlp, otlp_sessions or None,\n",
         "ignore-hook-authority",
     )
     source_mutant(

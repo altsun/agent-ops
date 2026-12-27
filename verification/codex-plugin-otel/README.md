@@ -269,7 +269,9 @@ session:
 
 - `SessionAuthority("hook")` admits only hook-attributed observations for that
   session. OTLP observations that would otherwise be attributable are
-  counted as `excluded_non_authoritative_source`, never compared or added.
+  counted as `excluded_non_authoritative_source`, never compared or added; OTLP
+  spans whose resolved session is hook-authoritative are excluded before usage
+  validation, so malformed or invalid usage cannot abort the batch.
 - `SessionAuthority("otlp", "openai" | "deepseek")` admits only that session's
   OTLP usage spans. A span with an explicit provider attempt identifier keeps
   the attempt-keyed dedup/conflict contract. Without an attempt identity, the
@@ -303,7 +305,10 @@ session:
   kind. `conflicts` keeps its original three-tuple
   `(session, turn, identity)` shape; the parallel `conflict_identity_kinds`
   list records `attempt` or `otlp-record` for each entry so equal-text
-  conflicts from different kinds remain distinguishable.
+  conflicts from different kinds remain distinguishable. Records sharing a
+  trace/span ID with agreeing ownership evidence but disagreeing usage
+  counters become a conflict in their shared bucket; differing ownership
+  evidence still raises `ambiguous_otlp_span_identity`.
 - Undeclared sessions keep the unchanged attempt-keyed contract. A
   declaration is never inferred from token totals, times, span order or the
   presence of a hook. It is trusted caller input for this offline preview,
@@ -319,7 +324,7 @@ session:
 The independent truth table enumerates three attempts with six source states
 (6^3 = 216) under no declaration, hook authority, or OTLP authority (648
 checks) and derives expected sources, identity kinds, exclusion counts and
-totals only from the label contract, not from preview output. Twenty additional
+totals only from the label contract, not from preview output. Twenty-five additional
 oracle cases cover equal-text identities from different kinds, repeated
 explicit attempts, repeated fallback records, and divergent usage within each
 kind, plus unchanged undeclared-session and non-authoritative exclusion
@@ -327,7 +332,8 @@ behavior, contained token-validation quarantine (including counter parse and
 alias failures), and the precedence controls for overlong identity, missing-turn
 counter errors, huge integer conversion, duplicate usage keys, incomplete
 partitions, absent legacy native chains, chain-empty local overlong identity,
-and hook exclusion before token validation. Five source mutants
+hook exclusion before token validation, and missing-turn range/partition
+quarantine. Five source mutants
 are rejected (ignoring hook authority,
 counting hooks under OTLP authority, requiring an attempt ID for authorized
 native OTLP, dropping known attempt identity, and removing the structural
