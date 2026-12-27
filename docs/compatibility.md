@@ -183,11 +183,13 @@ caller-declared source of record for a session instead:
   reported pair already violates it; no usage is eligible either way. An
   unsupported/null value type on an optional usage counter keeps that existing
   incomplete-breakdown result for undeclared sessions; the quarantine applies
-  when its session is declared OTLP-authoritative. A partial span missing a
-  required total but carrying a hard counter error is still resolved against
-  declared authority before the missing-total exit: declared OTLP quarantines
-  it, hook authority excludes it, and undeclared reconciliation still raises;
-  partial spans never become eligible for attribution.
+  when its session is declared OTLP-authoritative. An attributable partial
+  span missing a required total is routed through authority handling before
+  being discarded rather than admitted: hook authority excludes it; under
+  declared OTLP authority a provider contradiction or counter error (duplicate
+  keys, conflicting aliases, unsupported/parse-invalid values) quarantines the
+  session; undeclared reconciliation keeps its prior handling. Partial spans
+  never become eligible for attribution.
 - Precedence: a present-but-overlong attempt or turn identity excludes only
   that span (in `excluded_without_proven_identity`) even when the same span
   also has a counter error or provider contradiction. For a declared OTLP
@@ -218,7 +220,8 @@ caller-declared source of record for a session instead:
   values are never treated as zero or as agreement on an unreported counter.
   Partial copies that omit a required total but still report a shared counter
   also contribute that claim for same-record comparison; they remain ineligible
-  for attribution but can make the shared bucket conflict.
+  for attribution but can make the shared bucket conflict. Conflicts are
+  reported even when every copy of the record is partial.
   Claim comparison is scoped to copies sharing both a non-null traceId and
   spanId; copies missing either record ID contribute no record-level claims
   (complete observations still conflict in an attempt bucket when their values
@@ -236,7 +239,7 @@ caller-declared source of record for a session instead:
   Complete counts and the explicit breakdown requirement are unchanged.
 
 The bounded check in `verification/codex-plugin-otel/check_authoritative_source.py`
-exhausts 648 labeled states, forty-one oracle cases, five policy mutants
+exhausts 648 labeled states, forty-six oracle cases, five policy mutants
 and nine falsified-result controls. This addresses the attempt-level join
 question by not attempting a cross-source join; native OTLP logs remain
 unconsumed because they have no per-attempt identity.

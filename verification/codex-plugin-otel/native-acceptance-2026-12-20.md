@@ -210,10 +210,11 @@ present attempt/turn identity excludes only its span even with another fault;
 a missing identity with a token-validation error quarantines the declared session. A
 span missing an optional breakdown counter is excluded as incomplete before
 the partition check. For undeclared sessions an unsupported/null optional
-counter value keeps the previous incomplete-breakdown result. Partial copies
-missing a required total but reporting a shared counter still contribute
-same-record claims, and a hard counter error on a session-resolvable partial
-span is handled under declared authority before the missing-total exit. A
+counter value keeps the previous incomplete-breakdown result. An attributable
+partial span missing a required total is routed through authority handling
+before discard and is never admitted: hook authority excludes it, declared
+OTLP quarantines provider contradiction or counter errors, and valid partial
+copies still contribute same-record claims. A
 `model.request.finished` hook for an OTLP-authoritative
 session is excluded as non-authoritative before its usage is validated. The
 other source is reported as
@@ -231,7 +232,7 @@ shared bucket; differing ownership evidence still raises
 duplicate conflict with a complete copy before the incomplete copy is dropped;
 missing values are never treated as zero. Comparison is limited to copies
 sharing both traceId and spanId (missing either creates no record-level
-claim), and incomplete-only contradictions are still reported. OTLP spans whose resolved session is
+claim), and incomplete-only or partial-only contradictions are still reported. OTLP spans whose resolved session is
 hook-authoritative are excluded before usage validation, so malformed or
 invalid usage cannot abort the batch.
 

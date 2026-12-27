@@ -727,6 +727,64 @@ def validate_identity_kind_cases(run_reconcile: Callable[..., dict[str, Any]],
         entries=(("hook", "attempt", "a0"),), excluded_authority=1,
         input_tokens=100, output_tokens=20))
     checked += 1
+
+    partial_sibling = explicit_span(
+        "b1", span_id="valid-partial-malformed", trace_id="valid-partial-trace")
+    partial_provider = explicit_span(
+        "a1", span_id="partial-provider", trace_id="partial-provider-trace",
+        provider="deepseek")
+    partial_provider["attributes"] = [
+        attribute for attribute in partial_provider["attributes"]
+        if attribute["key"] != "gen_ai.usage.output_tokens"
+    ]
+    partial_duplicate = native_spans(0)
+    partial_duplicate[0]["attributes"] = [
+        attribute for attribute in partial_duplicate[0]["attributes"]
+        if attribute["key"] != "gen_ai.usage.output_tokens"
+    ]
+    reusable_cache = next(
+        attribute for attribute in partial_duplicate[0]["attributes"]
+        if attribute["key"] == "gen_ai.usage.cache_read.input_tokens"
+    )
+    partial_duplicate[0]["attributes"].append(copy.deepcopy(reusable_cache))
+    partial_alias = native_spans(0)
+    partial_alias[0]["attributes"] = [
+        attribute for attribute in partial_alias[0]["attributes"]
+        if attribute["key"] != "gen_ai.usage.output_tokens"
+    ]
+    partial_alias[0]["attributes"].append(
+        attr("gen_ai.usage.input_tokens.cache_read", 9))
+    partial_unsupported = native_spans(0)
+    partial_unsupported[0]["attributes"] = [
+        attribute for attribute in partial_unsupported[0]["attributes"]
+        if attribute["key"] != "gen_ai.usage.output_tokens"
+    ]
+    for attribute in partial_unsupported[0]["attributes"]:
+        if attribute["key"] == "gen_ai.usage.cache_read.input_tokens":
+            attribute["value"] = {"boolValue": True}
+    for partial_spans in (
+        [partial_provider, partial_sibling],
+        partial_duplicate + [partial_sibling],
+        partial_alias + [partial_sibling],
+        partial_unsupported + [partial_sibling],
+    ):
+        partial_result = run_reconcile(
+            [], payload(partial_spans), authority=otlp_authority)
+        validate_result(partial_result, Expected(
+            excluded_quarantined=2, quarantined_sessions=(SESSION,)))
+        checked += 1
+
+    partial_only = native_spans(0)
+    partial_only[0]["attributes"] = [
+        attribute for attribute in partial_only[0]["attributes"]
+        if attribute["key"] != "gen_ai.usage.output_tokens"
+    ]
+    partial_only.append(with_cache_read(partial_only[0], 9))
+    partial_only_result = run_reconcile(
+        [], payload(partial_only), authority=otlp_authority)
+    validate_result(partial_only_result, Expected(
+        conflicts=((SESSION, TURN, text),), conflict_kinds=("otlp-record",)))
+    checked += 1
     return checked
 
 

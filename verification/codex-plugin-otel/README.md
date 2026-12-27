@@ -297,11 +297,13 @@ session:
   reported pair already violates it; no usage is eligible either way. An
   unsupported/null value type on an optional usage counter keeps that existing
   incomplete-breakdown result for undeclared sessions; the quarantine applies
-  when its session is declared OTLP-authoritative. A partial span missing a
-  required total but carrying a hard counter error is still resolved against
-  declared authority before the missing-total exit: declared OTLP quarantines
-  it, hook authority excludes it, and undeclared reconciliation still raises;
-  partial spans never become eligible for attribution.
+  when its session is declared OTLP-authoritative. An attributable partial
+  span missing a required total is routed through authority handling before
+  being discarded rather than admitted: hook authority excludes it; under
+  declared OTLP authority a provider contradiction or counter error (duplicate
+  keys, conflicting aliases, unsupported/parse-invalid values) quarantines the
+  session; undeclared reconciliation keeps its prior handling. Partial spans
+  never become eligible for attribution.
 - Precedence: a present-but-overlong attempt or turn identity excludes only
   that span (in `excluded_without_proven_identity`) even when the same span
   also has a counter error or provider contradiction. For a declared OTLP
@@ -335,7 +337,8 @@ session:
   records with different span identities keep the attempt-keyed behavior
   (complete accepted, incomplete excluded). Partial copies omitting a required
   total but still reporting a shared counter contribute that claim for
-  same-record comparison without becoming eligible. Incomplete-only conflict buckets are still
+  same-record comparison without becoming eligible. Conflicts are reported
+  even when every copy is partial. Incomplete-only conflict buckets are still
   reported in `conflicts`; `otlp_observations` adds observations removed by
   conflict filtering to its exclusion count.
 - Undeclared sessions keep the unchanged attempt-keyed contract. A
@@ -353,7 +356,7 @@ session:
 The independent truth table enumerates three attempts with six source states
 (6^3 = 216) under no declaration, hook authority, or OTLP authority (648
 checks) and derives expected sources, identity kinds, exclusion counts and
-totals only from the label contract, not from preview output. Forty-one additional
+totals only from the label contract, not from preview output. Forty-six additional
 oracle cases cover equal-text identities from different kinds, repeated
 explicit attempts, repeated fallback records, and divergent usage within each
 kind, plus unchanged undeclared-session and non-authoritative exclusion

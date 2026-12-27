@@ -510,27 +510,21 @@ def _collect_otlp(
         tuple[tuple[str, str, str, str], str, str],
         list[dict[str, object]],
     ] = {}
-    partial_claims: dict[tuple[str, str], list[dict[str, object]]] = {}
     for span in records:
         # Ignore ordinary non-generation spans; do not count the same total at
         # both session/agent and generation levels.
-        if not all(key in span.attrs for key in TOTAL_ATTRIBUTES):
+        missing_totals = not all(key in span.attrs for key in TOTAL_ATTRIBUTES)
+        if missing_totals:
             hard_errors = [
                 error for error in span.counter_errors
                 if error != "invalid_otlp_value_type"
             ]
-            if not hard_errors:
-                if span.trace_id is not None and span.span_id is not None:
-                    try:
-                        partial_counts = _native_counts(span)
-                    except ValueError:
-                        partial_counts = None
-                    if partial_counts is not None:
-                        partial_claims.setdefault(
-                            (span.trace_id, span.span_id), []).append(partial_counts)
+            if (not hard_errors
+                    and not any(key in span.attrs for key in TOTAL_ATTRIBUTES)):
                 continue
-            # A hard counter error on a partial candidate falls through so the
-            # resolved authority can decide containment or source exclusion.
+            # Partial usage candidates fall through identity and authority
+            # handling so they can contribute claims, quarantine or exclude
+            # without ever becoming eligible observations.
         if span.trace_id is not None and span.span_id is not None:
             identity = (span.trace_id, span.span_id)
             if identity in parents and parents[identity] is None:
@@ -670,7 +664,8 @@ def _collect_otlp(
             if not counter_error_soft:
                 raise ValueError(counter_error)
             counter_error = None
-        if declared_provider is not None and isinstance(session_value, str):
+        if (declared_provider is not None and isinstance(session_value, str)
+                and not missing_totals):
             try:
                 _validated_usage(counts)
             except _IncompleteBreakdown:
@@ -718,6 +713,10 @@ def _collect_otlp(
             claim_bucket, cast(str, span.trace_id), cast(str, span.span_id)
         )
         has_record_ids = span.trace_id is not None and span.span_id is not None
+        if missing_totals:
+            if has_record_ids:
+                claims.setdefault(claim_record, []).append(dict(counts))
+            continue
         try:
             observation = _make(
                 cast(tuple[str, str, str], key), "otlp",
@@ -751,7 +750,7 @@ def _collect_otlp(
         bucket_key
         for (bucket_key, _trace_id, _span_id), copies in claims.items()
         if bucket_key[1] not in quarantined_sessions
-        and _usage_claims_conflict(copies + partial_claims.get((_trace_id, _span_id), []))
+        and _usage_claims_conflict(copies)
     )
     return (accepted, skipped, quarantined_excluded, incomplete,
             frozenset(quarantined_sessions), excluded_hook_authority, claim_conflicts)

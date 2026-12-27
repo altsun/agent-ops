@@ -1476,6 +1476,70 @@ def test_partial_counter_error_uses_authority_before_missing_total_exit():
     assert by_hook["quarantined_authoritative_sessions"] == []
 
 
+def test_authority_partial_malformed_candidates_quarantine_declared_session():
+    def assert_quarantined(partial):
+        result = reconcile([], otlp(partial, span(attempt="b1")), authority={
+            "session": SessionAuthority("otlp", "openai"),
+        })
+        assert result["observations"] == []
+        assert result["quarantined_authoritative_sessions"] == ["session"]
+        assert result["excluded_with_quarantined_session"] == 2
+
+    provider_conflict = without_attribute(
+        span(attempt="a1", provider="deepseek"), "gen_ai.usage.output_tokens")
+    assert_quarantined(provider_conflict)
+
+    duplicate_key = without_attribute(span(attempt="a1"), "gen_ai.usage.output_tokens")
+    duplicate_attribute = next(
+        attribute for attribute in duplicate_key["attributes"]
+        if attribute["key"] == "gen_ai.usage.input_tokens.cache_read"
+    )
+    duplicate_key["attributes"].append(copy.deepcopy(duplicate_attribute))
+    assert_quarantined(duplicate_key)
+
+    conflicting_alias = without_attribute(span(attempt="a1"), "gen_ai.usage.output_tokens")
+    conflicting_alias["attributes"].append(attr("gen_ai.usage.cache_read.input_tokens", 9))
+    assert_quarantined(conflicting_alias)
+
+    unsupported = without_attribute(span(attempt="a1"), "gen_ai.usage.output_tokens")
+    for attribute in unsupported["attributes"]:
+        if attribute["key"] == "gen_ai.usage.output_tokens.reasoning":
+            attribute["value"] = {"boolValue": True}
+    assert_quarantined(unsupported)
+
+
+def test_partial_only_duplicate_claims_report_conflict():
+    payload = native_trace(attempt=None, provider=None)
+    spans = payload["resourceSpans"][0]["scopeSpans"][0]["spans"]
+    first = without_attribute(spans[0], "gen_ai.usage.output_tokens")
+    second = copy.deepcopy(first)
+    for attribute in second["attributes"]:
+        if attribute["key"] == "gen_ai.usage.cache_read.input_tokens":
+            attribute["value"] = {"intValue": "9"}
+    spans.append(second)
+    result = reconcile([], payload, authority={
+        "session": SessionAuthority("otlp", "openai"),
+    })
+    assert result["observations"] == []
+    assert result["conflicts"] == [("session", "turn", "otlp-record:12:native-trace:usage")]
+    assert result["conflict_identity_kinds"] == ["otlp-record"]
+    assert result["eligible_total_input_tokens"] == 0
+
+    attempt_payload = native_trace()
+    attempt_spans = attempt_payload["resourceSpans"][0]["scopeSpans"][0]["spans"]
+    attempt_first = without_attribute(attempt_spans[0], "gen_ai.usage.output_tokens")
+    attempt_second = copy.deepcopy(attempt_first)
+    for attribute in attempt_second["attributes"]:
+        if attribute["key"] == "gen_ai.usage.cache_read.input_tokens":
+            attribute["value"] = {"intValue": "9"}
+    attempt_spans.append(attempt_second)
+    attempt_result = reconcile([], attempt_payload)
+    assert attempt_result["observations"] == []
+    assert attempt_result["conflicts"] == [("session", "turn", "a1")]
+    assert attempt_result["conflict_identity_kinds"] == ["attempt"]
+    assert attempt_result["eligible_total_input_tokens"] == 0
+
+
 def test_authority_requires_an_explicit_valid_declaration():
     for args in (("other",), ("otlp",), ("hook", "openai"), ("otlp", "alien")):
         with pytest.raises(ValueError):
