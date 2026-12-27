@@ -180,14 +180,19 @@ caller-declared source of record for a session instead:
   invalid hook for that session cannot abort unrelated results. A span missing
   an optional breakdown counter is excluded as
   `excluded_with_incomplete_breakdown` before the partition check, even when a
-  reported pair already violates it; no usage is eligible either way.
+  reported pair already violates it; no usage is eligible either way. An
+  unsupported/null value type on an optional usage counter keeps that existing
+  incomplete-breakdown result for undeclared sessions; the quarantine applies
+  when its session is declared OTLP-authoritative.
 - Precedence: a present-but-overlong attempt or turn identity excludes only
   that span (in `excluded_without_proven_identity`) even when the same span
   also has a counter error or provider contradiction. For a declared OTLP
   session, usage is validated before identity-only exits (including missing
   linked identity and unavailable fallback record identity), and provider
   contradiction is checked before incomplete-link exclusion, so a missing
-  identity with a token-validation failure quarantines its session.
+  identity with a token-validation failure quarantines its session. Undeclared
+  chain-less spans retain identity-only exclusion even when unused local
+  identity aliases disagree.
 - Identity kinds are structural: `Observation.identity_kind` is `attempt` or
   `otlp-record`, and reconciliation buckets by that kind plus the identity
   key. Equal display text across the two kinds therefore cannot coalesce or
@@ -210,7 +215,7 @@ caller-declared source of record for a session instead:
   Complete counts and the explicit breakdown requirement are unchanged.
 
 The bounded check in `verification/codex-plugin-otel/check_authoritative_source.py`
-exhausts 648 labeled states, twenty-nine oracle cases, five policy mutants
+exhausts 648 labeled states, thirty-two oracle cases, five policy mutants
 and nine falsified-result controls. This addresses the attempt-level join
 question by not attempting a cross-source join; native OTLP logs remain
 unconsumed because they have no per-attempt identity.

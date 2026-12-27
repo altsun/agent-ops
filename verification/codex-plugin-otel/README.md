@@ -294,14 +294,19 @@ session:
   invalid hook for that session cannot abort unrelated results. A span missing
   an optional breakdown counter is excluded as
   `excluded_with_incomplete_breakdown` before the partition check, even when a
-  reported pair already violates it; no usage is eligible either way.
+  reported pair already violates it; no usage is eligible either way. An
+  unsupported/null value type on an optional usage counter keeps that existing
+  incomplete-breakdown result for undeclared sessions; the quarantine applies
+  when its session is declared OTLP-authoritative.
 - Precedence: a present-but-overlong attempt or turn identity excludes only
   that span (in `excluded_without_proven_identity`) even when the same span
   also has a counter error or provider contradiction. For a declared OTLP
   session, usage is validated before identity-only exits (including missing
   linked identity and unavailable fallback record identity), and provider
   contradiction is checked before incomplete-link exclusion, so a missing
-  identity with a token-validation failure quarantines its session.
+  identity with a token-validation failure quarantines its session. Undeclared
+  chain-less spans retain identity-only exclusion even when unused local
+  identity aliases disagree.
 - Identity kinds are structural: `Observation.identity_kind` is `attempt` or
   `otlp-record`, and reconciliation buckets by that kind plus the identity
   key. Equal display text in the two kinds cannot coalesce or cause a false
@@ -328,7 +333,7 @@ session:
 The independent truth table enumerates three attempts with six source states
 (6^3 = 216) under no declaration, hook authority, or OTLP authority (648
 checks) and derives expected sources, identity kinds, exclusion counts and
-totals only from the label contract, not from preview output. Twenty-nine additional
+totals only from the label contract, not from preview output. Thirty-two additional
 oracle cases cover equal-text identities from different kinds, repeated
 explicit attempts, repeated fallback records, and divergent usage within each
 kind, plus unchanged undeclared-session and non-authoritative exclusion

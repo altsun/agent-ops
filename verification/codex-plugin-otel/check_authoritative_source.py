@@ -537,6 +537,58 @@ def validate_identity_kind_cases(run_reconcile: Callable[..., dict[str, Any]],
     validate_result(anchored_invalid_result, Expected(
         excluded_quarantined=2, quarantined_sessions=(SESSION,)))
     checked += 1
+
+    undeclared_chainless = {
+        "name": "handle_responses",
+        "attributes": [
+            attr("gen_ai.usage.input_tokens", 100),
+            attr("gen_ai.usage.output_tokens", 20),
+            attr("gen_ai.usage.cache_read.input_tokens", 10),
+            attr("gen_ai.usage.cache_write.input_tokens", 0),
+            attr("codex.usage.reasoning_output_tokens", 3),
+            attr("conversation.id", SESSION),
+            attr("turn.id", "one"),
+            attr("turn_id", "two"),
+        ],
+    }
+    chainless_result = run_reconcile(
+        [hook(0)], payload([undeclared_chainless]))
+    validate_result(chainless_result, Expected(
+        entries=(("hook", "attempt", "a0"),), excluded_identity=1,
+        input_tokens=100, output_tokens=20))
+    checked += 1
+
+    non_scalar = explicit_span(
+        "a0", span_id="non-scalar", trace_id="non-scalar-trace")
+    for attribute in non_scalar["attributes"]:
+        if attribute["key"] == "gen_ai.usage.output_tokens.reasoning":
+            attribute["value"] = {"stringValue": None}
+    non_scalar_result = run_reconcile([hook(0)], payload([non_scalar]))
+    validate_result(non_scalar_result, Expected(
+        entries=(("hook", "attempt", "a0"),), excluded_incomplete=1,
+        input_tokens=100, output_tokens=20))
+    checked += 1
+
+    chainless_conflict = {
+        "name": "handle_responses",
+        "attributes": [
+            attr("gen_ai.usage.input_tokens", 100),
+            attr("gen_ai.usage.output_tokens", 20),
+            attr("gen_ai.usage.cache_read.input_tokens", 10),
+            attr("gen_ai.usage.cache_write.input_tokens", 0),
+            attr("codex.usage.reasoning_output_tokens", 3),
+            attr("conversation.id", SESSION),
+            attr("gen_ai.provider.name", "deepseek"),
+        ],
+    }
+    chainless_conflict_result = run_reconcile(
+        [], payload([chainless_conflict, explicit_span(
+            "a1", span_id="valid-chainless-provider",
+            trace_id="trace-chainless-provider")]),
+        authority=otlp_authority)
+    validate_result(chainless_conflict_result, Expected(
+        excluded_quarantined=2, quarantined_sessions=(SESSION,)))
+    checked += 1
     return checked
 
 

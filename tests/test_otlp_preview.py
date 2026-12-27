@@ -191,20 +191,22 @@ def test_incomplete_hook_defers_to_complete_otlp_source():
     assert result["eligible_total_output_tokens"] == 20
 
 
-def test_present_but_non_scalar_otlp_breakdown_is_a_counter_error():
+def test_present_but_non_scalar_otlp_breakdown_is_incomplete_not_zero():
     item = without_attribute(span(), "gen_ai.usage.output_tokens.reasoning")
     item["attributes"].append({"key": "gen_ai.usage.output_tokens.reasoning",
                                "value": {"stringValue": None}})
-    with pytest.raises(ValueError, match="invalid_otlp_value"):
-        reconcile([], otlp(item))
+    result = reconcile([], otlp(item))
+    assert result["observations"] == []
+    assert result["conflicts"] == []
+    assert result["excluded_with_incomplete_breakdown"] == 1
     # Declared OTLP sessions quarantine the invalid optional counter instead.
-    result = reconcile([], otlp(item), authority={
+    declared = reconcile([], otlp(item), authority={
         "session": SessionAuthority("otlp", "openai"),
     })
-    assert result["observations"] == []
-    assert result["excluded_with_incomplete_breakdown"] == 0
-    assert result["excluded_with_quarantined_session"] == 1
-    assert result["quarantined_authoritative_sessions"] == ["session"]
+    assert declared["observations"] == []
+    assert declared["excluded_with_incomplete_breakdown"] == 0
+    assert declared["excluded_with_quarantined_session"] == 1
+    assert declared["quarantined_authoritative_sessions"] == ["session"]
 
 
 def native_span(span_id, parent, name, attributes):
@@ -1199,6 +1201,50 @@ def test_authority_validates_usage_before_identity_only_skips():
         if attribute["key"] == "gen_ai.usage.input_tokens.cache_read":
             attribute["value"] = {"intValue": "101"}
     result = reconcile([], otlp(legacy, span(attempt="b1")), authority={
+        "session": SessionAuthority("otlp", "openai"),
+    })
+    assert result["observations"] == []
+    assert result["quarantined_authoritative_sessions"] == ["session"]
+    assert result["excluded_with_quarantined_session"] == 2
+
+
+def test_undeclared_chainless_ambiguous_local_aliases_still_exclude_identity():
+    base_attributes = [
+        attr("gen_ai.usage.input_tokens", 100),
+        attr("gen_ai.usage.output_tokens", 20),
+        attr("gen_ai.usage.cache_read.input_tokens", 10),
+        attr("gen_ai.usage.cache_write.input_tokens", 0),
+        attr("codex.usage.reasoning_output_tokens", 3),
+    ]
+    for extra in (
+        [attr("conversation.id", "session"), attr("turn.id", "one"),
+         attr("turn_id", "two")],
+        [attr("conversation.id", "session"), attr("codex.session.id", "other"),
+         attr("turn.id", "turn")],
+    ):
+        chainless = {"name": "handle_responses", "attributes": base_attributes + extra}
+        result = reconcile([hook(attempt="a1")], otlp(chainless))
+        assert [(item.source, item.key) for item in result["observations"]] == [
+            ("hook", ("session", "turn", "a1")),
+        ]
+        assert result["excluded_without_proven_identity"] == 1
+        assert result["eligible_total_input_tokens"] == 100
+
+
+def test_authority_chainless_local_provider_conflict_quarantines_session():
+    chainless = {
+        "name": "handle_responses",
+        "attributes": [
+            attr("gen_ai.usage.input_tokens", 100),
+            attr("gen_ai.usage.output_tokens", 20),
+            attr("gen_ai.usage.cache_read.input_tokens", 10),
+            attr("gen_ai.usage.cache_write.input_tokens", 0),
+            attr("codex.usage.reasoning_output_tokens", 3),
+            attr("conversation.id", "session"),
+            attr("gen_ai.provider.name", "deepseek"),
+        ],
+    }
+    result = reconcile([], otlp(chainless, span(attempt="a1")), authority={
         "session": SessionAuthority("otlp", "openai"),
     })
     assert result["observations"] == []
