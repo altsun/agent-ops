@@ -1381,6 +1381,21 @@ def test_otlp_observations_counts_claim_conflict_removals():
     assert excluded == 2
 
 
+def test_legacy_no_record_id_incomplete_duplicate_does_not_suppress_agreeing_hook():
+    complete = span(attempt="a1")
+    incomplete = span(attempt="a1", cache=9)
+    incomplete["attributes"] = [
+        attribute for attribute in incomplete["attributes"]
+        if attribute["key"] != "gen_ai.usage.input_tokens.cache_write"
+    ]
+    result = reconcile([hook(attempt="a1")], otlp(complete, incomplete))
+    assert len(result["observations"]) == 1
+    assert result["observations"][0].source == "hook"
+    assert result["conflicts"] == []
+    assert result["excluded_with_incomplete_breakdown"] == 1
+    assert result["eligible_total_input_tokens"] == 100
+
+
 def test_authority_requires_an_explicit_valid_declaration():
     for args in (("other",), ("otlp",), ("hook", "openai"), ("otlp", "alien")):
         with pytest.raises(ValueError):

@@ -325,9 +325,11 @@ session:
   for a counter they both carry, the shared bucket conflicts before the
   incomplete copy is dropped. Missing values are never treated as zero or as
   agreement on an unreported counter. Claim comparison is scoped to copies
-  sharing the same trace/span identity, so distinct explicit-attempt records
-  with different span identities keep the attempt-keyed behavior (complete
-  accepted, incomplete excluded). Incomplete-only conflict buckets are still
+  sharing both a non-null traceId and spanId; copies missing either record ID
+  contribute no record-level claims (complete observations still conflict in
+  an attempt bucket when their values disagree). Distinct explicit-attempt
+  records with different span identities keep the attempt-keyed behavior
+  (complete accepted, incomplete excluded). Incomplete-only conflict buckets are still
   reported in `conflicts`; `otlp_observations` adds observations removed by
   conflict filtering to its exclusion count.
 - Undeclared sessions keep the unchanged attempt-keyed contract. A
@@ -345,7 +347,7 @@ session:
 The independent truth table enumerates three attempts with six source states
 (6^3 = 216) under no declaration, hook authority, or OTLP authority (648
 checks) and derives expected sources, identity kinds, exclusion counts and
-totals only from the label contract, not from preview output. Thirty-six additional
+totals only from the label contract, not from preview output. Thirty-seven additional
 oracle cases cover equal-text identities from different kinds, repeated
 explicit attempts, repeated fallback records, and divergent usage within each
 kind, plus unchanged undeclared-session and non-authoritative exclusion

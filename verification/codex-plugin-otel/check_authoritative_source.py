@@ -654,6 +654,27 @@ def validate_identity_kind_cases(run_reconcile: Callable[..., dict[str, Any]],
         conflicts=((SESSION, TURN, text),), conflict_kinds=("otlp-record",),
         excluded_incomplete=2))
     checked += 1
+
+    legacy_complete = explicit_span(
+        "explicit-attempt", span_id="unused", trace_id="unused")
+    legacy_complete.pop("traceId")
+    legacy_complete.pop("spanId")
+    legacy_incomplete = copy.deepcopy(legacy_complete)
+    for attribute in legacy_incomplete["attributes"]:
+        if attribute["key"] == "gen_ai.usage.input_tokens.cache_read":
+            attribute["value"] = {"intValue": "9"}
+    legacy_incomplete["attributes"] = [
+        attribute for attribute in legacy_incomplete["attributes"]
+        if attribute["key"] != "gen_ai.usage.input_tokens.cache_write"
+    ]
+    legacy_hook = hook(0)
+    legacy_hook["native_attempt_id"] = "explicit-attempt"
+    legacy_no_ids_result = run_reconcile(
+        [legacy_hook], payload([legacy_complete, legacy_incomplete]))
+    validate_result(legacy_no_ids_result, Expected(
+        entries=(("hook", "attempt", "explicit-attempt"),),
+        excluded_incomplete=1, input_tokens=100, output_tokens=20))
+    checked += 1
     return checked
 
 

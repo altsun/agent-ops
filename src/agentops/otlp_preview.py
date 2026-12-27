@@ -705,6 +705,7 @@ def _collect_otlp(
             cast(str, key[2]),
         )
         claim_record = (claim_bucket, span.trace_id, span.span_id)
+        has_record_ids = span.trace_id is not None and span.span_id is not None
         try:
             observation = _make(
                 cast(tuple[str, str, str], key), "otlp",
@@ -712,7 +713,8 @@ def _collect_otlp(
             )
         except _IncompleteBreakdown:
             incomplete += 1
-            claims.setdefault(claim_record, []).append(dict(counts))
+            if has_record_ids:
+                claims.setdefault(claim_record, []).append(dict(counts))
         except ValueError as error:
             if declared_provider is None or not isinstance(session_value, str):
                 raise
@@ -723,7 +725,8 @@ def _collect_otlp(
             quarantined_excluded += 1
         else:
             accepted.append(observation)
-            claims.setdefault(claim_record, []).append(dict(counts))
+            if has_record_ids:
+                claims.setdefault(claim_record, []).append(dict(counts))
     if quarantined_sessions:
         still_accepted: list[Observation] = []
         for observation in accepted:
