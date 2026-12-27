@@ -64,6 +64,8 @@ _OBSERVED_INHERITED_ATTRIBUTES: dict[str, frozenset[str]] = {
     "run_turn": frozenset({"conversation.id", "turn.id"}),
 }
 _SAMPLING_CHILD_ATTRIBUTES = frozenset({"conversation.id", "turn.id"})
+_ATTEMPT_IDENTITY = "attempt"
+_OTLP_RECORD_IDENTITY = "otlp-record"
 
 
 @dataclass(frozen=True)
@@ -77,6 +79,9 @@ class Observation:
     cached_input_tokens: int
     cache_write_input_tokens: int
     reasoning_output_tokens: int
+    # Which identity domain ``key[2]`` belongs to: a provider attempt
+    # identifier, or an OTLP span record fallback key.
+    identity_kind: str = _ATTEMPT_IDENTITY
 
     def comparable(self) -> tuple[Any, ...]:
         return (self.model_provider, self.model, self.input_tokens, self.output_tokens,
@@ -150,7 +155,8 @@ def strict_count(value: object) -> int:
 
 
 def _make(key: tuple[str, str, str], source: str, provider: object,
-          model: object, counts: dict[str, object]) -> Observation:
+          model: object, counts: dict[str, object],
+          identity_kind: str = _ATTEMPT_IDENTITY) -> Observation:
     if any(not isinstance(value, str) or not value or len(value) > 128 for value in key):
         raise ValueError("missing_attempt_identity")
     if provider not in ("openai", "deepseek") or not isinstance(model, str) or not model:
@@ -173,7 +179,8 @@ def _make(key: tuple[str, str, str], source: str, provider: object,
             > number["input_tokens"]
             or number["reasoning_output_tokens"] > number["output_tokens"]):
         raise ValueError("invalid_token_partition")
-    return Observation(key, source, provider, model, **number)
+    return Observation(key, source, provider, model, **number,
+                       identity_kind=identity_kind)
 
 
 def _hook_observation(event: dict[str, Any]) -> Observation | None:
@@ -304,6 +311,11 @@ def _authoritative_record_key(span: _Span) -> str | None:
         return None
     key = f"otlp-record:{len(span.trace_id)}:{span.trace_id}:{span.span_id}"
     return key if len(key) <= 128 else None
+
+
+def _bucket_key(observation: Observation) -> tuple[str, str, str, str]:
+    """Prefix the identity kind so attempt text and record keys never coalesce."""
+    return (observation.identity_kind, *observation.key)
 
 
 def _native_correlation_chain(chain: list[_Span]) -> list[_Span]:
@@ -483,6 +495,7 @@ def _collect_otlp(
             else None
         )
         key: tuple[str | None, str | None, str | None]
+        identity_kind = _ATTEMPT_IDENTITY
         if declared_provider is not None and isinstance(session_value, str):
             if provider is not None and provider != declared_provider:
                 conflicting_sessions.add(session_value)
@@ -498,6 +511,7 @@ def _collect_otlp(
                     skipped += 1
                     continue
                 key = (session_value, values["turn"], record_key)
+                identity_kind = _OTLP_RECORD_IDENTITY
             if any(value is None for value in key) or model is None:
                 skipped += 1
                 continue
@@ -510,7 +524,7 @@ def _collect_otlp(
         try:
             accepted.append(_make(
                 cast(tuple[str, str, str], key), "otlp",
-                provider, model, counts,
+                provider, model, counts, identity_kind=identity_kind,
             ))
         except _IncompleteBreakdown:
             incomplete += 1
@@ -595,14 +609,14 @@ def reconcile(
             excluded_by_authority += 1
         else:
             observations.append(one)
-    buckets: dict[tuple[str, str, str], list[Observation]] = {}
+    buckets: dict[tuple[str, str, str, str], list[Observation]] = {}
     for observation in observations:
-        buckets.setdefault(observation.key, []).append(observation)
+        buckets.setdefault(_bucket_key(observation), []).append(observation)
     accepted: list[Observation] = []
     conflicts: list[tuple[str, str, str]] = []
-    for key, items in sorted(buckets.items()):
+    for bucket_key, items in sorted(buckets.items()):
         if len({item.comparable() for item in items}) != 1:
-            conflicts.append(key)
+            conflicts.append(bucket_key[1:])
         else:
             accepted.append(next((item for item in items if item.source == "hook"), items[0]))
     return {"observations": accepted, "conflicts": conflicts,

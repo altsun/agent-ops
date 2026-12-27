@@ -731,6 +731,49 @@ def test_authority_otlp_record_key_is_unambiguous_for_delimiter_values():
     ]
 
 
+def test_authority_otlp_separates_equal_text_identity_kinds():
+    payload = native_trace(attempt=None, provider=None)
+    text = "otlp-record:12:native-trace:usage"
+    payload["resourceSpans"][0]["scopeSpans"][0]["spans"].append(span(attempt=text))
+    result = reconcile([], payload, authority={
+        "session": SessionAuthority("otlp", "openai"),
+    })
+    assert result["conflicts"] == []
+    assert sorted((item.identity_kind, item.key[2]) for item in result["observations"]) == [
+        ("attempt", text), ("otlp-record", text),
+    ]
+    assert result["eligible_total_input_tokens"] == 200
+
+
+def test_authority_otlp_equal_text_identity_kinds_do_not_conflict_on_divergent_usage():
+    payload = native_trace(attempt=None, provider=None)
+    text = "otlp-record:12:native-trace:usage"
+    payload["resourceSpans"][0]["scopeSpans"][0]["spans"].append(
+        span(attempt=text, cache=9)
+    )
+    result = reconcile([], payload, authority={
+        "session": SessionAuthority("otlp", "openai"),
+    })
+    assert result["conflicts"] == []
+    assert len(result["observations"]) == 2
+    assert sorted(item.cached_input_tokens for item in result["observations"]) == [9, 10]
+    assert result["eligible_total_input_tokens"] == 200
+
+
+def test_authority_otlp_divergent_fallback_record_fails_closed():
+    payload = native_trace(attempt=None, provider=None)
+    spans = payload["resourceSpans"][0]["scopeSpans"][0]["spans"]
+    duplicate = copy.deepcopy(spans[0])
+    for attribute in duplicate["attributes"]:
+        if attribute["key"] == "gen_ai.usage.cache_read.input_tokens":
+            attribute["value"] = {"intValue": "9"}
+    spans.append(duplicate)
+    with pytest.raises(ValueError, match="ambiguous_otlp_span_identity"):
+        reconcile([], payload, authority={
+            "session": SessionAuthority("otlp", "openai"),
+        })
+
+
 def test_authority_otlp_keeps_attempt_level_dedup_and_conflict():
     first = span(attempt="a1")
     first.update(traceId="trace-1", spanId="span-1")
@@ -740,6 +783,7 @@ def test_authority_otlp_keeps_attempt_level_dedup_and_conflict():
         "session": SessionAuthority("otlp", "openai"),
     })
     assert [item.key for item in duplicate["observations"]] == [("session", "turn", "a1")]
+    assert [item.identity_kind for item in duplicate["observations"]] == ["attempt"]
     assert duplicate["eligible_total_input_tokens"] == 100
 
     conflicting = span(attempt="a1", cache=9)

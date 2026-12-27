@@ -2,20 +2,23 @@
 
 The oracle is a truth table over labeled synthetic attempts, not output from
 the implementation. Three attempts each have one of six source states; each
-state runs under no declaration, hook authority, or OTLP authority. All three
-values are derived from the declared source of record: declared sessions never
-combine both sources, undeclared sessions keep the attempt-keyed contract, and
-OTLP-authoritative usage keeps an explicit attempt identity when present and
-otherwise needs a span record identity plus the declared provider.
+state runs under no declaration, hook authority, or OTLP authority. Expected
+entries name both the attribution source and the identity kind. A separate
+labeled set covers equal-text identities from different kinds, repeated
+explicit attempts and repeated fallback records, with divergent usage inside
+each kind.
 """
 
 from __future__ import annotations
 
 import copy
 import sys
+from collections.abc import Callable
+from dataclasses import dataclass
 from itertools import product
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 from agentops.otlp_preview import SessionAuthority, reconcile
 
@@ -40,18 +43,23 @@ def hook(index: int) -> dict:
     }
 
 
-def legacy_span(index: int) -> dict:
+def explicit_span(attempt_text: str, *, span_id: str = "explicit-span",
+                  trace_id: str = "explicit-trace", cache: int = 10) -> dict:
     attributes = {
         "codex.session.id": SESSION, "codex.turn.id": TURN,
-        "codex.attempt.id": f"a{index}", "gen_ai.provider.name": "openai",
+        "codex.attempt.id": attempt_text, "gen_ai.provider.name": "openai",
         "gen_ai.response.model": MODEL,
         "gen_ai.usage.input_tokens": 100, "gen_ai.usage.output_tokens": 20,
-        "gen_ai.usage.input_tokens.cache_read": 10,
+        "gen_ai.usage.input_tokens.cache_read": cache,
         "gen_ai.usage.input_tokens.cache_write": 0,
         "gen_ai.usage.output_tokens.reasoning": 3,
     }
-    return {"traceId": "trace", "spanId": f"legacy{index}", "name": "model-request",
+    return {"traceId": trace_id, "spanId": span_id, "name": "model-request",
             "attributes": [attr(key, value) for key, value in attributes.items()]}
+
+
+def legacy_span(index: int) -> dict:
+    return explicit_span(f"a{index}", span_id=f"legacy{index}", trace_id="trace")
 
 
 def native_span(index: int, span_id: str, parent: str | None, name: str,
@@ -60,6 +68,10 @@ def native_span(index: int, span_id: str, parent: str | None, name: str,
     if parent is not None:
         item["parentSpanId"] = parent
     return item
+
+
+def native_record_key(index: int) -> str:
+    return f"otlp-record:5:trace:usage{index}"
 
 
 def native_spans(index: int) -> list[dict]:
@@ -83,6 +95,14 @@ def native_spans(index: int) -> list[dict]:
     ]
 
 
+def with_cache_read(span: dict, cache: int) -> dict:
+    changed = copy.deepcopy(span)
+    for attribute in changed["attributes"]:
+        if attribute["key"] == "gen_ai.usage.cache_read.input_tokens":
+            attribute["value"] = {"intValue": str(cache)}
+    return changed
+
+
 STATE_NAMES = ("none", "hook", "otlp-native", "otlp-legacy",
                "hook+otlp-native", "hook+otlp-legacy")
 
@@ -99,11 +119,21 @@ def otlp_kind(state: int) -> str | None:
     return None
 
 
-def expected(state: tuple[int, ...], authority: str | None
-             ) -> tuple[list[tuple[str, str]], int, int]:
-    """Independent truth table: (source, key suffix) entries, identity exclusions,
-    non-authoritative exclusions."""
-    entries: list[tuple[str, str]] = []
+@dataclass(frozen=True)
+class Expected:
+    entries: tuple[tuple[str, str, str], ...] = ()
+    conflicts: tuple[tuple[str, str, str], ...] = ()
+    excluded_identity: int = 0
+    excluded_incomplete: int = 0
+    excluded_authority: int = 0
+    conflicting_sessions: tuple[str, ...] = ()
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+
+def expected(state: tuple[int, ...], authority: str | None) -> Expected:
+    """Independent truth table for labels -> (source, identity kind, suffix)."""
+    entries: list[tuple[str, str, str]] = []
     excluded_identity = 0
     excluded_authority = 0
     for index, one in enumerate(state):
@@ -112,59 +142,62 @@ def expected(state: tuple[int, ...], authority: str | None
         attempt = f"a{index}"
         if authority is None:
             if present_hook:
-                entries.append(("hook", attempt))
+                entries.append(("hook", "attempt", attempt))
             elif kind == "legacy":
-                entries.append(("otlp", attempt))
+                entries.append(("otlp", "attempt", attempt))
             if kind == "native":
                 excluded_identity += 1
         elif authority == "hook":
             if present_hook:
-                entries.append(("hook", attempt))
+                entries.append(("hook", "attempt", attempt))
             if kind == "legacy":
                 excluded_authority += 1
             elif kind == "native":
                 excluded_identity += 1
         else:
             if kind == "native":
-                entries.append(("otlp", f"otlp-record:5:trace:usage{index}"))
+                entries.append(("otlp", "otlp-record", native_record_key(index)))
             elif kind == "legacy":
-                entries.append(("otlp", attempt))
+                entries.append(("otlp", "attempt", attempt))
             if present_hook:
                 excluded_authority += 1
-    return entries, excluded_identity, excluded_authority
+    return Expected(
+        entries=tuple(entries), excluded_identity=excluded_identity,
+        excluded_authority=excluded_authority,
+        input_tokens=100 * len(entries), output_tokens=20 * len(entries),
+    )
 
 
-def failure(label: str, state: tuple[int, ...], authority: str | None) -> None:
-    raise AssertionError(f"{label}: state={state} authority={authority}")
+def failure(label: str) -> None:
+    raise AssertionError(label)
 
 
-def validate_result(state: tuple[int, ...], authority: str | None, result: dict) -> None:
+def validate_result(result: dict, spec: Expected) -> None:
     """Single validator used by real cases and by every falsified-result control."""
-    entries, excluded_identity, excluded_authority = expected(state, authority)
     observations = result["observations"]
-    if len(observations) != len(entries):
-        failure("observation count", state, authority)
-    if sorted((o.source, o.key[2]) for o in observations) != sorted(entries):
-        failure("observation identities", state, authority)
-    if result["conflicts"] != []:
-        failure("conflicts", state, authority)
-    if result["excluded_without_proven_identity"] != excluded_identity:
-        failure("excluded identity count", state, authority)
-    if result["excluded_with_incomplete_breakdown"] != 0:
-        failure("excluded incomplete breakdown count", state, authority)
-    if result["excluded_non_authoritative_source"] != excluded_authority:
-        failure("excluded non-authoritative source count", state, authority)
-    if result["conflicting_authoritative_sessions"] != []:
-        failure("conflicting authoritative sessions", state, authority)
-    if result["eligible_total_input_tokens"] != 100 * len(entries):
-        failure("input accounting", state, authority)
-    if result["eligible_total_output_tokens"] != 20 * len(entries):
-        failure("output accounting", state, authority)
+    if len(observations) != len(spec.entries):
+        failure("observation count")
+    if sorted((o.source, o.identity_kind, o.key[2]) for o in observations) != sorted(spec.entries):
+        failure("observation identities")
+    if tuple(result["conflicts"]) != spec.conflicts:
+        failure("conflicts")
+    if result["excluded_without_proven_identity"] != spec.excluded_identity:
+        failure("excluded identity count")
+    if result["excluded_with_incomplete_breakdown"] != spec.excluded_incomplete:
+        failure("excluded incomplete breakdown count")
+    if result["excluded_non_authoritative_source"] != spec.excluded_authority:
+        failure("excluded non-authoritative source count")
+    if tuple(result["conflicting_authoritative_sessions"]) != spec.conflicting_sessions:
+        failure("conflicting authoritative sessions")
+    if result["eligible_total_input_tokens"] != spec.input_tokens:
+        failure("input accounting")
+    if result["eligible_total_output_tokens"] != spec.output_tokens:
+        failure("output accounting")
     for observation in observations:
         if (observation.key[0], observation.key[1]) != (SESSION, TURN):
-            failure("observation session/turn", state, authority)
+            failure("observation session/turn")
         if observation.model != MODEL or observation.model_provider != "openai":
-            failure("model attribution", state, authority)
+            failure("model attribution")
 
 
 def inputs(state: tuple[int, ...]) -> tuple[list[dict], list[dict]]:
@@ -181,16 +214,97 @@ def inputs(state: tuple[int, ...]) -> tuple[list[dict], list[dict]]:
     return hooks, spans
 
 
+def payload(spans: list[dict]) -> dict:
+    return {"resourceSpans": [{"scopeSpans": [{"spans": spans}]}]}
+
+
 def check(state: tuple[int, ...], authority: str | None) -> None:
     hooks, spans = inputs(state)
-    payload = {"resourceSpans": [{"scopeSpans": [{"spans": spans}]}]}
     declared = {
         None: None,
         "hook": {SESSION: SessionAuthority("hook")},
         "otlp": {SESSION: SessionAuthority("otlp", "openai")},
     }[authority]
-    result = reconcile(hooks, payload, authority=declared)
-    validate_result(state, authority, result)
+    result = reconcile(hooks, payload(spans), authority=declared)
+    validate_result(result, expected(state, authority))
+
+
+def validate_identity_kind_cases(run_reconcile: Callable[..., dict[str, Any]],
+                                 authority_type: type[SessionAuthority]) -> int:
+    """Labeled cases for equal-text identities, repeat identities and divergence."""
+    checked = 0
+    text = native_record_key(0)
+    otlp_authority = {SESSION: authority_type("otlp", "openai")}
+    ho_entries = tuple(sorted((("otlp", "attempt", text),
+                               ("otlp", "otlp-record", text))))
+
+    # Equal display text, different identity kinds: both are independent records.
+    agrees = run_reconcile([], payload(native_spans(0) + [explicit_span(text)]),
+                           authority=otlp_authority)
+    validate_result(agrees, Expected(entries=ho_entries, input_tokens=200,
+                                     output_tokens=40))
+    checked += 1
+
+    differs = run_reconcile([], payload(
+        native_spans(0) + [explicit_span(text, cache=9)]), authority=otlp_authority)
+    validate_result(differs, Expected(entries=ho_entries, input_tokens=200,
+                                      output_tokens=40))
+    if sorted(o.cached_input_tokens for o in differs["observations"]) != [9, 10]:
+        failure("distinct-kind usage preservation")
+    checked += 1
+
+    # Repeated explicit attempt: agreeing copies collapse, divergence conflicts.
+    two_explicit = [
+        explicit_span("explicit-attempt", span_id="first", trace_id="trace-a"),
+        explicit_span("explicit-attempt", span_id="second", trace_id="trace-b"),
+    ]
+    collapsed = run_reconcile([], payload(two_explicit), authority=otlp_authority)
+    validate_result(collapsed, Expected(
+        entries=(("otlp", "attempt", "explicit-attempt"),),
+        input_tokens=100, output_tokens=20))
+    checked += 1
+
+    conflicting_explicit = [
+        explicit_span("explicit-attempt", span_id="first", trace_id="trace-a"),
+        explicit_span("explicit-attempt", span_id="second", trace_id="trace-b", cache=9),
+    ]
+    conflict = run_reconcile([], payload(conflicting_explicit), authority=otlp_authority)
+    validate_result(conflict, Expected(conflicts=((SESSION, TURN, "explicit-attempt"),)))
+    checked += 1
+
+    # Repeated fallback record: equal copy collapses; divergent counts fail closed.
+    repeated_record = native_spans(0)
+    repeated_record.append(copy.deepcopy(repeated_record[0]))
+    collapsed_record = run_reconcile([], payload(repeated_record), authority=otlp_authority)
+    validate_result(collapsed_record, Expected(
+        entries=(("otlp", "otlp-record", text),), input_tokens=100, output_tokens=20))
+    checked += 1
+
+    divergent_record = native_spans(0)
+    divergent_record.append(with_cache_read(divergent_record[0], 9))
+    try:
+        run_reconcile([], payload(divergent_record), authority=otlp_authority)
+    except ValueError as error:
+        if str(error) != "ambiguous_otlp_span_identity":
+            raise
+    else:
+        failure("divergent fallback record accepted")
+    checked += 1
+
+    # Undeclared session keeps the attempt-keyed contract: only the explicit kind.
+    without_authority = run_reconcile([], payload(native_spans(0) + [explicit_span(text)]))
+    validate_result(without_authority, Expected(
+        entries=(("otlp", "attempt", text),), excluded_identity=1,
+        input_tokens=100, output_tokens=20))
+    checked += 1
+
+    # Non-authoritative exclusion still counts the other source for a hook session.
+    hook_authority = {SESSION: authority_type("hook")}
+    other_source = run_reconcile([], payload(native_spans(0) + [explicit_span(text)]),
+                                 authority=hook_authority)
+    validate_result(other_source, Expected(excluded_identity=1, excluded_authority=1))
+    checked += 1
+    return checked
 
 
 def source_mutant(source: str, old: str, new: str, label: str) -> None:
@@ -209,12 +323,14 @@ def source_mutant(source: str, old: str, new: str, label: str) -> None:
                 "otlp": {SESSION: module.SessionAuthority("otlp", "openai")},
             }[authority]
             try:
-                result = module.reconcile(hooks, {
-                    "resourceSpans": [{"scopeSpans": [{"spans": spans}]}],
-                }, authority=declared)
-                validate_result(state, authority, result)
+                result = module.reconcile(hooks, payload(spans), authority=declared)
+                validate_result(result, expected(state, authority))
             except (AssertionError, ValueError, KeyError):
                 failures += 1
+    try:
+        validate_identity_kind_cases(module.reconcile, module.SessionAuthority)
+    except (AssertionError, ValueError, KeyError, TypeError):
+        failures += 1
     if not failures:
         raise AssertionError(f"mutation survived: {label}")
     print(f"{label}: {failures} intentional oracle mismatches")
@@ -230,6 +346,7 @@ def main() -> None:
             visited += 1
     if visited != 648:
         raise AssertionError(visited)
+    identity_cases = validate_identity_kind_cases(reconcile, SessionAuthority)
 
     source = (sys.modules[reconcile.__module__].__file__ or "")
     code = Path(source).read_text(encoding="utf-8")
@@ -265,12 +382,17 @@ def main() -> None:
         "            if False:\n",
         "drop-known-attempt-identity",
     )
+    source_mutant(
+        code,
+        "    return (observation.identity_kind, *observation.key)\n",
+        "    return (\"attempt\", *observation.key)\n",
+        "remove-identity-kind-discriminator",
+    )
 
-    state = (4, 0, 0)
-    authority = "otlp"
-    base = reconcile([hook(0)], {
-        "resourceSpans": [{"scopeSpans": [{"spans": native_spans(0)}]}],
-    }, authority={SESSION: SessionAuthority("otlp", "openai")})
+    base_state = (4, 0, 0)
+    base = reconcile([hook(0)], payload(native_spans(0)),
+                     authority={SESSION: SessionAuthority("otlp", "openai")})
+    base_expected = expected(base_state, "otlp")
     mutations = (
         ("conflicts", "conflicts", [("s", "t", "a0")]),
         ("excluded identity count", "excluded_without_proven_identity", 99),
@@ -286,14 +408,14 @@ def main() -> None:
         mutant = copy.copy(base)
         mutant[field] = value
         try:
-            validate_result(state, authority, mutant)
+            validate_result(mutant, base_expected)
         except AssertionError as caught:
-            if not str(caught).startswith(label + ":"):
+            if not str(caught).startswith(label):
                 raise
         else:
             raise AssertionError(f"falsified result accepted: {label}")
-    print("AUTHORITATIVE_SOURCE_PASS 648 bounded states; 4 source mutants; "
-          f"{len(mutations)} falsified-result controls; native=false")
+    print(f"AUTHORITATIVE_SOURCE_PASS 648 bounded states; {identity_cases} identity-kind cases; "
+          f"5 source mutants; {len(mutations)} falsified-result controls; native=false")
 
 
 if __name__ == "__main__":

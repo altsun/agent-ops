@@ -280,6 +280,11 @@ session:
   excluded and the session id is listed in `conflicting_authoritative_sessions`,
   while unrelated sessions still return results. Hook observations for that
   session are counted as `excluded_non_authoritative_source`.
+- Identity kinds are structural: `Observation.identity_kind` is `attempt` or
+  `otlp-record`, and reconciliation buckets by that kind plus the identity
+  key. Equal display text in the two kinds cannot coalesce or cause a false
+  conflict; repeated attempts still deduplicate and conflict within their own
+  kind.
 - Undeclared sessions keep the unchanged attempt-keyed contract. A
   declaration is never inferred from token totals, times, span order or the
   presence of a hook. It is trusted caller input for this offline preview,
@@ -294,12 +299,16 @@ session:
 
 The independent truth table enumerates three attempts with six source states
 (6^3 = 216) under no declaration, hook authority, or OTLP authority (648
-checks). It derives expected sources, exclusion counts and totals only from
-the label contract, not from preview output. Four source mutants are rejected
-(ignoring hook authority, counting hooks under OTLP authority, requiring an
-attempt ID for authorized native OTLP, and dropping known attempt identity).
-Every one of the seven falsified results goes through the same validator as
-the real cases and is rejected for its intended diagnostic. All earlier
-bounded checks remain green. This does not attest a native exporter, provider
-identity, transport, or production billing, and no live Codex binary was
-exercised for this follow-up.
+checks) and derives expected sources, identity kinds, exclusion counts and
+totals only from the label contract, not from preview output. Eight additional
+oracle cases cover equal-text identities from different kinds, repeated
+explicit attempts, repeated fallback records, and divergent usage within each
+kind; they also verify unchanged undeclared-session and non-authoritative
+exclusion behavior. Five source mutants are rejected (ignoring hook authority,
+counting hooks under OTLP authority, requiring an attempt ID for authorized
+native OTLP, dropping known attempt identity, and removing the structural
+identity-kind discriminator). Every one of the seven falsified results goes
+through the same validator as the real cases and is rejected for its intended
+diagnostic. All earlier bounded checks remain green. This does not attest a
+native exporter, provider identity, transport, or production billing, and no
+live Codex binary was exercised for this follow-up.
