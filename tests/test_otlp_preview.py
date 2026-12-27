@@ -820,7 +820,8 @@ def test_authority_provider_conflict_quarantines_only_the_affected_session():
     ]
     assert result["quarantined_authoritative_sessions"] == ["session"]
     assert result["conflicts"] == []
-    assert result["excluded_without_proven_identity"] == 2
+    assert result["excluded_without_proven_identity"] == 0
+    assert result["excluded_with_quarantined_session"] == 2
     assert result["excluded_non_authoritative_source"] == 0
     assert result["eligible_total_input_tokens"] == 100
 
@@ -844,8 +845,64 @@ def test_authority_token_validation_failure_quarantines_only_its_session():
     ]
     assert result["quarantined_authoritative_sessions"] == ["session"]
     assert result["conflicts"] == []
-    assert result["excluded_without_proven_identity"] == 2
+    assert result["excluded_without_proven_identity"] == 0
+    assert result["excluded_with_quarantined_session"] == 2
     assert result["excluded_non_authoritative_source"] == 0
+    assert result["eligible_total_input_tokens"] == 100
+
+
+def test_authority_invalid_counter_quarantines_only_its_session():
+    payload = native_trace(attempt=None, provider=None)
+    for attribute in payload["resourceSpans"][0]["scopeSpans"][0]["spans"][0]["attributes"]:
+        if attribute["key"] == "gen_ai.usage.cache_read.input_tokens":
+            attribute["value"] = {"intValue": "-1"}
+    unrelated = hook(attempt="b1")
+    unrelated["native_session_id"] = "unrelated"
+    result = reconcile([unrelated], payload, authority={
+        "session": SessionAuthority("otlp", "openai"),
+    })
+    assert [(item.source, item.key) for item in result["observations"]] == [
+        ("hook", ("unrelated", "turn", "b1")),
+    ]
+    assert result["quarantined_authoritative_sessions"] == ["session"]
+    assert result["excluded_with_quarantined_session"] == 1
+    assert result["excluded_without_proven_identity"] == 0
+    assert result["eligible_total_input_tokens"] == 100
+
+    with pytest.raises(ValueError, match="invalid_otlp_int"):
+        reconcile([], payload)
+
+
+def test_authority_conflicting_counter_aliases_quarantine_only_its_session():
+    payload = native_trace(attempt=None, provider=None)
+    usage_span = payload["resourceSpans"][0]["scopeSpans"][0]["spans"][0]
+    usage_span["attributes"].append(attr("gen_ai.usage.input_tokens.cache_read", 9))
+    unrelated = hook(attempt="b1")
+    unrelated["native_session_id"] = "unrelated"
+    result = reconcile([unrelated], payload, authority={
+        "session": SessionAuthority("otlp", "openai"),
+    })
+    assert [(item.source, item.key) for item in result["observations"]] == [
+        ("hook", ("unrelated", "turn", "b1")),
+    ]
+    assert result["quarantined_authoritative_sessions"] == ["session"]
+    assert result["excluded_with_quarantined_session"] == 1
+    assert result["eligible_total_input_tokens"] == 100
+
+    with pytest.raises(ValueError, match="conflicting_otlp_usage_attributes"):
+        reconcile([], payload)
+
+
+def test_authority_overlong_attempt_identity_excludes_only_that_span():
+    invalid = span(attempt="x" * 129)
+    valid = span(attempt="a1")
+    result = reconcile([], otlp(invalid, valid), authority={
+        "session": SessionAuthority("otlp", "openai"),
+    })
+    assert [item.key for item in result["observations"]] == [("session", "turn", "a1")]
+    assert result["excluded_without_proven_identity"] == 1
+    assert result["excluded_with_quarantined_session"] == 0
+    assert result["quarantined_authoritative_sessions"] == []
     assert result["eligible_total_input_tokens"] == 100
 
 

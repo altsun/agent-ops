@@ -125,6 +125,7 @@ class _Span:
     name: str | None
     attrs: dict[str, object]
     ambiguous: frozenset[str]
+    counter_errors: tuple[str, ...] = ()
 
 
 def _candidate_scope(span: _Span) -> frozenset[str]:
@@ -214,12 +215,20 @@ def hook_observation(event: dict[str, Any]) -> Observation | None:
         return None
 
 
-def _attributes(attributes: object) -> tuple[dict[str, object], frozenset[str]]:
-    """Parse scalar attributes; remember duplicated keys instead of using both."""
+def _attributes(
+    attributes: object,
+) -> tuple[dict[str, object], frozenset[str], tuple[str, ...]]:
+    """Parse scalar attributes; remember duplicates and counter parse failures.
+
+    Invalid numeric syntax on a usage-counter key is recorded so a declared
+    OTLP session can be quarantined later. Other malformed attributes still
+    fail the whole payload exactly as before.
+    """
     if not isinstance(attributes, list):
         raise ValueError("invalid_otlp_attributes")
     result: dict[str, object] = {}
     ambiguous: set[str] = set()
+    counter_errors: list[str] = []
     for item in attributes:
         if not isinstance(item, dict) or not isinstance(item.get("key"), str):
             raise ValueError("invalid_otlp_attribute")
@@ -229,12 +238,20 @@ def _attributes(attributes: object) -> tuple[dict[str, object], frozenset[str]]:
             continue
         value = item.get("value")
         if not isinstance(value, dict) or len(value) != 1:
+            if key in _USAGE_ATTRIBUTES:
+                counter_errors.append("invalid_otlp_value")
+                result[key] = None
+                continue
             raise ValueError("invalid_otlp_value")
         datatype, raw = next(iter(value.items()))
         if datatype == "intValue":
             if type(raw) is int:
                 raw = str(raw)
             if not isinstance(raw, str) or not raw.isascii() or not raw.isdecimal():
+                if key in _USAGE_ATTRIBUTES:
+                    counter_errors.append("invalid_otlp_int")
+                    result[key] = None
+                    continue
                 raise ValueError("invalid_otlp_int")
             parsed: object = int(raw)
         elif datatype == "stringValue" and isinstance(raw, str):
@@ -243,7 +260,7 @@ def _attributes(attributes: object) -> tuple[dict[str, object], frozenset[str]]:
             # Ignore unrelated OTLP attribute types, but never turn bool into a token count.
             parsed = None
         result[key] = parsed
-    return result, frozenset(ambiguous)
+    return result, frozenset(ambiguous), tuple(counter_errors)
 
 
 def _optional_string(value: object) -> str | None:
@@ -399,7 +416,7 @@ def _native_counts(span: _Span) -> dict[str, object]:
 def _collect_otlp(
     payload: dict[str, Any],
     otlp_authority: Mapping[str, str] | None = None,
-) -> tuple[list[Observation], int, int, frozenset[str]]:
+) -> tuple[list[Observation], int, int, int, frozenset[str]]:
     """Return complete spans and distinct incomplete-identity and breakdown counts.
 
     OTLP content may include sensitive prompt attributes. They are discarded.
@@ -424,23 +441,25 @@ def _collect_otlp(
             for span in scope.get("spans", []):
                 if not isinstance(span, dict):
                     raise ValueError("invalid_span")
-                attrs, ambiguous = _attributes(span.get("attributes", []))
+                attrs, ambiguous, counter_errors = _attributes(span.get("attributes", []))
                 records.append(_Span(
                     _optional_string(span.get("traceId")),
                     _optional_string(span.get("spanId")),
                     _optional_string(span.get("parentSpanId")),
                     _optional_string(span.get("name")),
-                    attrs, ambiguous,
+                    attrs, ambiguous, counter_errors,
                 ))
     parents = _span_parents(records)
     children = _children(records)
     accepted: list[Observation] = []
-    skipped = incomplete = 0
+    skipped = incomplete = quarantined_excluded = 0
     quarantined_sessions: set[str] = set()
     for span in records:
         # Ignore ordinary non-generation spans; do not count the same total at
         # both session/agent and generation levels.
         if not all(key in span.attrs for key in TOTAL_ATTRIBUTES):
+            if span.counter_errors:
+                raise ValueError(span.counter_errors[0])
             continue
         if span.trace_id is not None and span.span_id is not None:
             identity = (span.trace_id, span.span_id)
@@ -450,7 +469,15 @@ def _collect_otlp(
         candidate_attributes = _candidate_scope(span)
         if span.ambiguous & candidate_attributes:
             raise ValueError("ambiguous_otlp_attribute")
-        counts = _native_counts(span)
+        counter_error: str | None = None
+        counts: dict[str, object] = {}
+        if span.counter_errors:
+            counter_error = span.counter_errors[0]
+        else:
+            try:
+                counts = _native_counts(span)
+            except ValueError as error:
+                counter_error = str(error)
         values: dict[str, str | None] = {}
         provider: str | None = None
         model: str | None = None
@@ -475,6 +502,8 @@ def _collect_otlp(
             if needs_native_identity:
                 chain = _native_correlation_chain(chain)
                 if not chain:
+                    if counter_error is not None:
+                        raise ValueError(counter_error)
                     skipped += 1
                     continue
             related = _attribution_spans(span, chain, children, parents)
@@ -487,6 +516,8 @@ def _collect_otlp(
                 if (any(_field(linked, IDENTITY_ALIASES[field]) is None
                         for field in ("session", "turn"))
                         or _field(linked, MODEL_ATTRIBUTES) is None):
+                    if counter_error is not None:
+                        raise ValueError(counter_error)
                     skipped += 1
                     continue
         session_value = values["session"]
@@ -495,12 +526,18 @@ def _collect_otlp(
             if isinstance(session_value, str) and otlp_authority is not None
             else None
         )
+        if counter_error is not None:
+            if declared_provider is not None and isinstance(session_value, str):
+                quarantined_sessions.add(session_value)
+                quarantined_excluded += 1
+                continue
+            raise ValueError(counter_error)
         key: tuple[str | None, str | None, str | None]
         identity_kind = _ATTEMPT_IDENTITY
         if declared_provider is not None and isinstance(session_value, str):
             if provider is not None and provider != declared_provider:
                 quarantined_sessions.add(session_value)
-                skipped += 1
+                quarantined_excluded += 1
                 continue
             if values["attempt"] is not None:
                 # A provider attempt identifier the preview already accepts
@@ -529,26 +566,29 @@ def _collect_otlp(
             ))
         except _IncompleteBreakdown:
             incomplete += 1
-        except ValueError:
+        except ValueError as error:
             if declared_provider is None or not isinstance(session_value, str):
                 raise
+            if str(error) == "missing_attempt_identity":
+                skipped += 1
+                continue
             quarantined_sessions.add(session_value)
-            skipped += 1
+            quarantined_excluded += 1
     if quarantined_sessions:
         still_accepted: list[Observation] = []
         for observation in accepted:
             if observation.key[0] in quarantined_sessions:
-                skipped += 1
+                quarantined_excluded += 1
             else:
                 still_accepted.append(observation)
         accepted = still_accepted
-    return accepted, skipped, incomplete, frozenset(quarantined_sessions)
+    return accepted, skipped, quarantined_excluded, incomplete, frozenset(quarantined_sessions)
 
 
 def otlp_observations(payload: dict[str, Any]) -> tuple[list[Observation], int]:
     """Return complete spans and the sum of attributable-candidate exclusions."""
-    accepted, unidentified, incomplete, _ = _collect_otlp(payload)
-    return accepted, unidentified + incomplete
+    accepted, unidentified, quarantined, incomplete, _ = _collect_otlp(payload)
+    return accepted, unidentified + quarantined + incomplete
 
 
 def _session_authority(
@@ -592,7 +632,7 @@ def reconcile(
             otlp_sessions[session] = provider
         else:
             hook_sessions.add(session)
-    observations, excluded, incomplete, authority_conflicts = _collect_otlp(
+    observations, excluded, quarantined_excluded, incomplete, authority_conflicts = _collect_otlp(
         otlp, otlp_sessions or None,
     )
     excluded_by_authority = 0
@@ -628,6 +668,7 @@ def reconcile(
     return {"observations": accepted, "conflicts": conflicts,
             "excluded_without_proven_identity": excluded,
             "excluded_with_incomplete_breakdown": incomplete,
+            "excluded_with_quarantined_session": quarantined_excluded,
             "excluded_non_authoritative_source": excluded_by_authority,
             "quarantined_authoritative_sessions": sorted(authority_conflicts),
             "eligible_total_input_tokens": sum(v.input_tokens for v in accepted),

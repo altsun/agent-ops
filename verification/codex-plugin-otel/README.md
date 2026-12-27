@@ -280,10 +280,16 @@ session:
   excluded and the session id is listed in `quarantined_authoritative_sessions`,
   while unrelated sessions still return results. Hook observations for that
   session are counted as `excluded_non_authoritative_source`.
-- A token-validation failure in a declared OTLP session (for example an
-  invalid token partition) likewise quarantines only that session and lists it
-  in `quarantined_authoritative_sessions`; it does not abort unrelated hooks
-  or sessions. Undeclared-session validation behavior is unchanged.
+- A token-validation failure in a declared OTLP session (an unparseable
+  counter attribute, disagreeing counter aliases, or an invalid token
+  partition) likewise quarantines only that session and lists it in
+  `quarantined_authoritative_sessions`; it does not abort unrelated hooks or
+  sessions. Its otherwise eligible observations and the failing span are
+  counted in `excluded_with_quarantined_session`.
+  `excluded_without_proven_identity` keeps its identity-exclusion scope; an
+  unresolvable identity such as an overlong attempt ID excludes only that
+  span, not the whole declared session. Undeclared-session validation behavior
+  is unchanged.
 - Identity kinds are structural: `Observation.identity_kind` is `attempt` or
   `otlp-record`, and reconciliation buckets by that kind plus the identity
   key. Equal display text in the two kinds cannot coalesce or cause a false
@@ -306,15 +312,16 @@ session:
 The independent truth table enumerates three attempts with six source states
 (6^3 = 216) under no declaration, hook authority, or OTLP authority (648
 checks) and derives expected sources, identity kinds, exclusion counts and
-totals only from the label contract, not from preview output. Nine additional
+totals only from the label contract, not from preview output. Twelve additional
 oracle cases cover equal-text identities from different kinds, repeated
 explicit attempts, repeated fallback records, and divergent usage within each
 kind, plus unchanged undeclared-session and non-authoritative exclusion
-behavior and the contained token-validation quarantine. Five source mutants
+behavior, contained token-validation quarantine (including counter parse and
+alias failures), and the overlong-identity non-quarantine control. Five source mutants
 are rejected (ignoring hook authority,
 counting hooks under OTLP authority, requiring an attempt ID for authorized
 native OTLP, dropping known attempt identity, and removing the structural
-identity-kind discriminator). Every one of the seven falsified results goes
+identity-kind discriminator). Every one of the eight falsified results goes
 through the same validator as the real cases and is rejected for its intended
 diagnostic. Source mutants count only `AssertionError` from the shared
 validator; other exceptions surface as harness failures. All earlier bounded

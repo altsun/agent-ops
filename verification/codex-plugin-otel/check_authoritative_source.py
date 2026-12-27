@@ -125,6 +125,7 @@ class Expected:
     conflicts: tuple[tuple[str, str, str, str], ...] = ()
     excluded_identity: int = 0
     excluded_incomplete: int = 0
+    excluded_quarantined: int = 0
     excluded_authority: int = 0
     quarantined_sessions: tuple[str, ...] = ()
     input_tokens: int = 0
@@ -185,6 +186,8 @@ def validate_result(result: dict, spec: Expected) -> None:
         failure("excluded identity count")
     if result["excluded_with_incomplete_breakdown"] != spec.excluded_incomplete:
         failure("excluded incomplete breakdown count")
+    if result["excluded_with_quarantined_session"] != spec.excluded_quarantined:
+        failure("excluded quarantined session count")
     if result["excluded_non_authoritative_source"] != spec.excluded_authority:
         failure("excluded non-authoritative source count")
     if tuple(result["quarantined_authoritative_sessions"]) != spec.quarantined_sessions:
@@ -311,7 +314,33 @@ def validate_identity_kind_cases(run_reconcile: Callable[..., dict[str, Any]],
     invalid_usage[0] = with_cache_read(invalid_usage[0], 101)
     quarantine = run_reconcile([], payload(invalid_usage), authority=otlp_authority)
     validate_result(quarantine, Expected(
-        excluded_identity=1, quarantined_sessions=(SESSION,)))
+        excluded_quarantined=1, quarantined_sessions=(SESSION,)))
+    checked += 1
+
+    invalid_syntax = native_spans(0)
+    for attribute in invalid_syntax[0]["attributes"]:
+        if attribute["key"] == "gen_ai.usage.cache_read.input_tokens":
+            attribute["value"] = {"intValue": "-1"}
+    syntax_quarantine = run_reconcile([], payload(invalid_syntax), authority=otlp_authority)
+    validate_result(syntax_quarantine, Expected(
+        excluded_quarantined=1, quarantined_sessions=(SESSION,)))
+    checked += 1
+
+    conflicting_aliases = native_spans(0)
+    conflicting_aliases[0]["attributes"].append(
+        attr("gen_ai.usage.input_tokens.cache_read", 9))
+    alias_quarantine = run_reconcile([], payload(conflicting_aliases),
+                                     authority=otlp_authority)
+    validate_result(alias_quarantine, Expected(
+        excluded_quarantined=1, quarantined_sessions=(SESSION,)))
+    checked += 1
+
+    overlong = [explicit_span("x" * 129, span_id="overlong"),
+                explicit_span("a1", span_id="valid")]
+    overlong_result = run_reconcile([], payload(overlong), authority=otlp_authority)
+    validate_result(overlong_result, Expected(
+        entries=(("otlp", "attempt", "a1"),), excluded_identity=1,
+        input_tokens=100, output_tokens=20))
     checked += 1
     return checked
 
@@ -380,7 +409,9 @@ def main() -> None:
     )
     source_mutant(
         code,
+        "        identity_kind = _ATTEMPT_IDENTITY\n"
         "        if declared_provider is not None and isinstance(session_value, str):\n",
+        "        identity_kind = _ATTEMPT_IDENTITY\n"
         "        if (declared_provider is not None and isinstance(session_value, str)\n"
         "                and values[\"attempt\"] is not None):\n",
         "require-attempt-for-authorized-otlp",
@@ -406,6 +437,7 @@ def main() -> None:
         ("conflicts", "conflicts", [("attempt", "s", "t", "a0")]),
         ("excluded identity count", "excluded_without_proven_identity", 99),
         ("excluded incomplete breakdown count", "excluded_with_incomplete_breakdown", 99),
+        ("excluded quarantined session count", "excluded_with_quarantined_session", 99),
         ("excluded non-authoritative source count",
          "excluded_non_authoritative_source", 99),
         ("quarantined authoritative sessions", "quarantined_authoritative_sessions",
