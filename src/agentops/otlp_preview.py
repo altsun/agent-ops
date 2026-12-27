@@ -507,9 +507,10 @@ def _collect_otlp(
     quarantined_sessions: set[str] = set()
     excluded_hook_authority = 0
     claims: dict[
-        tuple[tuple[str, str, str, str], str | None, str | None],
+        tuple[tuple[str, str, str, str], str, str],
         list[dict[str, object]],
     ] = {}
+    partial_claims: dict[tuple[str, str], list[dict[str, object]]] = {}
     for span in records:
         # Ignore ordinary non-generation spans; do not count the same total at
         # both session/agent and generation levels.
@@ -518,9 +519,18 @@ def _collect_otlp(
                 error for error in span.counter_errors
                 if error != "invalid_otlp_value_type"
             ]
-            if hard_errors:
-                raise ValueError(hard_errors[0])
-            continue
+            if not hard_errors:
+                if span.trace_id is not None and span.span_id is not None:
+                    try:
+                        partial_counts = _native_counts(span)
+                    except ValueError:
+                        partial_counts = None
+                    if partial_counts is not None:
+                        partial_claims.setdefault(
+                            (span.trace_id, span.span_id), []).append(partial_counts)
+                continue
+            # A hard counter error on a partial candidate falls through so the
+            # resolved authority can decide containment or source exclusion.
         if span.trace_id is not None and span.span_id is not None:
             identity = (span.trace_id, span.span_id)
             if identity in parents and parents[identity] is None:
@@ -704,7 +714,9 @@ def _collect_otlp(
             cast(str, key[1]),
             cast(str, key[2]),
         )
-        claim_record = (claim_bucket, span.trace_id, span.span_id)
+        claim_record = (
+            claim_bucket, cast(str, span.trace_id), cast(str, span.span_id)
+        )
         has_record_ids = span.trace_id is not None and span.span_id is not None
         try:
             observation = _make(
@@ -739,7 +751,7 @@ def _collect_otlp(
         bucket_key
         for (bucket_key, _trace_id, _span_id), copies in claims.items()
         if bucket_key[1] not in quarantined_sessions
-        and _usage_claims_conflict(copies)
+        and _usage_claims_conflict(copies + partial_claims.get((_trace_id, _span_id), []))
     )
     return (accepted, skipped, quarantined_excluded, incomplete,
             frozenset(quarantined_sessions), excluded_hook_authority, claim_conflicts)

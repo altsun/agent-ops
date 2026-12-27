@@ -675,6 +675,58 @@ def validate_identity_kind_cases(run_reconcile: Callable[..., dict[str, Any]],
         entries=(("hook", "attempt", "explicit-attempt"),),
         excluded_incomplete=1, input_tokens=100, output_tokens=20))
     checked += 1
+
+    partial_record = native_spans(0)
+    partial_copy = with_cache_read(native_spans(0)[0], 9)
+    partial_copy["attributes"] = [
+        attribute for attribute in partial_copy["attributes"]
+        if attribute["key"] != "gen_ai.usage.output_tokens"
+    ]
+    partial_record.append(partial_copy)
+    partial_record_result = run_reconcile(
+        [], payload(partial_record), authority=otlp_authority)
+    validate_result(partial_record_result, Expected(
+        conflicts=((SESSION, TURN, text),), conflict_kinds=("otlp-record",)))
+    checked += 1
+
+    partial_attempt = explicit_span(
+        "explicit-attempt", span_id="partial-attempt",
+        trace_id="partial-attempt-trace")
+    partial_attempt_copy = copy.deepcopy(partial_attempt)
+    for attribute in partial_attempt_copy["attributes"]:
+        if attribute["key"] == "gen_ai.usage.input_tokens.cache_read":
+            attribute["value"] = {"intValue": "9"}
+    partial_attempt_copy["attributes"] = [
+        attribute for attribute in partial_attempt_copy["attributes"]
+        if attribute["key"] != "gen_ai.usage.output_tokens"
+    ]
+    partial_attempt_result = run_reconcile(
+        [], payload([partial_attempt, partial_attempt_copy]))
+    validate_result(partial_attempt_result, Expected(
+        conflicts=((SESSION, TURN, "explicit-attempt"),),
+        conflict_kinds=("attempt",)))
+    checked += 1
+
+    partial_error = native_spans(0)
+    partial_error[0]["attributes"] = [
+        attribute for attribute in partial_error[0]["attributes"]
+        if attribute["key"] != "gen_ai.usage.output_tokens"
+    ]
+    for attribute in partial_error[0]["attributes"]:
+        if attribute["key"] == "gen_ai.usage.cache_read.input_tokens":
+            attribute["value"] = {"intValue": "-1"}
+    partial_error_result = run_reconcile(
+        [], payload(partial_error), authority=otlp_authority)
+    validate_result(partial_error_result, Expected(
+        excluded_quarantined=1, quarantined_sessions=(SESSION,)))
+    checked += 1
+
+    partial_error_hook = run_reconcile(
+        [hook(0)], payload(partial_error), authority=hook_authority)
+    validate_result(partial_error_hook, Expected(
+        entries=(("hook", "attempt", "a0"),), excluded_authority=1,
+        input_tokens=100, output_tokens=20))
+    checked += 1
     return checked
 
 
