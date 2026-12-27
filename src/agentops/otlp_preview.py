@@ -253,7 +253,14 @@ def _attributes(
                     result[key] = None
                     continue
                 raise ValueError("invalid_otlp_int")
-            parsed: object = int(raw)
+            try:
+                parsed: object = int(raw)
+            except ValueError:
+                if key in _USAGE_ATTRIBUTES:
+                    counter_errors.append("invalid_otlp_int")
+                    result[key] = None
+                    continue
+                raise ValueError("invalid_otlp_int") from None
         elif datatype == "stringValue" and isinstance(raw, str):
             parsed = raw
         else:
@@ -467,7 +474,7 @@ def _collect_otlp(
                 raise ValueError("ambiguous_otlp_span_identity")
         # Only keys used from this candidate (legacy or native contract) matter.
         candidate_attributes = _candidate_scope(span)
-        if span.ambiguous & candidate_attributes:
+        if span.ambiguous & (candidate_attributes - _USAGE_ATTRIBUTES):
             raise ValueError("ambiguous_otlp_attribute")
         counter_error: str | None = None
         counts: dict[str, object] = {}
@@ -482,6 +489,8 @@ def _collect_otlp(
         provider: str | None = None
         model: str | None = None
         complete = False
+        needs_native_identity = False
+        linked_incomplete = False
         # Only the complete canonical legacy triple keeps the merge-base
         # span-local shortcut. Native attribution always validates its links.
         if _complete_legacy_identity(span):
@@ -503,6 +512,17 @@ def _collect_otlp(
                 chain = _native_correlation_chain(chain)
                 if not chain:
                     if counter_error is not None:
+                        local_session = _field(
+                            [(span, candidate_attributes)], IDENTITY_ALIASES["session"])
+                        declared_local = (
+                            otlp_authority.get(local_session)
+                            if isinstance(local_session, str) and otlp_authority is not None
+                            else None
+                        )
+                        if declared_local is not None and isinstance(local_session, str):
+                            quarantined_sessions.add(local_session)
+                            quarantined_excluded += 1
+                            continue
                         raise ValueError(counter_error)
                     skipped += 1
                     continue
@@ -513,25 +533,33 @@ def _collect_otlp(
             model = _field(related, MODEL_ATTRIBUTES)
             if needs_native_identity:
                 linked = related[1:]
-                if (any(_field(linked, IDENTITY_ALIASES[field]) is None
+                linked_incomplete = (
+                    any(_field(linked, IDENTITY_ALIASES[field]) is None
                         for field in ("session", "turn"))
-                        or _field(linked, MODEL_ATTRIBUTES) is None):
-                    if counter_error is not None:
-                        raise ValueError(counter_error)
-                    skipped += 1
-                    continue
+                    or _field(linked, MODEL_ATTRIBUTES) is None
+                )
         session_value = values["session"]
         declared_provider = (
             otlp_authority.get(session_value)
             if isinstance(session_value, str) and otlp_authority is not None
             else None
         )
+        if declared_provider is not None and isinstance(session_value, str):
+            # An overlong present identity is unresolvable by contract and
+            # excludes only this span, before counter/provider quarantine.
+            if any(isinstance(value, str) and len(value) > 128
+                   for value in (values["session"], values["turn"], values["attempt"])):
+                skipped += 1
+                continue
         if counter_error is not None:
             if declared_provider is not None and isinstance(session_value, str):
                 quarantined_sessions.add(session_value)
                 quarantined_excluded += 1
                 continue
             raise ValueError(counter_error)
+        if linked_incomplete:
+            skipped += 1
+            continue
         key: tuple[str | None, str | None, str | None]
         identity_kind = _ATTEMPT_IDENTITY
         if declared_provider is not None and isinstance(session_value, str):
@@ -544,6 +572,9 @@ def _collect_otlp(
                 # keeps its at-most-one guarantee even under OTLP authority.
                 key = (session_value, values["turn"], values["attempt"])
             else:
+                if not needs_native_identity:
+                    skipped += 1
+                    continue
                 record_key = _authoritative_record_key(span)
                 if record_key is None:
                     skipped += 1
@@ -659,13 +690,16 @@ def reconcile(
     for observation in observations:
         buckets.setdefault(_bucket_key(observation), []).append(observation)
     accepted: list[Observation] = []
-    conflicts: list[tuple[str, str, str, str]] = []
+    conflicts: list[tuple[str, str, str]] = []
+    conflict_kinds: list[str] = []
     for bucket_key, items in sorted(buckets.items()):
         if len({item.comparable() for item in items}) != 1:
-            conflicts.append(bucket_key)
+            conflict_kinds.append(bucket_key[0])
+            conflicts.append(bucket_key[1:])
         else:
             accepted.append(next((item for item in items if item.source == "hook"), items[0]))
     return {"observations": accepted, "conflicts": conflicts,
+            "conflict_identity_kinds": conflict_kinds,
             "excluded_without_proven_identity": excluded,
             "excluded_with_incomplete_breakdown": incomplete,
             "excluded_with_quarantined_session": quarantined_excluded,

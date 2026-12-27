@@ -159,29 +159,35 @@ caller-declared source of record for a session instead:
 - `SessionAuthority("otlp", "openai" | "deepseek")` admits only that session's
   OTLP usage spans. A span with an explicit provider attempt identifier keeps
   the existing attempt-keyed dedup/conflict contract. Without an attempt
-  identity, the preview uses the length-prefixed span record identity
-  `otlp-record:<traceId length>:<traceId>:<spanId>` and the caller's declared
-  provider. A span whose explicit provider contradicts that declaration
-  quarantines the affected session: its other eligible observations are
-  excluded and the session id is listed in `quarantined_authoritative_sessions`;
-  unrelated sessions still return results. Hook observations for the session
-  are counted as `excluded_non_authoritative_source`.
-- A token-validation failure in a declared OTLP session (an unparseable
-  counter attribute, disagreeing counter aliases, or an invalid token
-  partition) also quarantines only that session instead of aborting the whole
-  preview. Its otherwise eligible observations and the failing span are
-  counted in `excluded_with_quarantined_session` and the same session list
-  reports it; the existing undeclared-session validation behavior is
-  unchanged. `excluded_without_proven_identity` keeps its identity-exclusion
-  scope: an unresolvable identity such as an overlong attempt or turn ID
-  excludes only that span, not the whole declared session.
+  identity, the preview requires the observed native span chain and uses the
+  length-prefixed span record identity
+  `otlp-record:<traceId length>:<traceId>:<spanId>` with the caller's declared
+  provider. A standalone legacy `model-request` record is not admitted merely
+  because it has session, turn and record identity.
+- A declared provider conflict or token-validation failure (a counter
+  attribute that fails parsing or integer conversion, a duplicated
+  usage-counter key, disagreeing counter aliases, or an invalid partition of
+  complete counters) quarantines only that session instead of aborting the
+  whole preview: its other eligible observations and the failing span are
+  excluded, counted in `excluded_with_quarantined_session`, and the session id
+  is listed in `quarantined_authoritative_sessions`. Unrelated sessions and
+  hooks still return results; undeclared-session validation behavior is
+  unchanged. A span missing an optional breakdown counter is excluded as
+  `excluded_with_incomplete_breakdown` before the partition check, even when a
+  reported pair already violates it; no usage is eligible either way.
+- Precedence: a present-but-overlong attempt or turn identity excludes only
+  that span (in `excluded_without_proven_identity`) even when the same span
+  also has a counter error or provider contradiction. A missing identity with
+  a counter error in a declared OTLP session quarantines its session.
 - Identity kinds are structural: `Observation.identity_kind` is `attempt` or
   `otlp-record`, and reconciliation buckets by that kind plus the identity
   key. Equal display text across the two kinds therefore cannot coalesce or
   create a false conflict; repeated attempts still deduplicate and conflict
-  within their own kind. Each `conflicts` entry is the tagged four-tuple
-  `(identity_kind, session, turn, identity)` so equal-text conflicts from
-  distinct kinds remain distinguishable.
+  within their own kind. `conflicts` keeps its original three-tuple
+  `(session, turn, identity)` shape; the parallel `conflict_identity_kinds`
+  list records `attempt` or `otlp-record` for each entry so equal-text
+  conflicts from distinct kinds remain distinguishable without breaking the
+  previous diagnostic contract.
 - Undeclared sessions keep the existing attempt-keyed cross-source contract.
   The declaration is trusted caller input, never inferred from token totals,
   times, span order or the presence of a hook, and it is not telemetry
@@ -191,7 +197,7 @@ caller-declared source of record for a session instead:
   Complete counts and the explicit breakdown requirement are unchanged.
 
 The bounded check in `verification/codex-plugin-otel/check_authoritative_source.py`
-exhausts 648 labeled states, twelve oracle cases, five policy mutants
-and eight falsified-result controls. This addresses the attempt-level join
+exhausts 648 labeled states, eighteen oracle cases, five policy mutants
+and nine falsified-result controls. This addresses the attempt-level join
 question by not attempting a cross-source join; native OTLP logs remain
 unconsumed because they have no per-attempt identity.

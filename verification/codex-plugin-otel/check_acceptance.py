@@ -46,7 +46,7 @@ def invoke(hooks: list, spans: list) -> dict:
 def check(trace: tuple[int, ...], result: dict) -> None:
     expected = [(("session", "turn", f"a{i}"), source)
                 for i, state in enumerate(trace) if (source := EXPECT[state][0])]
-    conflicts = [("attempt", "session", "turn", f"a{i}") for i, state in enumerate(trace)
+    conflicts = [("session", "turn", f"a{i}") for i, state in enumerate(trace)
                  if EXPECT[state][1]]
     excluded = sum(EXPECT[state][2] for state in trace)
     got = [(observation.key, observation.source) for observation in result["observations"]]
@@ -79,8 +79,7 @@ def main() -> None:
     # Negative controls validate the actual checker (not a side calculation).
     for label, change in (
         ("attributed identity/source", {"observations": []}),
-        ("quarantined identity",
-         {"conflicts": [("attempt", "session", "turn", "wrong-key")]}),
+        ("quarantined identity", {"conflicts": [("session", "turn", "wrong-key")]}),
         ("excluded identity count", {"excluded_without_proven_identity": 0}),
         ("input accounting", {"eligible_total_input_tokens": 20}),
         ("output accounting", {"eligible_total_output_tokens": 6}),

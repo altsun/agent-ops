@@ -193,23 +193,30 @@ now accepts an explicit per-session `SessionAuthority` declaration instead:
 `SessionAuthority("hook")` counts only hook observations for that session,
 while `SessionAuthority("otlp", provider)` counts only that session's OTLP
 usage spans. An explicit provider attempt identifier keeps the attempt-keyed
-dedup/conflict contract. Attempt-less usage spans use the length-prefixed OTLP
-span record identity `otlp-record:<traceId length>:<traceId>:<spanId>` and the
-caller's declared provider because native spans carry neither attempt nor
-provider identity. If an explicit provider contradicts that declaration, the
-affected session is quarantined (`quarantined_authoritative_sessions`) without
-suppressing unrelated sessions. A token-validation failure in a declared
-session — an unparseable counter attribute, disagreeing counter aliases, or an
-invalid token partition — is contained the same way and counted in
-`excluded_with_quarantined_session`; an unresolvable identity such as an
-overlong attempt ID excludes only its span. The other source is reported as
+dedup/conflict contract. Attempt-less usage spans require the observed native
+span chain and use the length-prefixed OTLP span record identity
+`otlp-record:<traceId length>:<traceId>:<spanId>` with the caller's declared
+provider because native spans carry neither attempt nor provider identity. A
+standalone legacy `model-request` record is not admitted merely because it has
+session, turn and record identity. If an explicit provider contradicts that
+declaration, the affected session is quarantined
+(`quarantined_authoritative_sessions`) without suppressing unrelated sessions.
+A token-validation failure in a declared session — a counter attribute that
+fails parsing or integer conversion, a duplicate usage-counter key, disagreeing
+counter aliases, or an invalid partition of complete counters — is contained
+the same way and counted in `excluded_with_quarantined_session`. An overlong
+present attempt/turn identity excludes only its span even with another fault;
+a missing identity with a counter error quarantines the declared session. A
+span missing an optional breakdown counter is excluded as incomplete before
+the partition check. The other source is reported as
 `excluded_non_authoritative_source` and is never added or compared. Undeclared
 sessions keep the previous attempt-keyed contract, and no source is inferred
 from token counts, times or span order. Explicit-attempt and fallback-record
 identities are structurally distinct (`Observation.identity_kind` is `attempt`
 or `otlp-record` and both enter the bucket key), so equal display text in the
-two kinds neither coalesces nor causes a false conflict. Conflict diagnostics
-carry that kind as `(identity_kind, session, turn, identity)`.
+two kinds neither coalesces nor causes a false conflict. `conflicts` keeps its
+three-tuple shape and the parallel `conflict_identity_kinds` list records the
+identity kind for each entry.
 
 This is an offline preview contract only; no live exporter was re-run for it.
 OTLP logs remain unconsumed (no per-attempt identity), and no attribution to a

@@ -44,10 +44,11 @@ def hook(index: int) -> dict:
 
 
 def explicit_span(attempt_text: str, *, span_id: str = "explicit-span",
-                  trace_id: str = "explicit-trace", cache: int = 10) -> dict:
+                  trace_id: str = "explicit-trace", cache: int = 10,
+                  provider: str = "openai") -> dict:
     attributes = {
         "codex.session.id": SESSION, "codex.turn.id": TURN,
-        "codex.attempt.id": attempt_text, "gen_ai.provider.name": "openai",
+        "codex.attempt.id": attempt_text, "gen_ai.provider.name": provider,
         "gen_ai.response.model": MODEL,
         "gen_ai.usage.input_tokens": 100, "gen_ai.usage.output_tokens": 20,
         "gen_ai.usage.input_tokens.cache_read": cache,
@@ -122,7 +123,8 @@ def otlp_kind(state: int) -> str | None:
 @dataclass(frozen=True)
 class Expected:
     entries: tuple[tuple[str, str, str], ...] = ()
-    conflicts: tuple[tuple[str, str, str, str], ...] = ()
+    conflicts: tuple[tuple[str, str, str], ...] = ()
+    conflict_kinds: tuple[str, ...] = ()
     excluded_identity: int = 0
     excluded_incomplete: int = 0
     excluded_quarantined: int = 0
@@ -182,6 +184,8 @@ def validate_result(result: dict, spec: Expected) -> None:
         failure("observation identities")
     if tuple(result["conflicts"]) != spec.conflicts:
         failure("conflicts")
+    if tuple(result["conflict_identity_kinds"]) != spec.conflict_kinds:
+        failure("conflict identity kinds")
     if result["excluded_without_proven_identity"] != spec.excluded_identity:
         failure("excluded identity count")
     if result["excluded_with_incomplete_breakdown"] != spec.excluded_incomplete:
@@ -273,7 +277,7 @@ def validate_identity_kind_cases(run_reconcile: Callable[..., dict[str, Any]],
     ]
     conflict = run_reconcile([], payload(conflicting_explicit), authority=otlp_authority)
     validate_result(conflict, Expected(
-        conflicts=(("attempt", SESSION, TURN, "explicit-attempt"),)))
+        conflicts=((SESSION, TURN, "explicit-attempt"),), conflict_kinds=("attempt",)))
     checked += 1
 
     # Repeated fallback record: equal copy collapses; divergent counts fail closed.
@@ -341,6 +345,71 @@ def validate_identity_kind_cases(run_reconcile: Callable[..., dict[str, Any]],
     validate_result(overlong_result, Expected(
         entries=(("otlp", "attempt", "a1"),), excluded_identity=1,
         input_tokens=100, output_tokens=20))
+    checked += 1
+
+    # An overlong identity excludes only its span before counter/provider quarantine.
+    competing = explicit_span("x" * 129, span_id="overlong-faults", provider="deepseek")
+    competing["attributes"].append(attr("gen_ai.usage.cache_read.input_tokens", 9))
+    competing_result = run_reconcile(
+        [], payload([competing, explicit_span("a1", span_id="valid-faults")]),
+        authority=otlp_authority)
+    validate_result(competing_result, Expected(
+        entries=(("otlp", "attempt", "a1"),), excluded_identity=1,
+        input_tokens=100, output_tokens=20))
+    checked += 1
+
+    huge = native_spans(0)
+    for attribute in huge[0]["attributes"]:
+        if attribute["key"] == "gen_ai.usage.cache_read.input_tokens":
+            attribute["value"] = {"intValue": "9" * 5000}
+    huge_result = run_reconcile([], payload(huge), authority=otlp_authority)
+    validate_result(huge_result, Expected(
+        excluded_quarantined=1, quarantined_sessions=(SESSION,)))
+    checked += 1
+
+    duplicate_key = native_spans(0)
+    duplicate_key[0]["attributes"].append(attr("gen_ai.usage.cache_read.input_tokens", 10))
+    duplicate_result = run_reconcile([], payload(duplicate_key), authority=otlp_authority)
+    validate_result(duplicate_result, Expected(
+        excluded_quarantined=1, quarantined_sessions=(SESSION,)))
+    checked += 1
+
+    missing_turn = native_spans(0)
+    for item in missing_turn:
+        item["attributes"] = [
+            attribute for attribute in item["attributes"]
+            if attribute["key"] not in {"turn_id", "turn.id", "codex.turn.id"}
+        ]
+    for attribute in missing_turn[0]["attributes"]:
+        if attribute["key"] == "gen_ai.usage.cache_read.input_tokens":
+            attribute["value"] = {"intValue": "-1"}
+    missing_turn_result = run_reconcile(
+        [], payload(missing_turn), authority=otlp_authority)
+    validate_result(missing_turn_result, Expected(
+        excluded_quarantined=1, quarantined_sessions=(SESSION,)))
+    checked += 1
+
+    incomplete = native_spans(0)
+    incomplete[0]["attributes"] = [
+        attribute for attribute in incomplete[0]["attributes"]
+        if attribute["key"] != "gen_ai.usage.cache_write.input_tokens"
+    ]
+    for attribute in incomplete[0]["attributes"]:
+        if attribute["key"] == "codex.usage.reasoning_output_tokens":
+            attribute["value"] = {"intValue": "21"}
+    incomplete_result = run_reconcile(
+        [], payload(incomplete), authority=otlp_authority)
+    validate_result(incomplete_result, Expected(excluded_incomplete=1))
+    checked += 1
+
+    anchored = explicit_span("a1", span_id="anchored", trace_id="anchor-trace")
+    anchored["attributes"] = [
+        attribute for attribute in anchored["attributes"]
+        if attribute["key"] not in {"codex.attempt.id", "gen_ai.provider.name"}
+    ]
+    anchored_result = run_reconcile(
+        [], payload([anchored]), authority=otlp_authority)
+    validate_result(anchored_result, Expected(excluded_identity=1))
     checked += 1
     return checked
 
@@ -434,7 +503,8 @@ def main() -> None:
                      authority={SESSION: SessionAuthority("otlp", "openai")})
     base_expected = expected(base_state, "otlp")
     mutations = (
-        ("conflicts", "conflicts", [("attempt", "s", "t", "a0")]),
+        ("conflicts", "conflicts", [("s", "t", "a0")]),
+        ("conflict identity kinds", "conflict_identity_kinds", ["attempt"]),
         ("excluded identity count", "excluded_without_proven_identity", 99),
         ("excluded incomplete breakdown count", "excluded_with_incomplete_breakdown", 99),
         ("excluded quarantined session count", "excluded_with_quarantined_session", 99),

@@ -108,7 +108,7 @@ LEDGER = {
     "agree": (Counter({(A, 19, 7): 1}), frozenset(), (19, 7)),
     "retry": (Counter({(A, 19, 7): 1, (B, 19, 7): 1}), frozenset(), (38, 14)),
     "child": (Counter({(A, 19, 7): 1, (C, 19, 7): 1}), frozenset(), (38, 14)),
-    "conflict": (Counter(), frozenset({("attempt", *A)}), (0, 0)),
+    "conflict": (Counter(), frozenset({A}), (0, 0)),
 }
 
 
@@ -155,7 +155,7 @@ def main():
         assert actual(wire_for(frame), *inputs(case), mutation=mutant) != LEDGER[case], mutant
     assert not LEDGER["none"][0]
     assert sum(LEDGER["retry"][0].values()) == sum(LEDGER["child"][0].values()) == 2
-    assert LEDGER["conflict"][1] == {("attempt", *A)}
+    assert LEDGER["conflict"][1] == {A}
     print(f"PASS {states} labeled comparisons; {len(controls)} fault controls; "
           "multiplicity and eligible totals checked; provider identity and billing "
           "never derived from exec frames")

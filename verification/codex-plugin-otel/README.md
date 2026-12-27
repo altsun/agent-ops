@@ -272,31 +272,35 @@ session:
   counted as `excluded_non_authoritative_source`, never compared or added.
 - `SessionAuthority("otlp", "openai" | "deepseek")` admits only that session's
   OTLP usage spans. A span with an explicit provider attempt identifier keeps
-  the attempt-keyed dedup/conflict contract. A native span may omit attempt
-  and provider; its key is then the length-prefixed OTLP span record identity
-  `otlp-record:<traceId length>:<traceId>:<spanId>` and the provider is the
-  caller's explicit declaration. An explicit provider that disagrees
-  quarantines the affected session: its other eligible observations are
-  excluded and the session id is listed in `quarantined_authoritative_sessions`,
-  while unrelated sessions still return results. Hook observations for that
-  session are counted as `excluded_non_authoritative_source`.
-- A token-validation failure in a declared OTLP session (an unparseable
-  counter attribute, disagreeing counter aliases, or an invalid token
-  partition) likewise quarantines only that session and lists it in
-  `quarantined_authoritative_sessions`; it does not abort unrelated hooks or
-  sessions. Its otherwise eligible observations and the failing span are
-  counted in `excluded_with_quarantined_session`.
-  `excluded_without_proven_identity` keeps its identity-exclusion scope; an
-  unresolvable identity such as an overlong attempt ID excludes only that
-  span, not the whole declared session. Undeclared-session validation behavior
-  is unchanged.
+  the attempt-keyed dedup/conflict contract. Without an attempt identity, the
+  preview requires the observed native span chain and uses the length-prefixed
+  OTLP span record identity `otlp-record:<traceId length>:<traceId>:<spanId>`
+  with the caller's explicitly declared provider. A standalone legacy
+  `model-request` record is not admitted merely because it has session, turn
+  and record identity.
+- A declared provider conflict or token-validation failure (a counter
+  attribute that fails parsing or integer conversion, a duplicated
+  usage-counter key, disagreeing counter aliases, or an invalid partition of
+  complete counters) quarantines only that session instead of aborting the
+  whole preview: its other eligible observations and the failing span are
+  excluded, counted in `excluded_with_quarantined_session`, and the session id
+  is listed in `quarantined_authoritative_sessions`. Unrelated sessions and
+  hooks still return results; undeclared-session validation behavior is
+  unchanged. A span missing an optional breakdown counter is excluded as
+  `excluded_with_incomplete_breakdown` before the partition check, even when a
+  reported pair already violates it; no usage is eligible either way.
+- Precedence: a present-but-overlong attempt or turn identity excludes only
+  that span (in `excluded_without_proven_identity`) even when the same span
+  also has a counter error or provider contradiction. A missing identity with
+  a counter error in a declared OTLP session quarantines its session.
 - Identity kinds are structural: `Observation.identity_kind` is `attempt` or
   `otlp-record`, and reconciliation buckets by that kind plus the identity
   key. Equal display text in the two kinds cannot coalesce or cause a false
   conflict; repeated attempts still deduplicate and conflict within their own
-  kind. Each `conflicts` entry is the tagged four-tuple
-  `(identity_kind, session, turn, identity)` so equal-text conflicts from
-  different kinds remain distinguishable.
+  kind. `conflicts` keeps its original three-tuple
+  `(session, turn, identity)` shape; the parallel `conflict_identity_kinds`
+  list records `attempt` or `otlp-record` for each entry so equal-text
+  conflicts from different kinds remain distinguishable.
 - Undeclared sessions keep the unchanged attempt-keyed contract. A
   declaration is never inferred from token totals, times, span order or the
   presence of a hook. It is trusted caller input for this offline preview,
@@ -312,16 +316,18 @@ session:
 The independent truth table enumerates three attempts with six source states
 (6^3 = 216) under no declaration, hook authority, or OTLP authority (648
 checks) and derives expected sources, identity kinds, exclusion counts and
-totals only from the label contract, not from preview output. Twelve additional
+totals only from the label contract, not from preview output. Eighteen additional
 oracle cases cover equal-text identities from different kinds, repeated
 explicit attempts, repeated fallback records, and divergent usage within each
 kind, plus unchanged undeclared-session and non-authoritative exclusion
 behavior, contained token-validation quarantine (including counter parse and
-alias failures), and the overlong-identity non-quarantine control. Five source mutants
+alias failures), and the precedence controls for overlong identity, missing-turn
+counter errors, huge integer conversion, duplicate usage keys, incomplete
+partitions, and absent legacy native chains. Five source mutants
 are rejected (ignoring hook authority,
 counting hooks under OTLP authority, requiring an attempt ID for authorized
 native OTLP, dropping known attempt identity, and removing the structural
-identity-kind discriminator). Every one of the eight falsified results goes
+identity-kind discriminator). Every one of the nine falsified results goes
 through the same validator as the real cases and is rejected for its intended
 diagnostic. Source mutants count only `AssertionError` from the shared
 validator; other exceptions surface as harness failures. All earlier bounded
