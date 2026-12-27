@@ -224,7 +224,9 @@ three-tuple shape and the parallel `conflict_identity_kinds` list records the
 identity kind for each entry. Records sharing a trace/span ID with agreeing
 ownership evidence but disagreeing usage counters become a conflict in their
 shared bucket; differing ownership evidence still raises
-`ambiguous_otlp_span_identity`. OTLP spans whose resolved session is
+`ambiguous_otlp_span_identity`. Contradictory reported values on an incomplete
+duplicate conflict with a complete copy before the incomplete copy is dropped;
+missing values are never treated as zero. OTLP spans whose resolved session is
 hook-authoritative are excluded before usage validation, so malformed or
 invalid usage cannot abort the batch.
 

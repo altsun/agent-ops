@@ -192,7 +192,10 @@ caller-declared source of record for a session instead:
   contradiction is checked before incomplete-link exclusion, so a missing
   identity with a token-validation failure quarantines its session. Undeclared
   chain-less spans retain identity-only exclusion even when unused local
-  identity aliases disagree.
+  identity aliases disagree. Under an active authority, a chain-less span's
+  session alias is resolved independently of conflicting turn/attempt aliases
+  so hook source exclusion and provider contradiction remain enforced;
+  overlong-identity precedence is unchanged.
 - Identity kinds are structural: `Observation.identity_kind` is `attempt` or
   `otlp-record`, and reconciliation buckets by that kind plus the identity
   key. Equal display text across the two kinds therefore cannot coalesce or
@@ -205,7 +208,10 @@ caller-declared source of record for a session instead:
   ownership attributes (session, turn, attempt, provider, model) agree but
   whose usage counters disagree are reported as a conflict in their shared
   bucket; genuinely different ownership evidence still raises
-  `ambiguous_otlp_span_identity`.
+  `ambiguous_otlp_span_identity`. This includes an incomplete duplicate: when
+  it and a complete copy report different values for a counter they both carry,
+  the shared bucket conflicts before the incomplete copy is dropped. Missing
+  values are never treated as zero or as agreement on an unreported counter.
 - Undeclared sessions keep the existing attempt-keyed cross-source contract.
   The declaration is trusted caller input, never inferred from token totals,
   times, span order or the presence of a hook, and it is not telemetry
@@ -215,7 +221,7 @@ caller-declared source of record for a session instead:
   Complete counts and the explicit breakdown requirement are unchanged.
 
 The bounded check in `verification/codex-plugin-otel/check_authoritative_source.py`
-exhausts 648 labeled states, thirty-two oracle cases, five policy mutants
+exhausts 648 labeled states, thirty-four oracle cases, five policy mutants
 and nine falsified-result controls. This addresses the attempt-level join
 question by not attempting a cross-source join; native OTLP logs remain
 unconsumed because they have no per-attempt identity.

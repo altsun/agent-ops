@@ -306,7 +306,10 @@ session:
   contradiction is checked before incomplete-link exclusion, so a missing
   identity with a token-validation failure quarantines its session. Undeclared
   chain-less spans retain identity-only exclusion even when unused local
-  identity aliases disagree.
+  identity aliases disagree. Under an active authority, a chain-less span's
+  session alias is resolved independently of conflicting turn/attempt aliases
+  so hook source exclusion and provider contradiction remain enforced;
+  overlong-identity precedence is unchanged.
 - Identity kinds are structural: `Observation.identity_kind` is `attempt` or
   `otlp-record`, and reconciliation buckets by that kind plus the identity
   key. Equal display text in the two kinds cannot coalesce or cause a false
@@ -317,7 +320,11 @@ session:
   conflicts from different kinds remain distinguishable. Records sharing a
   trace/span ID with agreeing ownership evidence but disagreeing usage
   counters become a conflict in their shared bucket; differing ownership
-  evidence still raises `ambiguous_otlp_span_identity`.
+  evidence still raises `ambiguous_otlp_span_identity`. This includes an
+  incomplete duplicate: when it and a complete copy report different values
+  for a counter they both carry, the shared bucket conflicts before the
+  incomplete copy is dropped. Missing values are never treated as zero or as
+  agreement on an unreported counter.
 - Undeclared sessions keep the unchanged attempt-keyed contract. A
   declaration is never inferred from token totals, times, span order or the
   presence of a hook. It is trusted caller input for this offline preview,
@@ -333,7 +340,7 @@ session:
 The independent truth table enumerates three attempts with six source states
 (6^3 = 216) under no declaration, hook authority, or OTLP authority (648
 checks) and derives expected sources, identity kinds, exclusion counts and
-totals only from the label contract, not from preview output. Thirty-two additional
+totals only from the label contract, not from preview output. Thirty-four additional
 oracle cases cover equal-text identities from different kinds, repeated
 explicit attempts, repeated fallback records, and divergent usage within each
 kind, plus unchanged undeclared-session and non-authoritative exclusion

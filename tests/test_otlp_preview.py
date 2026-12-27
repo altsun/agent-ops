@@ -1,6 +1,8 @@
 """Offline native-hook/OTLP reconciliation tests, including independent oracle."""
 
 import copy
+import sys
+from contextlib import contextmanager
 from itertools import product
 
 import pytest
@@ -11,6 +13,20 @@ from agentops.otlp_preview import (
     otlp_observations,
     reconcile,
 )
+
+
+@contextmanager
+def _int_digit_limit(limit=4300):
+    setter = getattr(sys, "set_int_max_str_digits", None)
+    getter = getattr(sys, "get_int_max_str_digits", None)
+    if setter is None or getter is None:
+        pytest.skip("interpreter has no integer string conversion limit")
+    previous = getter()
+    setter(limit)
+    try:
+        yield
+    finally:
+        setter(previous)
 
 
 def attr(key, value):
@@ -885,9 +901,8 @@ def test_authority_invalid_counter_quarantines_only_its_session():
     assert result["excluded_without_proven_identity"] == 0
     assert result["eligible_total_input_tokens"] == 100
 
-    with pytest.raises(ValueError) as caught:
+    with pytest.raises(ValueError, match="invalid_otlp_int"):
         reconcile([], payload)
-    assert str(caught.value) in {"invalid_otlp_int", "invalid_token_count"}
 
 
 def test_authority_conflicting_counter_aliases_quarantine_only_its_session():
@@ -953,8 +968,9 @@ def test_authority_huge_counter_digits_quarantine_only_its_session():
     assert result["quarantined_authoritative_sessions"] == ["session"]
     assert result["excluded_with_quarantined_session"] == 1
     assert result["eligible_total_input_tokens"] == 100
-    with pytest.raises(ValueError, match="invalid_otlp_int"):
-        reconcile([], payload)
+    with _int_digit_limit():
+        with pytest.raises(ValueError, match="invalid_otlp_int"):
+            reconcile([], payload)
 
 
 def test_authority_duplicate_usage_counter_key_quarantines_only_its_session():
@@ -1139,9 +1155,9 @@ def test_authority_huge_python_int_counter_quarantines_only_its_session():
     assert result["quarantined_authoritative_sessions"] == ["session"]
     assert result["excluded_with_quarantined_session"] == 1
     assert result["eligible_total_input_tokens"] == 100
-    with pytest.raises(ValueError) as caught:
-        reconcile([], payload)
-    assert str(caught.value) in {"invalid_otlp_int", "invalid_token_count"}
+    with _int_digit_limit():
+        with pytest.raises(ValueError, match="invalid_otlp_int"):
+            reconcile([], payload)
 
 
 def test_duplicate_span_usage_disagreement_is_conflict_in_default_mode():
@@ -1250,6 +1266,64 @@ def test_authority_chainless_local_provider_conflict_quarantines_session():
     assert result["observations"] == []
     assert result["quarantined_authoritative_sessions"] == ["session"]
     assert result["excluded_with_quarantined_session"] == 2
+
+
+def test_incomplete_duplicate_still_conflicts_on_shared_counter():
+    payload = native_trace(attempt=None, provider=None)
+    spans = payload["resourceSpans"][0]["scopeSpans"][0]["spans"]
+    incomplete = copy.deepcopy(spans[0])
+    incomplete["attributes"] = [
+        attribute for attribute in incomplete["attributes"]
+        if attribute["key"] != "gen_ai.usage.cache_write.input_tokens"
+    ]
+    for attribute in incomplete["attributes"]:
+        if attribute["key"] == "gen_ai.usage.cache_read.input_tokens":
+            attribute["value"] = {"intValue": "9"}
+    spans.append(incomplete)
+    result = reconcile([], payload, authority={
+        "session": SessionAuthority("otlp", "openai"),
+    })
+    assert result["observations"] == []
+    assert result["conflicts"] == [("session", "turn", "otlp-record:12:native-trace:usage")]
+    assert result["conflict_identity_kinds"] == ["otlp-record"]
+    assert result["eligible_total_input_tokens"] == 0
+
+
+def test_incomplete_duplicate_without_shared_counter_contradiction_is_dropped():
+    payload = native_trace(attempt=None, provider=None)
+    spans = payload["resourceSpans"][0]["scopeSpans"][0]["spans"]
+    incomplete = copy.deepcopy(spans[0])
+    incomplete["attributes"] = [
+        attribute for attribute in incomplete["attributes"]
+        if attribute["key"] != "gen_ai.usage.cache_write.input_tokens"
+    ]
+    spans.append(incomplete)
+    result = reconcile([], payload, authority={
+        "session": SessionAuthority("otlp", "openai"),
+    })
+    assert len(result["observations"]) == 1
+    assert result["conflicts"] == []
+    assert result["excluded_with_incomplete_breakdown"] == 1
+    assert result["eligible_total_input_tokens"] == 100
+
+
+def test_default_attempt_path_incomplete_duplicate_conflict():
+    payload = native_trace()
+    spans = payload["resourceSpans"][0]["scopeSpans"][0]["spans"]
+    incomplete = copy.deepcopy(spans[0])
+    incomplete["attributes"] = [
+        attribute for attribute in incomplete["attributes"]
+        if attribute["key"] != "gen_ai.usage.cache_write.input_tokens"
+    ]
+    for attribute in incomplete["attributes"]:
+        if attribute["key"] == "gen_ai.usage.cache_read.input_tokens":
+            attribute["value"] = {"intValue": "9"}
+    spans.append(incomplete)
+    result = reconcile([], payload)
+    assert result["observations"] == []
+    assert result["conflicts"] == [("session", "turn", "a1")]
+    assert result["conflict_identity_kinds"] == ["attempt"]
+    assert result["eligible_total_input_tokens"] == 0
 
 
 def test_authority_requires_an_explicit_valid_declaration():

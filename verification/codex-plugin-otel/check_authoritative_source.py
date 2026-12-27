@@ -589,6 +589,38 @@ def validate_identity_kind_cases(run_reconcile: Callable[..., dict[str, Any]],
     validate_result(chainless_conflict_result, Expected(
         excluded_quarantined=2, quarantined_sessions=(SESSION,)))
     checked += 1
+
+    incomplete_record = native_spans(0)
+    incomplete_copy = with_cache_read(native_spans(0)[0], 9)
+    incomplete_copy["attributes"] = [
+        attribute for attribute in incomplete_copy["attributes"]
+        if attribute["key"] != "gen_ai.usage.cache_write.input_tokens"
+    ]
+    incomplete_record.append(incomplete_copy)
+    incomplete_record_result = run_reconcile(
+        [], payload(incomplete_record), authority=otlp_authority)
+    validate_result(incomplete_record_result, Expected(
+        conflicts=((SESSION, TURN, text),), conflict_kinds=("otlp-record",),
+        excluded_incomplete=1))
+    checked += 1
+
+    attempt_record = explicit_span(
+        "explicit-attempt", span_id="same-attempt-record",
+        trace_id="same-attempt-trace")
+    incomplete_attempt = copy.deepcopy(attempt_record)
+    for attribute in incomplete_attempt["attributes"]:
+        if attribute["key"] == "gen_ai.usage.input_tokens.cache_read":
+            attribute["value"] = {"intValue": "9"}
+    incomplete_attempt["attributes"] = [
+        attribute for attribute in incomplete_attempt["attributes"]
+        if attribute["key"] != "gen_ai.usage.input_tokens.cache_write"
+    ]
+    attempt_record_result = run_reconcile(
+        [], payload([attempt_record, incomplete_attempt]))
+    validate_result(attempt_record_result, Expected(
+        conflicts=((SESSION, TURN, "explicit-attempt"),),
+        conflict_kinds=("attempt",), excluded_incomplete=1))
+    checked += 1
     return checked
 
 

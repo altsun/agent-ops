@@ -295,6 +295,15 @@ def _optional_string(value: object) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+def _has_overlong_identity(span: _Span) -> bool:
+    values = [
+        span.attrs.get(alias)
+        for aliases in IDENTITY_ALIASES.values()
+        for alias in aliases
+    ]
+    return any(isinstance(value, str) and len(value) > 128 for value in values)
+
+
 def _span_parents(records: list[_Span]) -> dict[tuple[str, str], _Span | None]:
     index: dict[tuple[str, str], _Span | None] = {}
     for record in records:
@@ -361,6 +370,16 @@ def _authoritative_record_key(span: _Span) -> str | None:
 def _bucket_key(observation: Observation) -> tuple[str, str, str, str]:
     """Prefix the identity kind so attempt text and record keys never coalesce."""
     return (observation.identity_kind, *observation.key)
+
+
+def _usage_claims_conflict(claims: list[dict[str, object]]) -> bool:
+    for name in COUNT_ALIASES:
+        values: set[object] = {
+            claim[name] for claim in claims if claim.get(name) is not None
+        }
+        if len(values) > 1:
+            return True
+    return False
 
 
 def _native_correlation_chain(chain: list[_Span]) -> list[_Span]:
@@ -445,7 +464,8 @@ def _collect_otlp(
     payload: dict[str, Any],
     otlp_authority: Mapping[str, str] | None = None,
     hook_authority: set[str] | None = None,
-) -> tuple[list[Observation], int, int, int, frozenset[str], int]:
+) -> tuple[list[Observation], int, int, int, frozenset[str], int,
+           frozenset[tuple[str, str, str, str]]]:
     """Return complete spans and distinct incomplete-identity and breakdown counts.
 
     OTLP content may include sensitive prompt attributes. They are discarded.
@@ -486,6 +506,7 @@ def _collect_otlp(
     skipped = incomplete = quarantined_excluded = 0
     quarantined_sessions: set[str] = set()
     excluded_hook_authority = 0
+    claims: dict[tuple[str, str, str, str], list[dict[str, object]]] = {}
     for span in records:
         # Ignore ordinary non-generation spans; do not count the same total at
         # both session/agent and generation levels.
@@ -549,30 +570,25 @@ def _collect_otlp(
             if needs_native_identity:
                 chain = _native_correlation_chain(chain)
                 if not chain:
-                    local_values: dict[str, str | None] | None = None
+                    local_session: str | None = None
                     if otlp_authority is not None or hook_authority is not None:
                         try:
-                            local_values = {
-                                name: _field([(span, candidate_attributes)], aliases)
-                                for name, aliases in IDENTITY_ALIASES.items()
-                            }
+                            local_session = _field(
+                                [(span, candidate_attributes)],
+                                IDENTITY_ALIASES["session"])
                         except ValueError:
-                            local_values = None
-                    if local_values is not None:
-                        local_session = local_values["session"]
+                            local_session = None
+                    if isinstance(local_session, str):
                         if (hook_authority is not None
-                                and isinstance(local_session, str)
                                 and local_session in hook_authority):
                             excluded_hook_authority += 1
                             continue
                         declared_local = (
                             otlp_authority.get(local_session)
-                            if isinstance(local_session, str) and otlp_authority is not None
-                            else None
+                            if otlp_authority is not None else None
                         )
-                        if declared_local is not None and isinstance(local_session, str):
-                            if any(isinstance(value, str) and len(value) > 128
-                                   for value in local_values.values()):
+                        if declared_local is not None:
+                            if _has_overlong_identity(span):
                                 skipped += 1
                                 continue
                             local_provider = _field(
@@ -679,13 +695,20 @@ def _collect_otlp(
             if (any(value is None for value in key) or provider is None or model is None):
                 skipped += 1
                 continue
+        claim_bucket = (
+            identity_kind,
+            cast(str, key[0]),
+            cast(str, key[1]),
+            cast(str, key[2]),
+        )
         try:
-            accepted.append(_make(
+            observation = _make(
                 cast(tuple[str, str, str], key), "otlp",
                 provider, model, counts, identity_kind=identity_kind,
-            ))
+            )
         except _IncompleteBreakdown:
             incomplete += 1
+            claims.setdefault(claim_bucket, []).append(dict(counts))
         except ValueError as error:
             if declared_provider is None or not isinstance(session_value, str):
                 raise
@@ -694,6 +717,9 @@ def _collect_otlp(
                 continue
             quarantined_sessions.add(session_value)
             quarantined_excluded += 1
+        else:
+            accepted.append(observation)
+            claims.setdefault(claim_bucket, []).append(dict(counts))
     if quarantined_sessions:
         still_accepted: list[Observation] = []
         for observation in accepted:
@@ -702,13 +728,20 @@ def _collect_otlp(
             else:
                 still_accepted.append(observation)
         accepted = still_accepted
+    claim_conflicts = frozenset(
+        bucket_key for bucket_key, copies in claims.items()
+        if bucket_key[1] not in quarantined_sessions
+        and _usage_claims_conflict(copies)
+    )
     return (accepted, skipped, quarantined_excluded, incomplete,
-            frozenset(quarantined_sessions), excluded_hook_authority)
+            frozenset(quarantined_sessions), excluded_hook_authority, claim_conflicts)
 
 
 def otlp_observations(payload: dict[str, Any]) -> tuple[list[Observation], int]:
     """Return complete spans and the sum of attributable-candidate exclusions."""
-    accepted, unidentified, quarantined, incomplete, _, hook_excluded = _collect_otlp(payload)
+    (accepted, unidentified, quarantined, incomplete, _, hook_excluded,
+     claim_conflicts) = _collect_otlp(payload)
+    accepted = [item for item in accepted if _bucket_key(item) not in claim_conflicts]
     return accepted, unidentified + quarantined + incomplete + hook_excluded
 
 
@@ -754,7 +787,7 @@ def reconcile(
         else:
             hook_sessions.add(session)
     (observations, excluded, quarantined_excluded, incomplete, authority_conflicts,
-     hook_excluded) = _collect_otlp(
+     hook_excluded, claim_conflicts) = _collect_otlp(
         otlp, otlp_sessions or None, hook_sessions or None,
     )
     excluded_by_authority = hook_excluded
@@ -780,7 +813,8 @@ def reconcile(
     conflicts: list[tuple[str, str, str]] = []
     conflict_kinds: list[str] = []
     for bucket_key, items in sorted(buckets.items()):
-        if len({item.comparable() for item in items}) != 1:
+        if (bucket_key in claim_conflicts
+                or len({item.comparable() for item in items}) != 1):
             conflict_kinds.append(bucket_key[0])
             conflicts.append(bucket_key[1:])
         else:
