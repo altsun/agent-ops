@@ -58,3 +58,31 @@ KV, Vercel deployment/phone login, live scheduler change, or packaged release
 wheel provenance was exercised. Hosted activation is a separate owner decision:
 dual-version reader and store first, opt-in publisher last; rollback to fresh
 v1 first. No production gate or credential changes are authorized by this work.
+
+## Post-merge rollout observation (2026-12-27 ICT)
+
+This is a sanitized, read-only operational receipt, separate from the
+synthetic L3 candidate verification above. The source revision observed
+on the isolated scheduled producer was Agent Ops main
+`a4caeb324d369cf929a58e4e50288981f142561b` (merge of #148); the
+relevant tracked source blobs matched that revision. The latest scheduled
+producer run reported exit code 0, and the visible snapshot capture time
+was within 1.375 seconds of its recorded last run.
+
+The existing dashboard UI displayed three distinct approved exact reported
+model labels; their grouped usage-event counts reconciled to the displayed
+aggregate. Other allowlisted model IDs were absent from this observed
+snapshot; absence does not establish lack of support. Actual labels, event
+counts, token and cost totals, timestamps, account information and private
+endpoint details are intentionally omitted.
+
+The existing canonical Vercel production alias reported READY. Exact Git
+source identity for that consumer deployment was not available in the
+observed metadata, so only producer revision identity is established.
+This receipt supports scoped visual rollout observation, not an attestation
+of publisher or consumer execution identity, model routing or actual
+execution model, billing correctness, runtime security or a general security
+gate PASS. No deployment, scheduler change, database access or credential
+operation was performed for this observation. The existing synthetic proof
+and reproduction commands above are unchanged; no additional proof run is
+claimed.
