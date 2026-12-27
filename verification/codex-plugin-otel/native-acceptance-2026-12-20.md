@@ -202,7 +202,8 @@ session, turn and record identity. If an explicit provider contradicts that
 declaration, the affected session is quarantined
 (`quarantined_authoritative_sessions`) without suppressing unrelated sessions.
 A token-validation failure in a declared session — a counter attribute that
-fails parsing or integer conversion, a duplicate usage-counter key, disagreeing
+fails parsing or integer conversion or has an unsupported value type, a duplicated
+usage-counter key, disagreeing
 counter aliases, or an invalid partition of complete counters — is contained
 the same way and counted in `excluded_with_quarantined_session`. An overlong
 present attempt/turn identity excludes only its span even with another fault;

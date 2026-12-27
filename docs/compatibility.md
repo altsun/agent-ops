@@ -167,7 +167,8 @@ caller-declared source of record for a session instead:
   provider. A standalone legacy `model-request` record is not admitted merely
   because it has session, turn and record identity.
 - A declared provider conflict or token-validation failure (a counter
-  attribute that fails parsing or integer conversion, a duplicated
+  attribute that fails parsing or integer conversion or has an unsupported
+  value type, a duplicated
   usage-counter key, disagreeing counter aliases, or an invalid partition of
   complete counters) quarantines only that session instead of aborting the
   whole preview: its other eligible observations and the failing span are
@@ -182,8 +183,11 @@ caller-declared source of record for a session instead:
   reported pair already violates it; no usage is eligible either way.
 - Precedence: a present-but-overlong attempt or turn identity excludes only
   that span (in `excluded_without_proven_identity`) even when the same span
-  also has a counter error or provider contradiction. A missing identity with
-  a counter error in a declared OTLP session quarantines its session.
+  also has a counter error or provider contradiction. For a declared OTLP
+  session, usage is validated before identity-only exits (including missing
+  linked identity and unavailable fallback record identity), and provider
+  contradiction is checked before incomplete-link exclusion, so a missing
+  identity with a token-validation failure quarantines its session.
 - Identity kinds are structural: `Observation.identity_kind` is `attempt` or
   `otlp-record`, and reconciliation buckets by that kind plus the identity
   key. Equal display text across the two kinds therefore cannot coalesce or
@@ -206,7 +210,7 @@ caller-declared source of record for a session instead:
   Complete counts and the explicit breakdown requirement are unchanged.
 
 The bounded check in `verification/codex-plugin-otel/check_authoritative_source.py`
-exhausts 648 labeled states, twenty-five oracle cases, five policy mutants
+exhausts 648 labeled states, twenty-nine oracle cases, five policy mutants
 and nine falsified-result controls. This addresses the attempt-level join
 question by not attempting a cross-source join; native OTLP logs remain
 unconsumed because they have no per-attempt identity.

@@ -484,6 +484,59 @@ def validate_identity_kind_cases(run_reconcile: Callable[..., dict[str, Any]],
     validate_result(huge_python_result, Expected(
         excluded_quarantined=1, quarantined_sessions=(SESSION,)))
     checked += 1
+
+    unsupported = native_spans(0)
+    for attribute in unsupported[0]["attributes"]:
+        if attribute["key"] == "gen_ai.usage.cache_read.input_tokens":
+            attribute["value"] = {"boolValue": True}
+    unsupported_result = run_reconcile(
+        [], payload(unsupported), authority=otlp_authority)
+    validate_result(unsupported_result, Expected(
+        excluded_quarantined=1, quarantined_sessions=(SESSION,)))
+    checked += 1
+
+    contradiction = native_spans(0)
+    for item in contradiction:
+        item["attributes"] = [
+            attribute for attribute in item["attributes"]
+            if attribute["key"] != "model"
+        ]
+    contradiction[0]["attributes"].append(
+        attr("gen_ai.provider.name", "deepseek"))
+    contradiction_result = run_reconcile(
+        [], payload(contradiction + [explicit_span(
+            "a1", span_id="valid-contradiction", trace_id="trace-contradiction")]),
+        authority=otlp_authority)
+    validate_result(contradiction_result, Expected(
+        excluded_quarantined=2, quarantined_sessions=(SESSION,)))
+    checked += 1
+
+    unavailable = native_spans(0)
+    for item in unavailable:
+        item["traceId"] = "t" * 129
+    unavailable[0] = with_cache_read(unavailable[0], 101)
+    unavailable_result = run_reconcile(
+        [], payload(unavailable), authority=otlp_authority)
+    validate_result(unavailable_result, Expected(
+        excluded_quarantined=1, quarantined_sessions=(SESSION,)))
+    checked += 1
+
+    anchored_invalid = explicit_span(
+        "a0", span_id="anchored-invalid", trace_id="anchor-invalid")
+    anchored_invalid["attributes"] = [
+        attribute for attribute in anchored_invalid["attributes"]
+        if attribute["key"] not in {"codex.attempt.id", "gen_ai.provider.name"}
+    ]
+    for attribute in anchored_invalid["attributes"]:
+        if attribute["key"] == "gen_ai.usage.input_tokens.cache_read":
+            attribute["value"] = {"intValue": "101"}
+    anchored_invalid_result = run_reconcile(
+        [], payload([anchored_invalid, explicit_span(
+            "a1", span_id="anchored-valid", trace_id="anchor-valid")]),
+        authority=otlp_authority)
+    validate_result(anchored_invalid_result, Expected(
+        excluded_quarantined=2, quarantined_sessions=(SESSION,)))
+    checked += 1
     return checked
 
 

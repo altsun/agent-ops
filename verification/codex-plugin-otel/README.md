@@ -281,7 +281,8 @@ session:
   `model-request` record is not admitted merely because it has session, turn
   and record identity.
 - A declared provider conflict or token-validation failure (a counter
-  attribute that fails parsing or integer conversion, a duplicated
+  attribute that fails parsing or integer conversion or has an unsupported
+  value type, a duplicated
   usage-counter key, disagreeing counter aliases, or an invalid partition of
   complete counters) quarantines only that session instead of aborting the
   whole preview: its other eligible observations and the failing span are
@@ -296,8 +297,11 @@ session:
   reported pair already violates it; no usage is eligible either way.
 - Precedence: a present-but-overlong attempt or turn identity excludes only
   that span (in `excluded_without_proven_identity`) even when the same span
-  also has a counter error or provider contradiction. A missing identity with
-  a counter error in a declared OTLP session quarantines its session.
+  also has a counter error or provider contradiction. For a declared OTLP
+  session, usage is validated before identity-only exits (including missing
+  linked identity and unavailable fallback record identity), and provider
+  contradiction is checked before incomplete-link exclusion, so a missing
+  identity with a token-validation failure quarantines its session.
 - Identity kinds are structural: `Observation.identity_kind` is `attempt` or
   `otlp-record`, and reconciliation buckets by that kind plus the identity
   key. Equal display text in the two kinds cannot coalesce or cause a false
@@ -324,7 +328,7 @@ session:
 The independent truth table enumerates three attempts with six source states
 (6^3 = 216) under no declaration, hook authority, or OTLP authority (648
 checks) and derives expected sources, identity kinds, exclusion counts and
-totals only from the label contract, not from preview output. Twenty-five additional
+totals only from the label contract, not from preview output. Twenty-nine additional
 oracle cases cover equal-text identities from different kinds, repeated
 explicit attempts, repeated fallback records, and divergent usage within each
 kind, plus unchanged undeclared-session and non-authoritative exclusion

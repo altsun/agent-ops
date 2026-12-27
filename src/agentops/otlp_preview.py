@@ -282,6 +282,10 @@ def _attributes(
             parsed = raw
         else:
             # Ignore unrelated OTLP attribute types, but never turn bool into a token count.
+            if key in _USAGE_ATTRIBUTES:
+                counter_errors.append("invalid_otlp_value")
+                result[key] = None
+                continue
             parsed = None
         result[key] = parsed
     return result, frozenset(ambiguous), tuple(counter_errors)
@@ -532,30 +536,41 @@ def _collect_otlp(
             if needs_native_identity:
                 chain = _native_correlation_chain(chain)
                 if not chain:
-                    if counter_error is not None:
-                        local_values = {
-                            name: _field([(span, candidate_attributes)], aliases)
-                            for name, aliases in IDENTITY_ALIASES.items()
-                        }
-                        local_session = local_values["session"]
-                        if (hook_authority is not None
-                                and isinstance(local_session, str)
-                                and local_session in hook_authority):
-                            excluded_hook_authority += 1
+                    local_values = {
+                        name: _field([(span, candidate_attributes)], aliases)
+                        for name, aliases in IDENTITY_ALIASES.items()
+                    }
+                    local_session = local_values["session"]
+                    if (hook_authority is not None
+                            and isinstance(local_session, str)
+                            and local_session in hook_authority):
+                        excluded_hook_authority += 1
+                        continue
+                    declared_local = (
+                        otlp_authority.get(local_session)
+                        if isinstance(local_session, str) and otlp_authority is not None
+                        else None
+                    )
+                    if declared_local is not None and isinstance(local_session, str):
+                        if any(isinstance(value, str) and len(value) > 128
+                               for value in local_values.values()):
+                            skipped += 1
                             continue
-                        declared_local = (
-                            otlp_authority.get(local_session)
-                            if isinstance(local_session, str) and otlp_authority is not None
-                            else None
-                        )
-                        if declared_local is not None and isinstance(local_session, str):
-                            if any(isinstance(value, str) and len(value) > 128
-                                   for value in local_values.values()):
-                                skipped += 1
-                                continue
+                        if counter_error is not None:
                             quarantined_sessions.add(local_session)
                             quarantined_excluded += 1
                             continue
+                        try:
+                            _validated_usage(counts)
+                        except _IncompleteBreakdown:
+                            pass
+                        except ValueError:
+                            quarantined_sessions.add(local_session)
+                            quarantined_excluded += 1
+                            continue
+                        skipped += 1
+                        continue
+                    if counter_error is not None:
                         raise ValueError(counter_error)
                     skipped += 1
                     continue
@@ -588,31 +603,31 @@ def _collect_otlp(
                    for value in (values["session"], values["turn"], values["attempt"])):
                 skipped += 1
                 continue
+            if provider is not None and provider != declared_provider:
+                quarantined_sessions.add(session_value)
+                quarantined_excluded += 1
+                continue
         if counter_error is not None:
             if declared_provider is not None and isinstance(session_value, str):
                 quarantined_sessions.add(session_value)
                 quarantined_excluded += 1
                 continue
             raise ValueError(counter_error)
+        if declared_provider is not None and isinstance(session_value, str):
+            try:
+                _validated_usage(counts)
+            except _IncompleteBreakdown:
+                pass
+            except ValueError:
+                quarantined_sessions.add(session_value)
+                quarantined_excluded += 1
+                continue
         if linked_incomplete:
-            if declared_provider is not None and isinstance(session_value, str):
-                try:
-                    _validated_usage(counts)
-                except _IncompleteBreakdown:
-                    pass
-                except ValueError:
-                    quarantined_sessions.add(session_value)
-                    quarantined_excluded += 1
-                    continue
             skipped += 1
             continue
         key: tuple[str | None, str | None, str | None]
         identity_kind = _ATTEMPT_IDENTITY
         if declared_provider is not None and isinstance(session_value, str):
-            if provider is not None and provider != declared_provider:
-                quarantined_sessions.add(session_value)
-                quarantined_excluded += 1
-                continue
             if values["attempt"] is not None:
                 # A provider attempt identifier the preview already accepts
                 # keeps its at-most-one guarantee even under OTLP authority.
