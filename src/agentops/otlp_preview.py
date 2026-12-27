@@ -512,14 +512,21 @@ def _collect_otlp(
                 chain = _native_correlation_chain(chain)
                 if not chain:
                     if counter_error is not None:
-                        local_session = _field(
-                            [(span, candidate_attributes)], IDENTITY_ALIASES["session"])
+                        local_values = {
+                            name: _field([(span, candidate_attributes)], aliases)
+                            for name, aliases in IDENTITY_ALIASES.items()
+                        }
+                        local_session = local_values["session"]
                         declared_local = (
                             otlp_authority.get(local_session)
                             if isinstance(local_session, str) and otlp_authority is not None
                             else None
                         )
                         if declared_local is not None and isinstance(local_session, str):
+                            if any(isinstance(value, str) and len(value) > 128
+                                   for value in local_values.values()):
+                                skipped += 1
+                                continue
                             quarantined_sessions.add(local_session)
                             quarantined_excluded += 1
                             continue
@@ -675,6 +682,11 @@ def reconcile(
             authoritative.append(observation)
     observations = authoritative
     for event in hooks:
+        event_session = event.get("native_session_id")
+        if (event.get("event_kind") == "model.request.finished"
+                and isinstance(event_session, str) and event_session in otlp_sessions):
+            excluded_by_authority += 1
+            continue
         try:
             one = _hook_observation(event)
         except _IncompleteBreakdown:
@@ -682,8 +694,6 @@ def reconcile(
             continue
         if one is None:
             excluded += 1
-        elif one.key[0] in otlp_sessions:
-            excluded_by_authority += 1
         else:
             observations.append(one)
     buckets: dict[tuple[str, str, str, str], list[Observation]] = {}

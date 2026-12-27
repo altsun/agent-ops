@@ -286,7 +286,10 @@ session:
   excluded, counted in `excluded_with_quarantined_session`, and the session id
   is listed in `quarantined_authoritative_sessions`. Unrelated sessions and
   hooks still return results; undeclared-session validation behavior is
-  unchanged. A span missing an optional breakdown counter is excluded as
+  unchanged. A `model.request.finished` hook for an OTLP-authoritative session
+  is excluded as non-authoritative before its usage is validated, so an
+  invalid hook for that session cannot abort unrelated results. A span missing
+  an optional breakdown counter is excluded as
   `excluded_with_incomplete_breakdown` before the partition check, even when a
   reported pair already violates it; no usage is eligible either way.
 - Precedence: a present-but-overlong attempt or turn identity excludes only
@@ -316,14 +319,15 @@ session:
 The independent truth table enumerates three attempts with six source states
 (6^3 = 216) under no declaration, hook authority, or OTLP authority (648
 checks) and derives expected sources, identity kinds, exclusion counts and
-totals only from the label contract, not from preview output. Eighteen additional
+totals only from the label contract, not from preview output. Twenty additional
 oracle cases cover equal-text identities from different kinds, repeated
 explicit attempts, repeated fallback records, and divergent usage within each
 kind, plus unchanged undeclared-session and non-authoritative exclusion
 behavior, contained token-validation quarantine (including counter parse and
 alias failures), and the precedence controls for overlong identity, missing-turn
 counter errors, huge integer conversion, duplicate usage keys, incomplete
-partitions, and absent legacy native chains. Five source mutants
+partitions, absent legacy native chains, chain-empty local overlong identity,
+and hook exclusion before token validation. Five source mutants
 are rejected (ignoring hook authority,
 counting hooks under OTLP authority, requiring an attempt ID for authorized
 native OTLP, dropping known attempt identity, and removing the structural

@@ -208,7 +208,9 @@ the same way and counted in `excluded_with_quarantined_session`. An overlong
 present attempt/turn identity excludes only its span even with another fault;
 a missing identity with a counter error quarantines the declared session. A
 span missing an optional breakdown counter is excluded as incomplete before
-the partition check. The other source is reported as
+the partition check. A `model.request.finished` hook for an OTLP-authoritative
+session is excluded as non-authoritative before its usage is validated. The
+other source is reported as
 `excluded_non_authoritative_source` and is never added or compared. Undeclared
 sessions keep the previous attempt-keyed contract, and no source is inferred
 from token counts, times or span order. Explicit-attempt and fallback-record

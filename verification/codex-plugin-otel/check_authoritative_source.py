@@ -411,6 +411,33 @@ def validate_identity_kind_cases(run_reconcile: Callable[..., dict[str, Any]],
         [], payload([anchored]), authority=otlp_authority)
     validate_result(anchored_result, Expected(excluded_identity=1))
     checked += 1
+
+    invalid_local = {
+        "name": "handle_responses",
+        "attributes": [
+            attr("gen_ai.usage.input_tokens", 100),
+            attr("gen_ai.usage.output_tokens", 20),
+            attr("gen_ai.usage.cache_read.input_tokens", -1),
+            attr("conversation.id", SESSION),
+            attr("codex.attempt.id", "x" * 129),
+        ],
+    }
+    local_result = run_reconcile(
+        [], payload([invalid_local, explicit_span("a1", span_id="valid-local")]),
+        authority=otlp_authority)
+    validate_result(local_result, Expected(
+        entries=(("otlp", "attempt", "a1"),), excluded_identity=1,
+        input_tokens=100, output_tokens=20))
+    checked += 1
+
+    invalid_hook = hook(0)
+    invalid_hook["usage"]["reasoning_output_tokens"] = 21
+    try:
+        hook_result = run_reconcile([invalid_hook], payload([]), authority=otlp_authority)
+    except ValueError:
+        failure("otlp-authority hook was validated")
+    validate_result(hook_result, Expected(excluded_authority=1))
+    checked += 1
     return checked
 
 
@@ -468,12 +495,8 @@ def main() -> None:
     )
     source_mutant(
         code,
-        "        elif one.key[0] in otlp_sessions:\n"
-        "            excluded_by_authority += 1\n"
-        "        else:\n"
-        "            observations.append(one)\n",
-        "        else:\n"
-        "            observations.append(one)\n",
+        "                and isinstance(event_session, str) and event_session in otlp_sessions):\n",
+        "                and isinstance(event_session, str) and False):\n",
         "count-hook-under-otlp-authority",
     )
     source_mutant(

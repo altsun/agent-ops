@@ -1018,6 +1018,54 @@ def test_authority_incomplete_breakdown_is_excluded_before_partition_check():
     assert result["quarantined_authoritative_sessions"] == []
 
 
+def test_authority_chainless_local_overlong_identity_skips_only_span():
+    usage_attributes = [
+        attr("gen_ai.usage.input_tokens", 100),
+        attr("gen_ai.usage.output_tokens", 20),
+        attr("gen_ai.usage.cache_read.input_tokens", -1),
+        attr("conversation.id", "session"),
+        attr("codex.attempt.id", "x" * 129),
+    ]
+    invalid = {"name": "handle_responses", "attributes": usage_attributes}
+    valid = span(attempt="a1")
+    result = reconcile([], otlp(invalid, valid), authority={
+        "session": SessionAuthority("otlp", "openai"),
+    })
+    assert [item.key for item in result["observations"]] == [("session", "turn", "a1")]
+    assert result["excluded_without_proven_identity"] == 1
+    assert result["excluded_with_quarantined_session"] == 0
+    assert result["quarantined_authoritative_sessions"] == []
+
+    missing_identity = copy.deepcopy(invalid)
+    missing_identity["attributes"] = [
+        attribute for attribute in missing_identity["attributes"]
+        if attribute["key"] != "codex.attempt.id"
+    ]
+    quarantined = reconcile([], otlp(missing_identity, valid), authority={
+        "session": SessionAuthority("otlp", "openai"),
+    })
+    assert quarantined["observations"] == []
+    assert quarantined["quarantined_authoritative_sessions"] == ["session"]
+    assert quarantined["excluded_with_quarantined_session"] == 2
+
+
+def test_authority_excludes_otlp_session_hook_before_token_validation():
+    invalid_hook = hook(attempt="a1")
+    invalid_hook["usage"]["reasoning_output_tokens"] = 21
+    unrelated = hook(attempt="b1")
+    unrelated["native_session_id"] = "unrelated"
+    result = reconcile([invalid_hook, unrelated], otlp(), authority={
+        "session": SessionAuthority("otlp", "openai"),
+    })
+    assert [(item.source, item.key) for item in result["observations"]] == [
+        ("hook", ("unrelated", "turn", "b1")),
+    ]
+    assert result["excluded_non_authoritative_source"] == 1
+    assert result["excluded_without_proven_identity"] == 0
+    assert result["excluded_with_incomplete_breakdown"] == 0
+    assert result["eligible_total_input_tokens"] == 100
+
+
 def test_authority_requires_an_explicit_valid_declaration():
     for args in (("other",), ("otlp",), ("hook", "openai"), ("otlp", "alien")):
         with pytest.raises(ValueError):

@@ -172,7 +172,10 @@ caller-declared source of record for a session instead:
   excluded, counted in `excluded_with_quarantined_session`, and the session id
   is listed in `quarantined_authoritative_sessions`. Unrelated sessions and
   hooks still return results; undeclared-session validation behavior is
-  unchanged. A span missing an optional breakdown counter is excluded as
+  unchanged. A `model.request.finished` hook for an OTLP-authoritative session
+  is excluded as non-authoritative before its usage is validated, so an
+  invalid hook for that session cannot abort unrelated results. A span missing
+  an optional breakdown counter is excluded as
   `excluded_with_incomplete_breakdown` before the partition check, even when a
   reported pair already violates it; no usage is eligible either way.
 - Precedence: a present-but-overlong attempt or turn identity excludes only
@@ -197,7 +200,7 @@ caller-declared source of record for a session instead:
   Complete counts and the explicit breakdown requirement are unchanged.
 
 The bounded check in `verification/codex-plugin-otel/check_authoritative_source.py`
-exhausts 648 labeled states, eighteen oracle cases, five policy mutants
+exhausts 648 labeled states, twenty oracle cases, five policy mutants
 and nine falsified-result controls. This addresses the attempt-level join
 question by not attempting a cross-source join; native OTLP logs remain
 unconsumed because they have no per-attempt identity.
