@@ -186,3 +186,95 @@ Review comment template (use exact values; omit nothing required by scope):
 - Include verification evidence and any limitations in the PR description or
   linked versioned artifacts. Review/CI success alone is not proof. Do not merge,
   deploy, or change project configuration solely because verification passed.
+
+## Contributor HOLD follow-up and maintainer handoff
+
+- Apply this rule only to an open external-contributor PR in an active,
+  owner-controlled repository that adopts this policy and is maintained by
+  the owner. It must be on an evidenced, current-HEAD merge HOLD with a
+  specific, actionable change the contributor can reasonably make. An
+  intentional draft, an owner/maintainer action, infrastructure-only or CI-only failure,
+  outage or pending check, reviewer/scanner quota, fork authorization, unknown
+  cause, or agreed hold/extension is not contributor inactivity. Do not treat
+  an automated status, an old review, or absence of a commit as proof of
+  abandonment. If scope, contributor responsibility or evidence is unknown,
+  report the blocker; no inactivity action.
+- Maintain an episode record for the exact repository, PR number, current
+  full HEAD SHA, actionable HOLD finding and notice link/time, observation
+  of the last HEAD transition, adoption time, and current owner/contributor
+  disposition. Use actual UTC observation times and the platform timestamp
+  of the public, actionable HOLD notice; do not backdate, use author/committer
+  timestamps as activity evidence, or infer a missing history. Start the
+  first clock at the later of that verified notice and the last observed
+  HEAD change, no earlier than policy adoption. If the earlier history is
+  incomplete, start only from a new complete, current observation/notice.
+  A new HEAD stops the old episode: re-review it before establishing a
+  fresh actionable HOLD and clock. Preserve past episode receipts; do not
+  use an earlier SHA or a prior reminder to accelerate a new episode.
+- After at least seven elapsed 24-hour days (168 hours) of the eligible
+  current HOLD episode without a new HEAD, re-read the complete current PR,
+  head, review/check state, contributor discussion/timeline, applicable
+  exceptions and any competing work. Verify authority to communicate and
+  record one courteous public English reminder for that exact HEAD, linking
+  the actionable finding and offering the contributor seven more elapsed
+  days to update or communicate their plan. State clearly that if neither
+  happens, the maintainer may take over the work. Ask about blockers and
+  availability without blame. Do not expose private details or ask for
+  credentials. A draft message, queued request or failed delivery does not
+  start the grace period. Record the actual posted comment link, exact HEAD
+  and platform timestamp; do not send duplicate reminders for that episode.
+  If a write or previous reminder is ambiguous, reconcile the complete
+  current discussion before any further attempt; do not blindly retry.
+- Allow seven further elapsed 24-hour days (168 hours) from that actual
+  posted reminder, not from the first HOLD or a planned reminder, while the
+  exact observed HEAD remains unchanged. During either period, a new commit
+  invalidates the old inactivity clock; credible evidence of ongoing work,
+  an agreed extension, a contributor response requesting coordination or an
+  unrelated blocker suspends inactivity action. Record an agreed review
+  date where appropriate. On new activity or expiry of an extension,
+  reassess the actual state and contributor plan; establish a fresh eligible
+  episode only with a current actionable notice and complete evidence. Do
+  not race a contributor who is still working or use this rule to punish
+  someone for an unavailable check.
+- After the full grace period, only if a fresh complete recheck confirms
+  continued eligibility, unchanged HEAD, actual reminder, no active intent,
+  no approved extension or other blocker, and no competing work, the
+  maintainer may take over the actionable scope under existing owner
+  authorization. Record who takes over, the exact original HEAD and links.
+  Coordinate before writing: preserve the contributor's branch, commits,
+  author/co-author records, license/copyright and credit; never push to or
+  delete their refs, force-push, re-sign or impersonate them. Use an ordinary
+  separately authorized maintainer branch and PR (linking the original
+  contribution and preserving its attribution) rather than taking over
+  their branch. Re-check for renewed activity immediately before any write
+  or handoff action; if a contributor returns, stop and coordinate, and
+  give a clear path to resume or reopen the work with credit.
+- A handoff is not a merge approval, security finding, automatic PR closure,
+  deletion or permission change. Do not close the original merely to reclaim
+  the task; closure requires separate explicit owner scope and a documented
+  coordinated handoff with the original work preserved, a link to its
+  successor and a path to reopen if appropriate. Do not close or dispose
+  of a contributor's branch automatically. All normal independent review,
+  evidence, signing, required checks and fail-closed merge gate requirements
+  still apply to any successor PR. If authority, history or current state
+  is missing or stale, retain the PR and report the blocker. This rule grants
+  no new right to notify, mutate GitHub, spend credits, dispatch CI, deploy,
+  bypass checks, or perform a takeover/closure without applicable authority.
+
+Reminder example (substitute exact public links and reviewed facts; only
+post under existing authorization):
+
+> Hi! Thanks for the contribution. The PR is still on HOLD for the linked
+> actionable review item at the current HEAD. Are you able to update it or
+> let us know your plan or any blocker in the next seven days? If we do not
+> hear from you or see an update after that period, a maintainer may take
+> over the remaining work, preserving your contribution and credit. Happy
+> to coordinate if you need more time.
+
+The offline contributor HOLD decision model is documented in
+`verification/shared-rule/contributor-hold-handoff/README.md` in Agent Ops.
+For a consumer snapshot, use the Agent Ops revision pinned by its AGENTS.md
+verification-rule reference; the evidence need not exist at a local consumer
+path. The model checks this bounded policy contract. It is not a GitHub
+scheduler or evidence that an actual contributor is inactive, and does not
+authorize a live action.
