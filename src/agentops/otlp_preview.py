@@ -517,6 +517,12 @@ def _declared_attribution_candidates(
             for alias in IDENTITY_ALIASES["session"]
         )
 
+    records_by_identity: dict[tuple[str, str], list[_Span]] = {}
+    for record in records:
+        if record.trace_id is not None and record.span_id is not None:
+            records_by_identity.setdefault(
+                (record.trace_id, record.span_id), []).append(record)
+
     result: dict[int, str | None] = {}
     for record in records:
         if not ((set(record.attrs) | set(record.ambiguous)) & _USAGE_ATTRIBUTES):
@@ -556,10 +562,8 @@ def _declared_attribution_candidates(
                 if has_declared_session(related_prefix):
                     result[id(record)] = None
                     continue
-                conflicting_copies = [
-                    other for other in records
-                    if (other.trace_id, other.span_id) == ambiguous_parent
-                ]
+                conflicting_copies = records_by_identity.get(
+                    ambiguous_parent, [])
                 if needs_native_identity:
                     end = len(_NATIVE_REQUIRED_PATH)
                     names = tuple(span.name for span in chain)
