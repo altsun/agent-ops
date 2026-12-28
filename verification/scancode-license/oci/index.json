@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 2,
+  "mediaType": "application/vnd.oci.image.index.v1+json",
+  "manifests": [
+    {
+      "mediaType": "application/vnd.oci.image.manifest.v1+json",
+      "digest": "sha256:3713bfe86a7f0ca6c6d4d26475b30c4abe259e08cc3ea607a485126e1a6210a3",
+      "size": 2781,
+      "platform": {
+        "architecture": "amd64",
+        "os": "linux"
+      }
+    },
+    {
+      "mediaType": "application/vnd.oci.image.manifest.v1+json",
+      "digest": "sha256:9c6525ba793f173ef1e684a4e393938ba5f856ead67e8d7ef7fb879cf719ea48",
+      "size": 838,
+      "annotations": {
+        "vnd.docker.reference.digest": "sha256:3713bfe86a7f0ca6c6d4d26475b30c4abe259e08cc3ea607a485126e1a6210a3",
+        "vnd.docker.reference.type": "attestation-manifest"
+      },
+      "platform": {
+        "architecture": "unknown",
+        "os": "unknown"
+      }
+    }
+  ],
+  "annotations": {
+    "org.opencontainers.image.created": "2026-12-22T06:03:29.848Z",
+    "org.opencontainers.image.description": "ScanCode.io is a server to script and automate software composition analysis with pipelines. This project is sponsored by the European Commission, NLnet NGI0, the Google Summer of Code, nexB and others generous sponsors!",
+    "org.opencontainers.image.licenses": "Apache-2.0",
+    "org.opencontainers.image.revision": "d388aac674c05f44ddc96b4c70c40b5e15fc0f73",
+    "org.opencontainers.image.source": "https://github.com/aboutcode-org/scancode.io",
+    "org.opencontainers.image.title": "scancode.io",
+    "org.opencontainers.image.url": "https://github.com/aboutcode-org/scancode.io",
+    "org.opencontainers.image.version": "v38.6.2"
+  }
+}
