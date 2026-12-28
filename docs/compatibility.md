@@ -199,8 +199,9 @@ caller-declared source of record for a session instead:
   ambiguity or cyclic parentage on an otherwise unused undeclared partial span
   excludes just that span in `excluded_without_proven_identity`; a chain used
   for declared or hook attribution still fails closed, and recorded hard
-  parser errors still raise. Partial spans never become eligible for
-  attribution.
+  parser errors still raise. Declarations for unrelated sessions are resolved
+  independently through the permitted attribution spans and do not turn that
+  exclusion into a failure. Partial spans never become eligible for attribution.
 - Precedence: a present-but-overlong attempt or turn identity excludes only
   that span (in `excluded_without_proven_identity`) even when the same span
   also has a counter error or provider contradiction. For a declared OTLP
@@ -224,8 +225,10 @@ caller-declared source of record for a session instead:
   previous diagnostic contract. Records with the same trace/span ID whose
   ownership attributes (session, turn, attempt, provider, model) agree but
   whose usage counters disagree are reported as a conflict in their shared
-  bucket; genuinely different ownership evidence still raises
-  `ambiguous_otlp_span_identity`. This includes an incomplete duplicate: when
+  bucket; for an eligible span genuinely different ownership evidence still
+  raises `ambiguous_otlp_span_identity`. A record-index ownership conflict
+  confined to missing-total partial copies that no eligible observation uses is
+  contained by the partial handling instead of aborting the batch. This includes an incomplete duplicate: when
   it and a complete copy report different values for a counter they both carry,
   the shared bucket conflicts before the incomplete copy is dropped. Missing
   values are never treated as zero or as agreement on an unreported counter.
@@ -240,7 +243,11 @@ caller-declared source of record for a session instead:
   keep the attempt-keyed behavior (a complete copy stays accepted, an
   incomplete copy is excluded). A conflict bucket whose copies are all incomplete is still
   reported in `conflicts`; `otlp_observations` adds observations removed by
-  conflict filtering to its exclusion count.
+  conflict filtering to its exclusion count. A bucket whose only conflict is
+  among missing-total partial OTLP claims still reports that conflict, but in
+  the default cross-source contract it does not veto an otherwise eligible hook
+  observation in the bucket; accepted or incomplete-OTLP claims still conflict
+  normally.
 - Undeclared sessions keep the existing attempt-keyed cross-source contract.
   The declaration is trusted caller input, never inferred from token totals,
   times, span order or the presence of a hook, and it is not telemetry
@@ -252,7 +259,7 @@ caller-declared source of record for a session instead:
   IDs. Complete counts and the explicit breakdown requirement are unchanged.
 
 The bounded check in `verification/codex-plugin-otel/check_authoritative_source.py`
-exhausts 648 labeled states, fifty-seven oracle cases, six policy mutants
+exhausts 648 labeled states, sixty-two oracle cases, six policy mutants
 and ten falsified-result controls. This addresses the attempt-level join
 question by not attempting a cross-source join; native OTLP logs remain
 unconsumed because they have no per-attempt identity.

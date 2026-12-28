@@ -993,6 +993,68 @@ def validate_identity_kind_cases(run_reconcile: Callable[..., dict[str, Any]],
         entries=(("hook", "attempt", "a0"),),
         excluded_identity=1, input_tokens=100, output_tokens=20))
     checked += 1
+
+    unrelated_cycle = copy.deepcopy(cyclic_partial)
+    unrelated_cycle_result = run_reconcile(
+        [hook(0)], payload(unrelated_cycle),
+        authority={"other": SessionAuthority("otlp", "openai")})
+    validate_result(unrelated_cycle_result, Expected(
+        entries=(("hook", "attempt", "a0"),),
+        excluded_identity=1, input_tokens=100, output_tokens=20))
+    checked += 1
+
+    for use_unrelated_authority in (False, True):
+        ambiguous_turn = native_spans(0)
+        ambiguous_turn[0]["attributes"] = [
+            attribute for attribute in ambiguous_turn[0]["attributes"]
+            if attribute["key"] != "gen_ai.usage.output_tokens"
+        ]
+        ambiguous_turn[0]["attributes"].append(attr("turn.id", "other-turn"))
+        turn_result = run_reconcile(
+            [hook(0)], payload(ambiguous_turn),
+            authority=({"other": SessionAuthority("otlp", "openai")}
+                       if use_unrelated_authority else None))
+        validate_result(turn_result, Expected(
+            entries=(("hook", "attempt", "a0"),),
+            excluded_identity=1, input_tokens=100, output_tokens=20))
+        checked += 1
+
+    ambiguous_owner_partial = native_spans(0)
+    ambiguous_usage = ambiguous_owner_partial[0]
+    ambiguous_usage["attributes"] = [
+        attribute for attribute in ambiguous_usage["attributes"]
+        if attribute["key"] != "gen_ai.usage.output_tokens"
+    ]
+    ambiguous_usage["attributes"].append(attr("gen_ai.provider.name", "openai"))
+    ambiguous_owner_copy = copy.deepcopy(ambiguous_usage)
+    for attribute in ambiguous_owner_copy["attributes"]:
+        if attribute["key"] == "gen_ai.provider.name":
+            attribute["value"] = {"stringValue": "deepseek"}
+    ambiguous_owner_partial.append(ambiguous_owner_copy)
+    ambiguous_owner_partial_result = run_reconcile(
+        [hook(0)], payload(ambiguous_owner_partial))
+    validate_result(ambiguous_owner_partial_result, Expected(
+        entries=(("hook", "attempt", "a0"),),
+        excluded_identity=2, input_tokens=100, output_tokens=20))
+    checked += 1
+
+    partial_veto_payload = explicit_span(
+        "a0", span_id="partial-veto", trace_id="partial-veto-trace")
+    partial_veto_payload["attributes"] = [
+        attribute for attribute in partial_veto_payload["attributes"]
+        if attribute["key"] != "gen_ai.usage.output_tokens"
+    ]
+    partial_veto_copy = copy.deepcopy(partial_veto_payload)
+    for attribute in partial_veto_copy["attributes"]:
+        if attribute["key"] == "gen_ai.usage.input_tokens.cache_read":
+            attribute["value"] = {"intValue": "9"}
+    partial_veto_result = run_reconcile(
+        [hook(0)], payload([partial_veto_payload, partial_veto_copy]))
+    validate_result(partial_veto_result, Expected(
+        entries=(("hook", "attempt", "a0"),),
+        conflicts=((SESSION, TURN, "a0"),), conflict_kinds=("attempt",),
+        input_tokens=100, output_tokens=20))
+    checked += 1
     return checked
 
 

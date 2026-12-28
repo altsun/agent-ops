@@ -473,6 +473,7 @@ def _collect_otlp(
     otlp_authority: Mapping[str, str] | None = None,
     hook_authority: set[str] | None = None,
 ) -> tuple[list[Observation], int, int, int, frozenset[str], int,
+           frozenset[tuple[str, str, str, str]],
            frozenset[tuple[str, str, str, str]]]:
     """Return complete spans and distinct incomplete-identity and breakdown counts.
 
@@ -518,6 +519,7 @@ def _collect_otlp(
         tuple[tuple[str, str, str, str], str, str],
         list[dict[str, object]],
     ] = {}
+    admitted_claim_buckets: set[tuple[str, str, str, str]] = set()
     for span in records:
         # Ignore ordinary non-generation spans; do not count the same total at
         # both session/agent and generation levels.
@@ -536,7 +538,8 @@ def _collect_otlp(
             # without ever becoming eligible observations.
         if span.trace_id is not None and span.span_id is not None:
             identity = (span.trace_id, span.span_id)
-            if identity in parents and parents[identity] is None:
+            if (not missing_totals
+                    and identity in parents and parents[identity] is None):
                 raise ValueError("ambiguous_otlp_span_identity")
         # Only keys used from this candidate (legacy or native contract) matter.
         candidate_attributes = _candidate_scope(span)
@@ -569,6 +572,7 @@ def _collect_otlp(
         complete = False
         needs_native_identity = False
         linked_incomplete = False
+        related: list[tuple[_Span, frozenset[str]]] | None = None
         try:
             # Only the complete canonical legacy triple keeps the merge-base
             # span-local shortcut. Native attribution always validates its links.
@@ -665,7 +669,15 @@ def _collect_otlp(
                 error for error in span.counter_errors
                 if error != "invalid_otlp_value_type"
             ]
-            known_session = values.get("session")
+            known_session: str | None = None
+            if related is not None:
+                try:
+                    known_session = _field(
+                        related, IDENTITY_ALIASES["session"])
+                except ValueError:
+                    known_session = None
+            if not isinstance(known_session, str):
+                known_session = values.get("session")
             if not isinstance(known_session, str):
                 try:
                     known_session = _field(
@@ -687,7 +699,24 @@ def _collect_otlp(
             if partial_hard_errors:
                 raise ValueError(partial_hard_errors[0]) from None
             if otlp_authority is not None or hook_authority is not None:
-                raise
+                declared_in_trace = False
+                for record in records:
+                    if record.trace_id != span.trace_id:
+                        continue
+                    for alias in IDENTITY_ALIASES["session"]:
+                        value = record.attrs.get(alias)
+                        if not isinstance(value, str):
+                            continue
+                        if ((otlp_authority is not None
+                                and value in otlp_authority)
+                                or (hook_authority is not None
+                                    and value in hook_authority)):
+                            declared_in_trace = True
+                            break
+                    if declared_in_trace:
+                        break
+                if declared_in_trace:
+                    raise
             skipped += 1
             continue
         session_value = values["session"]
@@ -791,6 +820,7 @@ def _collect_otlp(
             incomplete += 1
             if has_record_ids:
                 claims.setdefault(claim_record, []).append(dict(counts))
+                admitted_claim_buckets.add(claim_bucket)
         except ValueError as error:
             if declared_provider is None or not isinstance(session_value, str):
                 raise
@@ -803,6 +833,7 @@ def _collect_otlp(
             accepted.append(observation)
             if has_record_ids:
                 claims.setdefault(claim_record, []).append(dict(counts))
+                admitted_claim_buckets.add(claim_bucket)
     if quarantined_sessions:
         still_accepted: list[Observation] = []
         for observation in accepted:
@@ -817,14 +848,21 @@ def _collect_otlp(
         if bucket_key[1] not in quarantined_sessions
         and _usage_claims_conflict(copies)
     )
+    accepted_bucket_keys = {_bucket_key(observation) for observation in accepted}
+    partial_claim_conflicts = frozenset(
+        bucket_key for bucket_key in claim_conflicts
+        if bucket_key not in admitted_claim_buckets
+        and bucket_key not in accepted_bucket_keys
+    )
     return (accepted, skipped, quarantined_excluded, incomplete,
-            frozenset(quarantined_sessions), excluded_hook_authority, claim_conflicts)
+            frozenset(quarantined_sessions), excluded_hook_authority,
+            claim_conflicts, partial_claim_conflicts)
 
 
 def otlp_observations(payload: dict[str, Any]) -> tuple[list[Observation], int]:
     """Return complete spans and the sum of attributable-candidate exclusions."""
     (accepted, unidentified, quarantined, incomplete, _, hook_excluded,
-     claim_conflicts) = _collect_otlp(payload)
+     claim_conflicts, _) = _collect_otlp(payload)
     kept = [item for item in accepted if _bucket_key(item) not in claim_conflicts]
     removed = len(accepted) - len(kept)
     return kept, unidentified + quarantined + incomplete + hook_excluded + removed
@@ -872,7 +910,7 @@ def reconcile(
         else:
             hook_sessions.add(session)
     (observations, excluded, quarantined_excluded, incomplete, authority_conflicts,
-     hook_excluded, claim_conflicts) = _collect_otlp(
+     hook_excluded, claim_conflicts, partial_claim_conflicts) = _collect_otlp(
         otlp, otlp_sessions or None, hook_sessions or None,
     )
     excluded_by_authority = hook_excluded
@@ -899,11 +937,13 @@ def reconcile(
     conflict_kinds: list[str] = []
     for bucket_key in sorted(set(buckets) | set(claim_conflicts)):
         items = buckets.get(bucket_key, [])
-        if (bucket_key in claim_conflicts
-                or len({item.comparable() for item in items}) != 1):
+        comparable = {item.comparable() for item in items}
+        conflict = bucket_key in claim_conflicts or len(comparable) != 1
+        if conflict:
             conflict_kinds.append(bucket_key[0])
             conflicts.append(bucket_key[1:])
-        else:
+        if items and (not conflict or (bucket_key in partial_claim_conflicts
+                                      and len(comparable) == 1)):
             accepted.append(next((item for item in items if item.source == "hook"), items[0]))
     return {"observations": accepted, "conflicts": conflicts,
             "conflict_identity_kinds": conflict_kinds,

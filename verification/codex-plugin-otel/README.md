@@ -313,8 +313,9 @@ session:
   ambiguity or cyclic parentage on an otherwise unused undeclared partial span
   excludes just that span in `excluded_without_proven_identity`; a chain used
   for declared or hook attribution still fails closed, and recorded hard
-  parser errors still raise. Partial spans never become eligible for
-  attribution.
+  parser errors still raise. Declarations for unrelated sessions are resolved
+  independently through the permitted attribution spans and do not turn that
+  exclusion into a failure. Partial spans never become eligible for attribution.
 - Precedence: a present-but-overlong attempt or turn identity excludes only
   that span (in `excluded_without_proven_identity`) even when the same span
   also has a counter error or provider contradiction. For a declared OTLP
@@ -336,8 +337,11 @@ session:
   list records `attempt` or `otlp-record` for each entry so equal-text
   conflicts from different kinds remain distinguishable. Records sharing a
   trace/span ID with agreeing ownership evidence but disagreeing usage
-  counters become a conflict in their shared bucket; differing ownership
-  evidence still raises `ambiguous_otlp_span_identity`. This includes an
+  counters become a conflict in their shared bucket; for an eligible span
+  differing ownership evidence still raises `ambiguous_otlp_span_identity`.
+  A record-index ownership conflict confined to missing-total partial copies
+  that no eligible observation uses is contained by the partial handling
+  instead of aborting the batch. This includes an
   incomplete duplicate: when it and a complete copy report different values
   for a counter they both carry, the shared bucket conflicts before the
   incomplete copy is dropped. Missing values are never treated as zero or as
@@ -351,7 +355,11 @@ session:
   comparison without becoming eligible. Conflicts are reported
   even when every copy is partial. Incomplete-only conflict buckets are still
   reported in `conflicts`; `otlp_observations` adds observations removed by
-  conflict filtering to its exclusion count.
+  conflict filtering to its exclusion count. A bucket whose only conflict is
+  among missing-total partial OTLP claims still reports that conflict, but in
+  the default cross-source contract it does not veto an otherwise eligible hook
+  observation in the bucket; accepted or incomplete-OTLP claims still conflict
+  normally.
 - Undeclared sessions keep the unchanged attempt-keyed contract. A
   declaration is never inferred from token totals, times, span order or the
   presence of a hook. It is trusted caller input for this offline preview,
@@ -369,7 +377,7 @@ session:
 The independent truth table enumerates three attempts with six source states
 (6^3 = 216) under no declaration, hook authority, or OTLP authority (648
 checks) and derives expected sources, identity kinds, exclusion counts and
-totals only from the label contract, not from preview output. Fifty-seven additional
+totals only from the label contract, not from preview output. Sixty-two additional
 oracle cases cover equal-text identities from different kinds, repeated
 explicit attempts, repeated fallback records, and divergent usage within each
 kind, plus unchanged undeclared-session and non-authoritative exclusion

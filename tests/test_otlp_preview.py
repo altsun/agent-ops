@@ -1803,6 +1803,99 @@ def test_undeclared_partial_cyclic_parentage_does_not_abort_hooks():
         reconcile([], cyclic_payload(), authority={
             "session": SessionAuthority("otlp", "openai"),
         })
+    unrelated = reconcile(
+        [hook(attempt="a1")], cyclic_payload(),
+        authority={"other": SessionAuthority("otlp", "openai")})
+    assert [(item.source, item.key) for item in unrelated["observations"]] == [
+        ("hook", ("session", "turn", "a1")),
+    ]
+    assert unrelated["excluded_without_proven_identity"] == 1
+
+
+def test_unrelated_authority_does_not_abort_undeclared_partial_turn_ambiguity():
+    def ambiguous_turn_payload():
+        payload = native_trace()
+        usage = payload["resourceSpans"][0]["scopeSpans"][0]["spans"][0]
+        usage["attributes"] = [
+            attribute for attribute in usage["attributes"]
+            if attribute["key"] != "gen_ai.usage.output_tokens"
+        ]
+        usage["attributes"].append(attr("turn.id", "other-turn"))
+        return payload
+
+    plain = reconcile([hook(attempt="a1")], ambiguous_turn_payload())
+    assert [(item.source, item.key) for item in plain["observations"]] == [
+        ("hook", ("session", "turn", "a1")),
+    ]
+    assert plain["excluded_without_proven_identity"] == 1
+    assert plain["quarantined_authoritative_sessions"] == []
+
+    unrelated = reconcile(
+        [hook(attempt="a1")], ambiguous_turn_payload(),
+        authority={"other": SessionAuthority("otlp", "openai")})
+    assert [(item.source, item.key) for item in unrelated["observations"]] == [
+        ("hook", ("session", "turn", "a1")),
+    ]
+    assert unrelated["excluded_without_proven_identity"] == 1
+    assert unrelated["quarantined_authoritative_sessions"] == []
+
+    with pytest.raises(ValueError, match="ambiguous_span_identity"):
+        reconcile([], ambiguous_turn_payload(), authority={
+            "session": SessionAuthority("otlp", "openai"),
+        })
+
+
+def test_ambiguous_ownership_of_unused_partial_copies_is_contained():
+    def payload():
+        data = native_trace()
+        usage = data["resourceSpans"][0]["scopeSpans"][0]["spans"][0]
+        usage["attributes"] = [
+            attribute for attribute in usage["attributes"]
+            if attribute["key"] != "gen_ai.usage.output_tokens"
+        ]
+        conflicting = copy.deepcopy(usage)
+        for attribute in conflicting["attributes"]:
+            if attribute["key"] == "gen_ai.provider.name":
+                attribute["value"] = {"stringValue": "deepseek"}
+        data["resourceSpans"][0]["scopeSpans"][0]["spans"].append(conflicting)
+        return data
+
+    result = reconcile([hook(attempt="b1")], payload())
+    assert [(item.source, item.key) for item in result["observations"]] == [
+        ("hook", ("session", "turn", "b1")),
+    ]
+    assert result["conflicts"] == []
+    assert result["quarantined_authoritative_sessions"] == []
+
+    complete = native_trace()
+    partial = payload()
+    complete["resourceSpans"][0]["scopeSpans"][0]["spans"].extend(
+        partial["resourceSpans"][0]["scopeSpans"][0]["spans"][1:])
+    with pytest.raises(ValueError, match="ambiguous_otlp_span_identity"):
+        reconcile([], complete)
+
+
+def test_partial_only_conflict_does_not_veto_default_hook():
+    payload = native_trace(attempt="a1", cached=10)
+    spans = payload["resourceSpans"][0]["scopeSpans"][0]["spans"]
+    first = spans[0]
+    first["attributes"] = [
+        attribute for attribute in first["attributes"]
+        if attribute["key"] != "gen_ai.usage.output_tokens"
+    ]
+    second = copy.deepcopy(first)
+    for attribute in second["attributes"]:
+        if attribute["key"] == "gen_ai.usage.cache_read.input_tokens":
+            attribute["value"] = {"intValue": "9"}
+    spans.append(second)
+    result = reconcile([hook(attempt="a1")], payload)
+    assert [(item.source, item.key) for item in result["observations"]] == [
+        ("hook", ("session", "turn", "a1")),
+    ]
+    assert result["conflicts"] == [("session", "turn", "a1")]
+    assert result["conflict_identity_kinds"] == ["attempt"]
+    assert result["eligible_total_input_tokens"] == 100
+    assert result["eligible_total_output_tokens"] == 20
 
 
 def test_authority_requires_an_explicit_valid_declaration():

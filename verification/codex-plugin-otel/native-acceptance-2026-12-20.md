@@ -220,7 +220,11 @@ ambiguous ownership attributes on an undeclared partial span are ignored with
 it while declared ownership checks still apply; valid partial copies still
 contribute same-record claims, including breakdown-only copies. Attribution
 ambiguity or cyclic parentage on otherwise unused undeclared partials excludes
-only that span; chains used for attribution still fail closed. A
+only that span, including when an authority declaration names an unrelated
+session; chains used for attribution still fail closed. Unused partial index
+ownership conflicts are contained, and partial-only OTLP conflicts keep an
+otherwise eligible default-contract hook observation while still reporting the
+conflict. A
 `model.request.finished` hook for an OTLP-authoritative
 session is excluded as non-authoritative before its usage is validated. The
 other source is reported as
