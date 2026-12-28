@@ -130,7 +130,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: altsun/agent-ops
-          ref: 37162b00c425261c62000aae24c06e09e8f5e149
+          ref: 4815ee9aa1ed0d7c1b6cecdd100fc98b9023c751
           path: trusted-scancode-runner
           fetch-depth: 1
           persist-credentials: false
@@ -157,8 +157,8 @@ jobs:
           runner_checkout="$workspace/trusted-scancode-runner"
           runner="$runner_checkout/scripts/report-scancode-license.py"
           [[ "$(git -C "$source_checkout" rev-parse HEAD 2>/dev/null)" == "$GITHUB_SHA" ]] || hold source_checkout
-          [[ "$(git -C "$runner_checkout" rev-parse HEAD 2>/dev/null)" == 37162b00c425261c62000aae24c06e09e8f5e149 ]] || hold runner_checkout
-          [[ "$(git -C "$runner_checkout" hash-object --no-filters "$runner" 2>/dev/null)" == abaf72e400c070408762cadac2d33c926f54c30f ]] || hold runner_blob
+          [[ "$(git -C "$runner_checkout" rev-parse HEAD 2>/dev/null)" == 4815ee9aa1ed0d7c1b6cecdd100fc98b9023c751 ]] || hold runner_checkout
+          [[ "$(git -C "$runner_checkout" hash-object --no-filters "$runner" 2>/dev/null)" == c78e85a3eff12d3ffea49d249aa96d3a29d8f2fe ]] || hold runner_blob
           [[ "$(git -C "$runner_checkout" hash-object --no-filters "$runner_checkout/verification/scancode-license/oci/index.json" 2>/dev/null)" == f01bfe36e8249c95b3cca463101006009c5b42d0 ]] || hold runner_blob
           [[ "$(git -C "$runner_checkout" hash-object --no-filters "$runner_checkout/verification/scancode-license/oci/amd64-manifest.json" 2>/dev/null)" == 558578e51bca341a0afa0075f192e8dab258d099 ]] || hold runner_blob
 
