@@ -348,9 +348,14 @@ session:
   key. Equal display text in the two kinds cannot coalesce or cause a false
   conflict; repeated attempts still deduplicate and conflict within their own
   kind. `conflicts` keeps its original three-tuple
-  `(session, turn, identity)` shape; the parallel `conflict_identity_kinds`
-  list records `attempt` or `otlp-record` for each entry so equal-text
-  conflicts from different kinds remain distinguishable. Records sharing a
+  `(session, turn, identity)` shape and its legacy withholding meaning: an
+  attempt listed there is absent from accepted observations and eligible
+  totals. The parallel `conflict_identity_kinds` list records `attempt` or
+  `otlp-record` for each entry so equal-text conflicts from different kinds
+  remain distinguishable. A non-withholding bucket conflict is published
+  separately in `diagnostic_conflicts`, with parallel
+  `diagnostic_conflict_identity_kinds`; it is not listed in `conflicts` because
+  an observation was accepted in that bucket. Records sharing a
   trace/span ID with agreeing ownership evidence but disagreeing usage
   counters become a conflict in their shared bucket; for an eligible span
   differing ownership evidence still raises `ambiguous_otlp_span_identity`.
@@ -368,14 +373,17 @@ session:
   (complete accepted, incomplete excluded). Partial copies reporting any usage
   counter (even with both totals missing) contribute that claim for same-record
   comparison without becoming eligible. Conflicts are reported
-  even when every copy is partial. Incomplete-only conflict buckets are still
+  even when every copy is partial; conflicts that do not withhold an accepted
+  observation use the diagnostic lists rather than the legacy `conflicts`
+  list. Incomplete-only conflict buckets are still
   reported in `conflicts`; `otlp_observations` adds observations removed by
   conflict filtering to its exclusion count. Whether a claim conflict withholds
   eligible usage is decided per trace/span record, not just by attempt bucket:
   a conflict whose only claims are missing-total partial copies reports the
-  bucket-level conflict but does not veto another record's otherwise eligible
-  OTLP observation (or a consistent hook observation in the default
-  cross-source contract). A conflict on a record with admitted accepted or
+  bucket-level conflict in `diagnostic_conflicts` but does not veto another
+  record's otherwise eligible OTLP observation (or a consistent hook
+  observation in the default cross-source contract). A conflict on a record
+  with admitted accepted or
   incomplete-breakdown claims still withholds the bucket.
 - Undeclared sessions keep the unchanged attempt-keyed contract. A
   declaration is never inferred from token totals, times, span order or the

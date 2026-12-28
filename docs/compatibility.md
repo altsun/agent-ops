@@ -234,10 +234,15 @@ caller-declared source of record for a session instead:
   key. Equal display text across the two kinds therefore cannot coalesce or
   create a false conflict; repeated attempts still deduplicate and conflict
   within their own kind. `conflicts` keeps its original three-tuple
-  `(session, turn, identity)` shape; the parallel `conflict_identity_kinds`
-  list records `attempt` or `otlp-record` for each entry so equal-text
-  conflicts from distinct kinds remain distinguishable without breaking the
-  previous diagnostic contract. Records with the same trace/span ID whose
+  `(session, turn, identity)` shape and its legacy withholding meaning: an
+  attempt listed there is absent from accepted observations and eligible
+  totals. The parallel `conflict_identity_kinds` list records `attempt` or
+  `otlp-record` for each entry so equal-text conflicts from distinct kinds
+  remain distinguishable without breaking the previous diagnostic contract.
+  A non-withholding bucket conflict is published separately in
+  `diagnostic_conflicts`, with parallel `diagnostic_conflict_identity_kinds`;
+  it is not listed in `conflicts` because an observation was accepted in that
+  bucket. Records with the same trace/span ID whose
   ownership attributes (session, turn, attempt, provider, model) agree but
   whose usage counters disagree are reported as a conflict in their shared
   bucket; for an eligible span genuinely different ownership evidence still
@@ -250,7 +255,9 @@ caller-declared source of record for a session instead:
   Partial copies reporting any usage counter (even with both totals missing)
   also contribute that claim for same-record comparison; they remain ineligible
   for attribution but can make the shared bucket conflict. Conflicts are
-  reported even when every copy of the record is partial.
+  reported even when every copy of the record is partial; conflicts that do not
+  withhold an accepted observation use the diagnostic lists rather than the
+  legacy `conflicts` list.
   Claim comparison is scoped to copies sharing both a non-null traceId and
   spanId; copies missing either record ID contribute no record-level claims
   (complete observations still conflict in an attempt bucket when their values
@@ -261,9 +268,10 @@ caller-declared source of record for a session instead:
   conflict filtering to its exclusion count. Whether a claim conflict withholds
   eligible usage is decided per trace/span record, not just by attempt bucket:
   a conflict whose only claims are missing-total partial copies reports the
-  bucket-level conflict but does not veto another record's otherwise eligible
-  OTLP observation (or a consistent hook observation in the default
-  cross-source contract). A conflict on a record with admitted accepted or
+  bucket-level conflict in `diagnostic_conflicts` but does not veto another
+  record's otherwise eligible OTLP observation (or a consistent hook
+  observation in the default cross-source contract). A conflict on a record
+  with admitted accepted or
   incomplete-breakdown claims still withholds the bucket.
 - Undeclared sessions keep the existing attempt-keyed cross-source contract.
   The declaration is trusted caller input, never inferred from token totals,

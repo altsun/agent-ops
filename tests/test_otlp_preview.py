@@ -1960,7 +1960,9 @@ def test_turn_conflict_on_duplicate_run_turn_does_not_block_other_session():
 
 def test_ambiguous_parent_does_not_hide_declared_ancestry_behind_it():
     def payload(parent_copies):
-        partial = without_attribute(span(attempt="a1"), "codex.attempt.id")
+        partial = without_attribute(
+            without_attribute(span(attempt="a1"), "codex.attempt.id"),
+            "gen_ai.usage.output_tokens")
         partial.update(
             traceId="legacy-ancestry-trace", spanId="legacy-partial",
             parentSpanId="ambiguous-parent")
@@ -2065,8 +2067,10 @@ def test_partial_only_conflict_does_not_veto_default_hook():
     assert [(item.source, item.key) for item in result["observations"]] == [
         ("hook", ("session", "turn", "a1")),
     ]
-    assert result["conflicts"] == [("session", "turn", "a1")]
-    assert result["conflict_identity_kinds"] == ["attempt"]
+    assert result["conflicts"] == []
+    assert result["conflict_identity_kinds"] == []
+    assert result["diagnostic_conflicts"] == [("session", "turn", "a1")]
+    assert result["diagnostic_conflict_identity_kinds"] == ["attempt"]
     assert result["eligible_total_input_tokens"] == 100
     assert result["eligible_total_output_tokens"] == 20
 
@@ -2090,8 +2094,10 @@ def test_partial_only_conflict_does_not_discard_valid_record_same_attempt():
     assert [(item.source, item.key) for item in result["observations"]] == [
         ("otlp", ("session", "turn", "a1")),
     ]
-    assert result["conflicts"] == [("session", "turn", "a1")]
-    assert result["conflict_identity_kinds"] == ["attempt"]
+    assert result["conflicts"] == []
+    assert result["conflict_identity_kinds"] == []
+    assert result["diagnostic_conflicts"] == [("session", "turn", "a1")]
+    assert result["diagnostic_conflict_identity_kinds"] == ["attempt"]
     assert result["eligible_total_input_tokens"] == 100
     assert result["eligible_total_output_tokens"] == 20
 
@@ -2116,7 +2122,9 @@ def test_partial_only_conflict_still_allows_hook_with_other_incomplete_record():
     assert [(item.source, item.key) for item in result["observations"]] == [
         ("hook", ("session", "turn", "a1")),
     ]
-    assert result["conflicts"] == [("session", "turn", "a1")]
+    assert result["conflicts"] == []
+    assert result["diagnostic_conflicts"] == [("session", "turn", "a1")]
+    assert result["diagnostic_conflict_identity_kinds"] == ["attempt"]
     assert result["excluded_with_incomplete_breakdown"] == 1
     assert result["eligible_total_input_tokens"] == 100
     assert result["eligible_total_output_tokens"] == 20

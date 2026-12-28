@@ -125,6 +125,8 @@ class Expected:
     entries: tuple[tuple[str, str, str], ...] = ()
     conflicts: tuple[tuple[str, str, str], ...] = ()
     conflict_kinds: tuple[str, ...] = ()
+    diagnostic_conflicts: tuple[tuple[str, str, str], ...] = ()
+    diagnostic_conflict_kinds: tuple[str, ...] = ()
     excluded_identity: int = 0
     excluded_incomplete: int = 0
     excluded_quarantined: int = 0
@@ -208,6 +210,11 @@ def validate_result(result: dict, spec: Expected) -> None:
         failure("conflicts")
     if tuple(result["conflict_identity_kinds"]) != spec.conflict_kinds:
         failure("conflict identity kinds")
+    if tuple(result["diagnostic_conflicts"]) != spec.diagnostic_conflicts:
+        failure("diagnostic conflicts")
+    if (tuple(result["diagnostic_conflict_identity_kinds"])
+            != spec.diagnostic_conflict_kinds):
+        failure("diagnostic conflict identity kinds")
     if result["excluded_without_proven_identity"] != spec.excluded_identity:
         failure("excluded identity count")
     if result["excluded_with_incomplete_breakdown"] != spec.excluded_incomplete:
@@ -1121,7 +1128,8 @@ def validate_identity_kind_cases(run_reconcile: Callable[..., dict[str, Any]],
         [hook(0)], payload([partial_veto_payload, partial_veto_copy]))
     validate_result(partial_veto_result, Expected(
         entries=(("hook", "attempt", "a0"),),
-        conflicts=((SESSION, TURN, "a0"),), conflict_kinds=("attempt",),
+        diagnostic_conflicts=((SESSION, TURN, "a0"),),
+        diagnostic_conflict_kinds=("attempt",),
         input_tokens=100, output_tokens=20))
     checked += 1
 
@@ -1142,7 +1150,8 @@ def validate_identity_kind_cases(run_reconcile: Callable[..., dict[str, Any]],
         [], payload([partial_record_conflict, partial_record_copy, valid_other_record]))
     validate_result(record_admission_result, Expected(
         entries=(("otlp", "attempt", "a1"),),
-        conflicts=((SESSION, TURN, "a1"),), conflict_kinds=("attempt",),
+        diagnostic_conflicts=((SESSION, TURN, "a1"),),
+        diagnostic_conflict_kinds=("attempt",),
         input_tokens=100, output_tokens=20))
     checked += 1
 
@@ -1159,7 +1168,8 @@ def validate_identity_kind_cases(run_reconcile: Callable[..., dict[str, Any]],
                  incomplete_other_record]))
     validate_result(record_veto_result, Expected(
         entries=(("hook", "attempt", "a1"),),
-        conflicts=((SESSION, TURN, "a1"),), conflict_kinds=("attempt",),
+        diagnostic_conflicts=((SESSION, TURN, "a1"),),
+        diagnostic_conflict_kinds=("attempt",),
         excluded_incomplete=1, input_tokens=100, output_tokens=20))
     checked += 1
     return checked

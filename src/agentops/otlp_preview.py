@@ -1114,18 +1114,30 @@ def reconcile(
     accepted: list[Observation] = []
     conflicts: list[tuple[str, str, str]] = []
     conflict_kinds: list[str] = []
+    diagnostic_conflicts: list[tuple[str, str, str]] = []
+    diagnostic_conflict_kinds: list[str] = []
     for bucket_key in sorted(set(buckets) | set(claim_conflicts)):
         items = buckets.get(bucket_key, [])
         comparable = {item.comparable() for item in items}
         conflict = bucket_key in claim_conflicts or len(comparable) != 1
+        nonblocking_conflict = (
+            conflict and bool(items)
+            and bucket_key in partial_claim_conflicts
+            and len(comparable) == 1
+        )
         if conflict:
-            conflict_kinds.append(bucket_key[0])
-            conflicts.append(bucket_key[1:])
-        if items and (not conflict or (bucket_key in partial_claim_conflicts
-                                      and len(comparable) == 1)):
+            if nonblocking_conflict:
+                diagnostic_conflict_kinds.append(bucket_key[0])
+                diagnostic_conflicts.append(bucket_key[1:])
+            else:
+                conflict_kinds.append(bucket_key[0])
+                conflicts.append(bucket_key[1:])
+        if items and (not conflict or nonblocking_conflict):
             accepted.append(next((item for item in items if item.source == "hook"), items[0]))
     return {"observations": accepted, "conflicts": conflicts,
             "conflict_identity_kinds": conflict_kinds,
+            "diagnostic_conflicts": diagnostic_conflicts,
+            "diagnostic_conflict_identity_kinds": diagnostic_conflict_kinds,
             "excluded_without_proven_identity": excluded,
             "excluded_with_incomplete_breakdown": incomplete,
             "excluded_with_quarantined_session": quarantined_excluded,
