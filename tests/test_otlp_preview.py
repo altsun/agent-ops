@@ -1807,12 +1807,15 @@ def test_conflicting_linked_session_cannot_use_local_undeclared_fallback():
 def test_undeclared_partial_cyclic_parentage_does_not_abort_hooks():
     def cyclic_payload():
         payload = native_trace(attempt=None, provider=None)
-        usage = payload["resourceSpans"][0]["scopeSpans"][0]["spans"][0]
+        spans = payload["resourceSpans"][0]["scopeSpans"][0]["spans"]
+        usage = spans[0]
         usage["attributes"] = [
             attribute for attribute in usage["attributes"]
             if attribute["key"] != "gen_ai.usage.output_tokens"
         ]
-        usage["parentSpanId"] = usage["spanId"]
+        for item in spans:
+            if item.get("name") == "run_sampling_request":
+                item["parentSpanId"] = item["spanId"]
         return payload
 
     result = reconcile([hook(attempt="a1")], cyclic_payload())
@@ -1833,6 +1836,31 @@ def test_undeclared_partial_cyclic_parentage_does_not_abort_hooks():
         ("hook", ("session", "turn", "a1")),
     ]
     assert unrelated["excluded_without_proven_identity"] == 1
+
+
+def test_cyclic_partial_ignores_unrelated_session_markers_without_a_permitted_link():
+    for marker_name in ("unrelated_role", "run_turn", "codex.sampling"):
+        payload = native_trace(attempt=None, provider=None)
+        spans = payload["resourceSpans"][0]["scopeSpans"][0]["spans"]
+        usage = spans[0]
+        usage["attributes"] = [
+            attribute for attribute in usage["attributes"]
+            if attribute["key"] != "gen_ai.usage.output_tokens"
+        ]
+        usage["parentSpanId"] = usage["spanId"]
+        spans.append({
+            "traceId": usage["traceId"], "spanId": "unrelated-session-marker",
+            "name": marker_name,
+            "attributes": [attr("conversation.id", "session")],
+        })
+        result = reconcile(
+            [hook(attempt="a1")], payload,
+            authority={"session": SessionAuthority("hook")})
+        assert [(item.source, item.key) for item in result["observations"]] == [
+            ("hook", ("session", "turn", "a1")),
+        ]
+        assert result["excluded_without_proven_identity"] == 1
+        assert result["quarantined_authoritative_sessions"] == []
 
 
 def test_unrelated_authority_does_not_abort_undeclared_partial_turn_ambiguity():

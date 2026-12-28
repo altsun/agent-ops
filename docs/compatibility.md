@@ -201,10 +201,13 @@ caller-declared source of record for a session instead:
   for declared or hook attribution still fails closed, and recorded hard
   parser errors still raise. When the session resolves through the permitted
   attribution spans, declarations for unrelated sessions do not turn that
-  exclusion into a failure. Unresolved or conflicting linked ownership fails
-  closed whenever any declaration is active, and a span-local session value is
-  not used as a fallback to prove lack of authority. Partial spans never become
-  eligible for attribution.
+  exclusion into a failure. Conflicting linked ownership that prevents session
+  resolution still fails closed whenever any declaration is active, and a
+  span-local session value is not used as a fallback proof. When traversal
+  fails, a declaration is treated as potentially applicable only through a
+  permitted attribution role and link; session-like values on unrelated or
+  unlinked spans in the same trace do not block the exclusion. Partial spans
+  never become eligible for attribution.
 - Precedence: a present-but-overlong attempt or turn identity excludes only
   that span (in `excluded_without_proven_identity`) even when the same span
   also has a counter error or provider contradiction. For a declared OTLP
@@ -264,7 +267,7 @@ caller-declared source of record for a session instead:
   IDs. Complete counts and the explicit breakdown requirement are unchanged.
 
 The bounded check in `verification/codex-plugin-otel/check_authoritative_source.py`
-exhausts 648 labeled states, sixty-four oracle cases, six policy mutants
+exhausts 648 labeled states, sixty-five oracle cases, six policy mutants
 and ten falsified-result controls. This addresses the attempt-level join
 question by not attempting a cross-source join; native OTLP logs remain
 unconsumed because they have no per-attempt identity.

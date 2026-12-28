@@ -468,6 +468,78 @@ def _native_counts(span: _Span) -> dict[str, object]:
     return counts
 
 
+def _cycle_tolerant_span_chain(
+    span: _Span,
+    parents: dict[tuple[str, str], _Span | None],
+) -> tuple[list[_Span], bool]:
+    """Follow parents for declaration membership without raising on cycles."""
+    chain = [span]
+    known: set[tuple[str, str]] = set()
+    if span.trace_id is not None and span.span_id is not None:
+        known.add((span.trace_id, span.span_id))
+    current = span
+    while (current.trace_id is not None and current.span_id is not None
+           and current.parent_id is not None):
+        key = (current.trace_id, current.parent_id)
+        if key in known:
+            break
+        known.add(key)
+        if key not in parents:
+            break
+        parent = parents[key]
+        if parent is None:
+            return chain, True
+        chain.append(parent)
+        if len(chain) >= MAX_SPAN_DEPTH:
+            break
+        current = parent
+    return chain, False
+
+
+def _declared_attribution_candidates(
+    records: list[_Span],
+    parents: dict[tuple[str, str], _Span | None],
+    children: dict[tuple[str, str], list[_Span]],
+    declared_sessions: set[str],
+) -> set[int]:
+    """Identify partial candidates whose permitted chain names a declared session."""
+    if not declared_sessions:
+        return set()
+    result: set[int] = set()
+    for record in records:
+        if not ((set(record.attrs) | set(record.ambiguous)) & _USAGE_ATTRIBUTES):
+            continue
+        try:
+            if _complete_legacy_identity(record):
+                chain: list[_Span] = [record]
+            else:
+                chain, unresolved = _cycle_tolerant_span_chain(record, parents)
+                if unresolved:
+                    result.add(id(record))
+                    continue
+                anchored_legacy = record.name == "model-request" and any(
+                    _optional_string(record.attrs.get(key)) is not None
+                    for key in ("codex.session.id", "codex.turn.id")
+                )
+                needs_native_identity = not (
+                    anchored_legacy or _complete_legacy_identity(record))
+                if needs_native_identity:
+                    chain = _native_correlation_chain(chain)
+            related = _attribution_spans(record, chain, children, parents)
+        except ValueError:
+            result.add(id(record))
+            continue
+        if any(
+            alias in allowed
+            and isinstance(source.attrs.get(alias), str)
+            and source.attrs.get(alias) in declared_sessions
+            for source, allowed in related
+            for alias in IDENTITY_ALIASES["session"]
+        ):
+            result.add(id(record))
+    return result
+
+
 def _collect_otlp(
     payload: dict[str, Any],
     otlp_authority: Mapping[str, str] | None = None,
@@ -512,14 +584,8 @@ def _collect_otlp(
     parents = _span_parents(records)
     children = _children(records)
     declared_sessions = set(otlp_authority or ()) | set(hook_authority or ())
-    declared_traces = {
-        record.trace_id for record in records
-        if any(
-            isinstance(record.attrs.get(alias), str)
-            and record.attrs.get(alias) in declared_sessions
-            for alias in IDENTITY_ALIASES["session"]
-        )
-    } if declared_sessions else set()
+    declared_candidates = _declared_attribution_candidates(
+        records, parents, children, declared_sessions)
     accepted: list[Observation] = []
     skipped = incomplete = quarantined_excluded = 0
     quarantined_sessions: set[str] = set()
@@ -714,7 +780,7 @@ def _collect_otlp(
                     and (otlp_authority is not None
                          or hook_authority is not None)):
                 raise
-            if span.trace_id in declared_traces:
+            if id(span) in declared_candidates:
                 raise
             skipped += 1
             continue

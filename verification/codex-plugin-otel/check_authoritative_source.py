@@ -987,7 +987,9 @@ def validate_identity_kind_cases(run_reconcile: Callable[..., dict[str, Any]],
         attribute for attribute in cyclic_partial[0]["attributes"]
         if attribute["key"] != "gen_ai.usage.output_tokens"
     ]
-    cyclic_partial[0]["parentSpanId"] = cyclic_partial[0]["spanId"]
+    for item in cyclic_partial:
+        if item["name"] == "run_sampling_request":
+            item["parentSpanId"] = item["spanId"]
     cyclic_partial_result = run_reconcile([hook(0)], payload(cyclic_partial))
     validate_result(cyclic_partial_result, Expected(
         entries=(("hook", "attempt", "a0"),),
@@ -999,6 +1001,25 @@ def validate_identity_kind_cases(run_reconcile: Callable[..., dict[str, Any]],
         [hook(0)], payload(unrelated_cycle),
         authority={"other": SessionAuthority("otlp", "openai")})
     validate_result(unrelated_cycle_result, Expected(
+        entries=(("hook", "attempt", "a0"),),
+        excluded_identity=1, input_tokens=100, output_tokens=20))
+    checked += 1
+
+    unlinked_session_marker = native_spans(0)
+    unlinked_session_marker[0]["attributes"] = [
+        attribute for attribute in unlinked_session_marker[0]["attributes"]
+        if attribute["key"] != "gen_ai.usage.output_tokens"
+    ]
+    unlinked_session_marker[0]["parentSpanId"] = unlinked_session_marker[0]["spanId"]
+    unlinked_session_marker.append({
+        "traceId": "trace", "spanId": "unlinked-session-marker",
+        "name": "run_turn",
+        "attributes": [attr("conversation.id", SESSION)],
+    })
+    unlinked_marker_result = run_reconcile(
+        [hook(0)], payload(unlinked_session_marker),
+        authority={SESSION: SessionAuthority("hook")})
+    validate_result(unlinked_marker_result, Expected(
         entries=(("hook", "attempt", "a0"),),
         excluded_identity=1, input_tokens=100, output_tokens=20))
     checked += 1

@@ -221,10 +221,12 @@ it while declared ownership checks still apply; valid partial copies still
 contribute same-record claims, including breakdown-only copies. Attribution
 ambiguity or cyclic parentage on otherwise unused undeclared partials excludes
 only that span when permitted attribution resolves no declared owner; resolved
-sessions ignore unrelated declarations, while unresolved or conflicting linked
-ownership fails closed with any active declaration and never uses a local
-session value as a fallback proof. Chains used for attribution still fail
-closed. Unused partial index
+sessions ignore unrelated declarations. Conflicting linked ownership that
+prevents resolution fails closed with any active declaration and never uses a
+local session value as a fallback proof. Traversal failures check declarations
+only through permitted roles and links, so session-like values on unrelated or
+unlinked spans do not block the exclusion. Chains used for attribution still
+fail closed. Unused partial index
 ownership conflicts are contained, and partial-only OTLP conflicts keep an
 otherwise eligible default-contract hook or another valid record's OTLP
 observation while still reporting the bucket-level conflict; a conflict on a
