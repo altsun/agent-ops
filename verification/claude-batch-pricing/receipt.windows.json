@@ -1,0 +1,56 @@
+{
+    "normal_exit":  0,
+    "optimized_exit":  0,
+    "wrapper_exit":  0,
+    "equal_output":  true,
+    "normal":  {
+                   "base":  "3881e4dda8e16dbbb170b177ffebbab5d755b4e4",
+                   "batch_controls":  12,
+                   "false_accepts":  0,
+                   "false_rejects_or_value_mismatches":  0,
+                   "file_sha256":  "86ded0f025bb75f02ada29e185e0e1ab75b15b36565eba6fe59317b976d89735",
+                   "modeled_mutant_detections":  {
+                                                     "double_thinking":  4096,
+                                                     "drop_batch_identity":  3,
+                                                     "flatten_ttl":  6144,
+                                                     "ignore_batch":  4092,
+                                                     "ignore_geo":  4092,
+                                                     "missing_zero":  1,
+                                                     "read_01":  6144,
+                                                     "subtract_read":  6144
+                                                 },
+                   "negative_controls":  29,
+                   "observation_sha256":  "14601efd6451b3e049994f558d5a052b09ab0460739cff7c1933ab89facf4971",
+                   "observed_at":  "2026-12-28T02:18:47+00:00",
+                   "platform":  "Windows",
+                   "positive_worlds":  8192,
+                   "python":  "3.12.0",
+                   "scope":  "synthetic token-only; no API/invoice",
+                   "status":  "PASS"
+               },
+    "optimized":  {
+                      "base":  "3881e4dda8e16dbbb170b177ffebbab5d755b4e4",
+                      "batch_controls":  12,
+                      "false_accepts":  0,
+                      "false_rejects_or_value_mismatches":  0,
+                      "file_sha256":  "86ded0f025bb75f02ada29e185e0e1ab75b15b36565eba6fe59317b976d89735",
+                      "modeled_mutant_detections":  {
+                                                        "double_thinking":  4096,
+                                                        "drop_batch_identity":  3,
+                                                        "flatten_ttl":  6144,
+                                                        "ignore_batch":  4092,
+                                                        "ignore_geo":  4092,
+                                                        "missing_zero":  1,
+                                                        "read_01":  6144,
+                                                        "subtract_read":  6144
+                                                    },
+                      "negative_controls":  29,
+                      "observation_sha256":  "14601efd6451b3e049994f558d5a052b09ab0460739cff7c1933ab89facf4971",
+                      "observed_at":  "2026-12-28T02:18:47+00:00",
+                      "platform":  "Windows",
+                      "positive_worlds":  8192,
+                      "python":  "3.12.0",
+                      "scope":  "synthetic token-only; no API/invoice",
+                      "status":  "PASS"
+                  }
+}

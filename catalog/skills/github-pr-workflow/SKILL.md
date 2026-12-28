@@ -39,6 +39,12 @@ description: >-
 - For a patch-only request, return the patch or changed files when feasible, plus verification results. Do not push merely because the user often asks for PRs later.
 - For a new PR request, check for duplicate PRs; create a suitable branch, commit the focused change, push and open the PR against the correct base if supported and allowed. Use a draft when explicitly requested or when a PR is clearly experimental or incomplete, and report that decision. Do not change ready/draft status without a reason and authorization.
 - For an existing PR update, use its current head branch with a normal commit; do not create a second PR by default. If Git rejects a non-fast-forward update, fetch and integrate the remote tip before a normal push; never force-push. Report the new HEAD and PR URL after verifying them.
+- For a new agent-created PR, apply the repository's adopted core Git rule for agent/model/harness
+  GitHub attribution labels when authorized. Use only the original primary creator's observed
+  public identity, explicit unknown when unavailable, and re-read the actual labels. Report
+  conflicts, unavailable definitions/permissions or incomplete writes; never delete unrelated
+  labels, infer a reviewer as author, relabel historical/human/bot PRs, or treat labels as evidence
+  of identity, billing, review or merge permission.
 - Write a PR body with summary, root cause, changes, test commands/results, unresolved limitations, and rollout/rollback notes when relevant. Cite the issue/run/review evidence. Never claim a write, push, or PR succeeded until confirmed by the tool.
 - When explicitly asked to request Codex re-review, use the repository's verified review mechanism or an available supported action; do not invent a bot command or claim that a comment itself proves review completion. Check that the request targets the new HEAD. Report whether it was requested, completed, or unavailable.
 

@@ -17,7 +17,10 @@ import tempfile
 RULE = "core/verification"
 PRIOR_RULE_BLOB = "d12ba2d3c6ab2b36455bc1b624b79ceec27e046b"
 TARGET_RULE_BLOB = "602d23439274c945c731b8397d90ca74af8e62cf"
+REVIEWER_RULE_BLOB = "50035f0dd5e8453e4c2f9b0d0dd5508f4b05aa85"
+REVIEWER_CONTRACT_BLOB = "44955bedf818cbe17bdd78e402f1e127817f9309"
 RULE_PATH = "catalog/rules/core/verification.md"
+RULE_TRANSITIONS = {TARGET_RULE_BLOB: PRIOR_RULE_BLOB, REVIEWER_RULE_BLOB: TARGET_RULE_BLOB}
 RENDERER_BLOBS = {
     "src/agentops/catalog.py": "fec87af371591956482aaab415c9beabdf72445b",
     "src/agentops/contract.py": "bd3151a5211d25ba53fa785f0f94158c210140dd",
@@ -90,19 +93,22 @@ def source_guard(source, expected):
     # contract.schema() otherwise prefers a shadow package schema directory.
     packaged_schemas = reject_links(source / "src/agentops/schemas")
     require(not packaged_schemas.exists(), "unexpected_packaged_schema_directory")
+    data = reject_links(source / RULE_PATH).read_bytes()
+    target_blob = blob_id(data)
+    require(target_blob in (PRIOR_RULE_BLOB, TARGET_RULE_BLOB, REVIEWER_RULE_BLOB),
+            "unexpected_verification_rule_blob")
     for rel, expected_blob in RENDERER_BLOBS.items():
+        if target_blob == REVIEWER_RULE_BLOB and rel == "src/agentops/contract.py":
+            expected_blob = REVIEWER_CONTRACT_BLOB
         path = reject_links(source / rel)
         data = path.read_bytes().replace(b"\r\n", b"\n")
         require(hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest() == expected_blob,
                 "unexpected_renderer_blob")
-    data = reject_links(source / RULE_PATH).read_bytes()
-    require(blob_id(data) in (PRIOR_RULE_BLOB, TARGET_RULE_BLOB),
-            "unexpected_verification_rule_blob")
 
 
 def trusted_prior_rule(source, lock, snapshot, target_blob):
     """Only recognize the exact prior rule from the verified project's lock."""
-    if not lock or snapshot != "verified" or target_blob != TARGET_RULE_BLOB:
+    if not lock or snapshot != "verified" or target_blob not in RULE_TRANSITIONS:
         return None
     commit = lock["catalog_commit"]
     # An empty lookup in a readable tree is legitimate first adoption; do not
@@ -110,11 +116,16 @@ def trusted_prior_rule(source, lock, snapshot, target_blob):
     try:
         entry = git_bytes(source, "ls-tree", "--full-tree", "-z", f"{commit}^{{commit}}", "--", RULE_PATH)
         if not entry:
+            require(target_blob != REVIEWER_RULE_BLOB, "locked_rule_history_unrecognized")
             return None
         raw = git_bytes(source, "show", f"{commit}:{RULE_PATH}")
     except subprocess.SubprocessError:
         raise Blocked("locked_catalog_history_unavailable") from None
-    return raw.decode("utf-8").rstrip() if blob_id(raw) == PRIOR_RULE_BLOB else None
+    digest = blob_id(raw)
+    if target_blob == REVIEWER_RULE_BLOB:
+        require(digest in (RULE_TRANSITIONS[target_blob], target_blob),
+                "locked_rule_history_unrecognized")
+    return raw.decode("utf-8").rstrip() if digest == RULE_TRANSITIONS[target_blob] else None
 
 
 def managed_upgrade_matches(current, target, previous_rule, target_rule):
@@ -318,6 +329,16 @@ def plan(catalog, source, project, target, temp_root, include_diff):
         require(state["status"] not in ("drift", "recovery_required"), state["status"])
         require(not (lock and lock.get("unreproducible")), "unreproducible_lock")
         report["snapshot"] = verify_snapshot(catalog, project, lock, owned)
+        rule_data = reject_links(source / RULE_PATH).read_bytes()
+        target_blob = blob_id(rule_data)
+        require(target_blob in (PRIOR_RULE_BLOB, TARGET_RULE_BLOB, REVIEWER_RULE_BLOB),
+                "unexpected_verification_rule_blob")
+        # The exact #147 revision is a locked upgrade, not first adoption.
+        # Check history before opt-outs or native diagnostics as well.
+        if target_blob == REVIEWER_RULE_BLOB:
+            require(bool(lock), "initial_sync_requires_separate_approval")
+            require(report["snapshot"] == "verified", "prior_snapshot_missing")
+            prior_rule = trusted_prior_rule(source, lock, report["snapshot"], target_blob)
         proposed = copy.deepcopy(manifest)
         if ref is not None:
             try:
@@ -350,9 +371,6 @@ def plan(catalog, source, project, target, temp_root, include_diff):
         selection.setdefault("exclude", []).append(RULE)
         baseline = shadow_resolve(catalog, source, project, excluded, temp_root)
         files = resolved["files"]
-        rule_data = reject_links(source / RULE_PATH).read_bytes()
-        target_blob = blob_id(rule_data)
-        require(target_blob in (PRIOR_RULE_BLOB, TARGET_RULE_BLOB), "unexpected_verification_rule_blob")
         rule_text = rule_data.decode("utf-8").rstrip()
         require(files["AGENTS.md"].count(rule_text) == 1 and
                 rule_text not in baseline["files"]["AGENTS.md"], "rule_selection_mismatch")
@@ -393,9 +411,12 @@ def plan(catalog, source, project, target, temp_root, include_diff):
         if include_diff:
             report["local_diff"] = diff
         unrelated = [p for p in changed if p != "AGENTS.md"]
-        prior_rule = trusted_prior_rule(source, lock, report["snapshot"], target_blob)
+        if target_blob != REVIEWER_RULE_BLOB:
+            prior_rule = trusted_prior_rule(source, lock, report["snapshot"], target_blob)
         report["manual_contains_exact_rule"] = contains_manual_rule(manual, rule_text, prior_rule)
-        if current_section not in (None, files["AGENTS.md"], baseline["files"]["AGENTS.md"]):
+        eligible_sections = (files["AGENTS.md"],) if target_blob == REVIEWER_RULE_BLOB else (
+            None, files["AGENTS.md"], baseline["files"]["AGENTS.md"])
+        if current_section not in eligible_sections:
             if managed_upgrade_matches(current_section, files["AGENTS.md"], prior_rule, rule_text):
                 report["prior_rule_verified"] = True
             else:

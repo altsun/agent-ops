@@ -16,6 +16,26 @@ manifest, add `catalog: {profile: backend-python}` yourself. Available profiles 
 from defaults, profile, manifest; `exclude` removes an ID explicitly. The manifest
 contract is `schemas/project-manifest.v1.schema.json`; unknown keys are rejected.
 
+## Catalog profile reference
+
+All profiles inherit the rules and skills in
+[`config/defaults.yaml`](../config/defaults.yaml): rules `core/coding`,
+`core/security`, `core/git`, `core/verification`; skills `implement-feature`,
+`fix-bug`, `code-review`, `write-tests`. The table shows additions from each
+profile before any manifest-level includes or exclusions.
+
+| Profile | Additional rule ID (source path) | Additional skills |
+| --- | --- | --- |
+| [`default`](../catalog/profiles/default.yaml) | None | None |
+| [`backend-python`](../catalog/profiles/backend-python.yaml) | `stacks/python` (`catalog/rules/stacks/python.md`) | None |
+| [`backend-typescript`](../catalog/profiles/backend-typescript.yaml) | `stacks/typescript` (`catalog/rules/stacks/typescript.md`) | None |
+
+Resolution remains **defaults → profile → manifest**; an explicit `exclude`
+removes an ID. Profile names select distributed instructions only: they do not
+run tools, choose a model, install dependencies or authorize a deployment.
+See the [setup guide](../README.md) and
+[native installation guide](native-installation.md) for those separate workflows.
+
 Preview is the default. `--no-dry-run` applies; `--adopt` explicitly takes ownership
 of preexisting output files/sections. Text outside the managed AGENTS.md markers
 is preserved, including CRLF. Changed managed content causes a conflict. Removed

@@ -1,0 +1,296 @@
+[
+  {
+    "scope": [
+      "kernel",
+      "5.10.y",
+      "upstream",
+      "stable",
+      "all"
+    ],
+    "milestone": "eol",
+    "precision": "exact",
+    "date": "2026-12-01",
+    "replacement": null,
+    "lineage": "kernel-maintainers",
+    "url": "https://lwn.net/Articles/1110636/",
+    "excerpt": "Maintainer-authored announcement reproduced in LWN; final 5.10.276; original lore unavailable.",
+    "observed": "2026-12-28",
+    "published": "2026-12-01",
+    "mode": "documentary",
+    "role": "primary",
+    "sha256": "60a55ea95f53360248173692d38aaece70894b961e9bae36603b0b1ff7d2e061"
+  },
+  {
+    "scope": [
+      "kernel",
+      "5.15.y",
+      "upstream",
+      "stable",
+      "all"
+    ],
+    "milestone": "eol",
+    "precision": "exact",
+    "date": "2026-12-01",
+    "replacement": null,
+    "lineage": "kernel-maintainers",
+    "url": "https://lwn.net/Articles/1110635/",
+    "excerpt": "Maintainer-authored announcement reproduced in LWN; final 5.15.227; original lore unavailable.",
+    "observed": "2026-12-28",
+    "published": "2026-12-01",
+    "mode": "documentary",
+    "role": "primary",
+    "sha256": "8c7ae55aa3c16209ff3291ab0718a9ace260eab977008c9070ae5a914a01bb02"
+  },
+  {
+    "scope": [
+      "canonical",
+      "5.15",
+      "downstream",
+      "ubuntu-22.04-ga",
+      "standard"
+    ],
+    "milestone": "support_end",
+    "precision": "month",
+    "date": "2027-05",
+    "replacement": null,
+    "lineage": "canonical",
+    "url": "https://ubuntu.com/kernel/lifecycle",
+    "excerpt": "GA 22.04 standard maintenance table, month precision; distinct ESM terms.",
+    "observed": "2026-12-28",
+    "published": null,
+    "mode": "documentary",
+    "role": "primary",
+    "sha256": "a6f6a6fe80c431c5acfd4d30f69c44dfa01196ecfc9d3e14a31e1835ad61e73f"
+  },
+  {
+    "scope": [
+      "debian",
+      "11-bullseye",
+      "downstream",
+      "debian-lts",
+      "standard"
+    ],
+    "milestone": "support_end",
+    "precision": "exact",
+    "date": "2026-08-31",
+    "replacement": null,
+    "lineage": "debian",
+    "url": "https://www.debian.org/News/2026/20260831",
+    "excerpt": "Debian LTS ended, no Debian-team security updates from September; not upstream kernel classification.",
+    "observed": "2026-12-28",
+    "published": "2026-08-31",
+    "mode": "documentary",
+    "role": "primary",
+    "sha256": "09b69ac2199d4da7811a3a36214bb536cbbd0001cb021f282aa6239c173ada64"
+  },
+  {
+    "scope": [
+      "nodejs",
+      "22.x",
+      "upstream",
+      "release",
+      "all"
+    ],
+    "milestone": "maintenance",
+    "precision": "exact",
+    "date": "2025-10-21",
+    "replacement": null,
+    "lineage": "nodejs-release",
+    "url": "https://github.com/nodejs/Release/blob/main/README.md",
+    "excerpt": "Maintenance LTS phase per Release WG.",
+    "observed": "2026-12-28",
+    "published": null,
+    "mode": "documentary",
+    "role": "primary",
+    "sha256": "2dc035ebc08e04668d3d0eebb24d36df5c1bc96a24e9ced589f669830975ae69"
+  },
+  {
+    "scope": [
+      "nodejs",
+      "22.x",
+      "upstream",
+      "release",
+      "all"
+    ],
+    "milestone": "eol",
+    "precision": "exact",
+    "date": "2027-04-30",
+    "replacement": null,
+    "lineage": "nodejs-release",
+    "url": "https://github.com/nodejs/Release/blob/main/schedule.json",
+    "excerpt": "Published release schedule, date planned.",
+    "observed": "2026-12-28",
+    "published": null,
+    "mode": "documentary",
+    "role": "primary",
+    "sha256": "8dccd96406fbfafdb2752adedb9689cb16a69fbd26c63a5909e785b0f7e9e093"
+  },
+  {
+    "scope": [
+      "aws",
+      "nodejs22.x",
+      "managed",
+      "lambda-al2023",
+      "published-runtime-table"
+    ],
+    "milestone": "deprecation",
+    "precision": "exact",
+    "date": "2027-05-30",
+    "replacement": null,
+    "lineage": "aws",
+    "url": "https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtimes.html",
+    "excerpt": "Current managed runtime table; deprecation is not invocation shutdown.",
+    "observed": "2026-12-28",
+    "published": null,
+    "mode": "documentary",
+    "role": "primary",
+    "sha256": "533783b69992e6b69870336fe589946b91ce16dda19ba83f0a4574067cbe7545"
+  },
+  {
+    "scope": [
+      "aws",
+      "nodejs22.x",
+      "managed",
+      "lambda-al2023",
+      "published-runtime-table"
+    ],
+    "milestone": "create_block",
+    "precision": "exact",
+    "date": "2027-07-29",
+    "replacement": null,
+    "lineage": "aws",
+    "url": "https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtimes.html",
+    "excerpt": "Function creation restriction, separate from update and invocation.",
+    "observed": "2026-12-28",
+    "published": null,
+    "mode": "documentary",
+    "role": "primary",
+    "sha256": "fc33f9509d4f97ead2d25d9ce3dace3cb9e0ce3b9f38b3b4f402a4dfbd95c937"
+  },
+  {
+    "scope": [
+      "aws",
+      "nodejs22.x",
+      "managed",
+      "lambda-al2023",
+      "published-runtime-table"
+    ],
+    "milestone": "update_block",
+    "precision": "exact",
+    "date": "2027-08-31",
+    "replacement": null,
+    "lineage": "aws",
+    "url": "https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtimes.html",
+    "excerpt": "Function update restriction, separate from invocation.",
+    "observed": "2026-12-28",
+    "published": null,
+    "mode": "documentary",
+    "role": "primary",
+    "sha256": "c8994b4b000c1da300cd50149a8e63c240bdb4daa470e28f89e1ce3bf8cb27ce"
+  },
+  {
+    "scope": [
+      "google",
+      "gemini-2.5-pro",
+      "api",
+      "gemini-developer-api",
+      "all"
+    ],
+    "milestone": "route",
+    "precision": "exact",
+    "date": "2026-12-01",
+    "replacement": "gemini-3.8-flash",
+    "lineage": "google-gemini",
+    "url": "https://aistudio.google.com/docs/changelog#11-02-2026",
+    "excerpt": "Announced reroute; actual per-call served model and billing not verified.",
+    "observed": "2026-12-28",
+    "published": "2026-11-02",
+    "mode": "documentary",
+    "role": "primary",
+    "sha256": "8ad39d3ae61b95d70be14b4cf74c2e06606fdceae844a75c23ec17a09b977b46"
+  },
+  {
+    "scope": [
+      "google",
+      "gemini-2.5-pro",
+      "picker",
+      "ai-studio",
+      "all"
+    ],
+    "milestone": "picker_removal",
+    "precision": "unknown",
+    "date": null,
+    "replacement": null,
+    "lineage": "google-gemini",
+    "url": "https://aistudio.google.com/docs/changelog#11-02-2026",
+    "excerpt": "Reported unavailable in picker as of notice; exact initial removal unknown, use observation date not transition.",
+    "observed": "2026-12-28",
+    "published": "2026-11-02",
+    "mode": "documentary",
+    "role": "primary",
+    "sha256": "2c9f0e09d0fa87015bc321c39904b01988285e4e491805311374bc144eb5f961"
+  },
+  {
+    "scope": [
+      "google",
+      "gemini-4-argon",
+      "api",
+      "gemini-developer-api",
+      "existing"
+    ],
+    "milestone": "route",
+    "precision": "exact",
+    "date": "2026-12-15",
+    "replacement": "gemini-4-carbon",
+    "lineage": "google-gemini",
+    "url": "https://aistudio.google.com/docs/changelog#12-15-2026",
+    "excerpt": "Existing projects only, not actual per-call proof.",
+    "observed": "2026-12-28",
+    "published": "2026-12-15",
+    "mode": "documentary",
+    "role": "primary",
+    "sha256": "420657bcba489f8a46ef26918f678140cb927bc36c22aaccbf5d35503d73d0a6"
+  },
+  {
+    "scope": [
+      "google",
+      "gemini-4-argon",
+      "api",
+      "gemini-developer-api",
+      "new"
+    ],
+    "milestone": "access_block",
+    "precision": "unknown",
+    "date": null,
+    "replacement": null,
+    "lineage": "google-gemini",
+    "url": "https://aistudio.google.com/docs/deprecations#gemini-4-models",
+    "excerpt": "New project denial documented; transition instant not established.",
+    "observed": "2026-12-28",
+    "published": null,
+    "mode": "documentary",
+    "role": "primary",
+    "sha256": "f97f750174b69171aa39d117fb43d6f08d511c2148d0399ee6f3faffec59ec7a"
+  },
+  {
+    "scope": [
+      "google",
+      "gemini-3.1-flash-tts-preview",
+      "api",
+      "gemini-developer-api",
+      "all"
+    ],
+    "milestone": "shutdown",
+    "precision": "earliest",
+    "date": "2027-01-30",
+    "replacement": null,
+    "lineage": "google-gemini",
+    "url": "https://aistudio.google.com/docs/deprecations#gemini-3-preview-models",
+    "excerpt": "Table header defines listed shutdown date as earliest possible; exact date not announced.",
+    "observed": "2026-12-28",
+    "published": null,
+    "mode": "documentary",
+    "role": "primary",
+    "sha256": "d412dc28b70fdd216c3ac40354c86f3852299d7de17bca21f0c558227d3f7e03"
+  }
+]

@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "scope": "synthetic_offline_only",
+  "observation_id": "claude-first-party-2026-12-28T02:18:47Z",
+  "provider": "anthropic",
+  "route": "first_party",
+  "currency": "USD",
+  "unit": "per_million_tokens",
+  "release_date": "2026-12-21",
+  "observed_at": "2026-12-28T02:18:47Z",
+  "effective_time_precision": "release_date_only_no_backfill",
+  "models": {
+    "claude-opus-5-6": {
+      "input": "4",
+      "output": "20",
+      "status": "active",
+      "source": "https://platform.claude.com/docs/en/models/opus-5-6/overview"
+    },
+    "claude-sonnet-5-6": {
+      "input": "2",
+      "output": "10",
+      "status": "active",
+      "source": "https://platform.claude.com/docs/en/models/sonnet-5-6/overview"
+    }
+  },
+  "modifiers": {
+    "cache_read": "0.05",
+    "cache_write_5m": "1.25",
+    "cache_write_1h": "2",
+    "batch": "0.5",
+    "us_inference": "1.1"
+  },
+  "sources": {
+    "announcement": "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6",
+    "pricing": "https://platform.claude.com/docs/en/about-claude/pricing",
+    "cache": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+    "batch": "https://platform.claude.com/docs/en/build-with-claude/batch-processing",
+    "thinking": "https://platform.claude.com/docs/en/build-with-claude/thinking/pricing",
+    "gateway": "https://vercel.com/changelog/batch-processing-now-available-on-ai-gateway",
+    "token_pass": "https://vercel.com/changelog/glm-5-4-from-z-ai-is-now-available-on-vercel-token-pass"
+  }
+}

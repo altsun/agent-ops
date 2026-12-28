@@ -167,3 +167,11 @@ for hook/scheduler commands and remaining release gates.
 Do not install the receiver globally yet: review [remaining milestones](IMPLEMENTATION_PLAN.md).
 See [operations](docs/operations.md), [security](docs/security.md), and
 [deployment boundaries](deploy/README.md).
+
+## Contributors
+
+[![Repository contributors](https://contrib.rocks/image?repo=altsun/agent-ops)](https://github.com/altsun/agent-ops/graphs/contributors)
+
+Thanks to the community contributors whose pull requests have been merged:
+
+- [@srtjaideep2010-hash](https://github.com/srtjaideep2010-hash) — configuration profile reference table ([#158](https://github.com/altsun/agent-ops/pull/158)).

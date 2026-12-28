@@ -1,5 +1,7 @@
 # Agent-Ops shared verification rollout preview
 
+For the new exact #147 revision, see [the dedicated preview and verification receipt](REVIEWER-REVISION-147.md). The historical instructions below describe the #70/#72 delivery.
+
 Offline, preview-only for first adoption and the exact rule revision from [PR #70](https://github.com/altsun/agent-ops/pull/70) to [PR #72](https://github.com/altsun/agent-ops/pull/72).
 
 - Previous catalog: `8120d42df5ea5e16349d58f809bfcfe329d2da34`, rule blob `d12ba2d3c6ab2b36455bc1b624b79ceec27e046b`.
