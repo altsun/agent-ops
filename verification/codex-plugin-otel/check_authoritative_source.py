@@ -1055,6 +1055,44 @@ def validate_identity_kind_cases(run_reconcile: Callable[..., dict[str, Any]],
         conflicts=((SESSION, TURN, "a0"),), conflict_kinds=("attempt",),
         input_tokens=100, output_tokens=20))
     checked += 1
+
+    partial_record_conflict = explicit_span(
+        "a1", span_id="partial-conflict-record",
+        trace_id="partial-conflict-record-trace")
+    partial_record_conflict["attributes"] = [
+        attribute for attribute in partial_record_conflict["attributes"]
+        if attribute["key"] != "gen_ai.usage.output_tokens"
+    ]
+    partial_record_copy = copy.deepcopy(partial_record_conflict)
+    for attribute in partial_record_copy["attributes"]:
+        if attribute["key"] == "gen_ai.usage.input_tokens.cache_read":
+            attribute["value"] = {"intValue": "9"}
+    valid_other_record = explicit_span(
+        "a1", span_id="valid-other-record", trace_id="valid-other-record-trace")
+    record_admission_result = run_reconcile(
+        [], payload([partial_record_conflict, partial_record_copy, valid_other_record]))
+    validate_result(record_admission_result, Expected(
+        entries=(("otlp", "attempt", "a1"),),
+        conflicts=((SESSION, TURN, "a1"),), conflict_kinds=("attempt",),
+        input_tokens=100, output_tokens=20))
+    checked += 1
+
+    incomplete_other_record = explicit_span(
+        "a1", span_id="incomplete-other-record",
+        trace_id="incomplete-other-record-trace")
+    incomplete_other_record["attributes"] = [
+        attribute for attribute in incomplete_other_record["attributes"]
+        if attribute["key"] != "gen_ai.usage.input_tokens.cache_write"
+    ]
+    record_veto_result = run_reconcile(
+        [hook(1)],
+        payload([partial_record_conflict, partial_record_copy,
+                 incomplete_other_record]))
+    validate_result(record_veto_result, Expected(
+        entries=(("hook", "attempt", "a1"),),
+        conflicts=((SESSION, TURN, "a1"),), conflict_kinds=("attempt",),
+        excluded_incomplete=1, input_tokens=100, output_tokens=20))
+    checked += 1
     return checked
 
 

@@ -511,6 +511,15 @@ def _collect_otlp(
                 ))
     parents = _span_parents(records)
     children = _children(records)
+    declared_sessions = set(otlp_authority or ()) | set(hook_authority or ())
+    declared_traces = {
+        record.trace_id for record in records
+        if any(
+            isinstance(record.attrs.get(alias), str)
+            and record.attrs.get(alias) in declared_sessions
+            for alias in IDENTITY_ALIASES["session"]
+        )
+    } if declared_sessions else set()
     accepted: list[Observation] = []
     skipped = incomplete = quarantined_excluded = 0
     quarantined_sessions: set[str] = set()
@@ -519,7 +528,9 @@ def _collect_otlp(
         tuple[tuple[str, str, str, str], str, str],
         list[dict[str, object]],
     ] = {}
-    admitted_claim_buckets: set[tuple[str, str, str, str]] = set()
+    admitted_claim_records: set[
+        tuple[tuple[str, str, str, str], str, str]
+    ] = set()
     for span in records:
         # Ignore ordinary non-generation spans; do not count the same total at
         # both session/agent and generation levels.
@@ -703,25 +714,8 @@ def _collect_otlp(
                     and (otlp_authority is not None
                          or hook_authority is not None)):
                 raise
-            if otlp_authority is not None or hook_authority is not None:
-                declared_in_trace = False
-                for record in records:
-                    if record.trace_id != span.trace_id:
-                        continue
-                    for alias in IDENTITY_ALIASES["session"]:
-                        value = record.attrs.get(alias)
-                        if not isinstance(value, str):
-                            continue
-                        if ((otlp_authority is not None
-                                and value in otlp_authority)
-                                or (hook_authority is not None
-                                    and value in hook_authority)):
-                            declared_in_trace = True
-                            break
-                    if declared_in_trace:
-                        break
-                if declared_in_trace:
-                    raise
+            if span.trace_id in declared_traces:
+                raise
             skipped += 1
             continue
         session_value = values["session"]
@@ -825,7 +819,7 @@ def _collect_otlp(
             incomplete += 1
             if has_record_ids:
                 claims.setdefault(claim_record, []).append(dict(counts))
-                admitted_claim_buckets.add(claim_bucket)
+                admitted_claim_records.add(claim_record)
         except ValueError as error:
             if declared_provider is None or not isinstance(session_value, str):
                 raise
@@ -838,7 +832,7 @@ def _collect_otlp(
             accepted.append(observation)
             if has_record_ids:
                 claims.setdefault(claim_record, []).append(dict(counts))
-                admitted_claim_buckets.add(claim_bucket)
+                admitted_claim_records.add(claim_record)
     if quarantined_sessions:
         still_accepted: list[Observation] = []
         for observation in accepted:
@@ -847,17 +841,23 @@ def _collect_otlp(
             else:
                 still_accepted.append(observation)
         accepted = still_accepted
-    claim_conflicts = frozenset(
-        bucket_key
-        for (bucket_key, _trace_id, _span_id), copies in claims.items()
-        if bucket_key[1] not in quarantined_sessions
+    record_conflicts = {
+        claim_record
+        for claim_record, copies in claims.items()
+        if claim_record[0][1] not in quarantined_sessions
         and _usage_claims_conflict(copies)
+    }
+    claim_conflicts = frozenset(
+        claim_record[0] for claim_record in record_conflicts
     )
-    accepted_bucket_keys = {_bucket_key(observation) for observation in accepted}
+    nonpartial_claim_conflicts = frozenset(
+        claim_record[0]
+        for claim_record in record_conflicts
+        if claim_record in admitted_claim_records
+    )
     partial_claim_conflicts = frozenset(
         bucket_key for bucket_key in claim_conflicts
-        if bucket_key not in admitted_claim_buckets
-        and bucket_key not in accepted_bucket_keys
+        if bucket_key not in nonpartial_claim_conflicts
     )
     return (accepted, skipped, quarantined_excluded, incomplete,
             frozenset(quarantined_sessions), excluded_hook_authority,
@@ -867,8 +867,12 @@ def _collect_otlp(
 def otlp_observations(payload: dict[str, Any]) -> tuple[list[Observation], int]:
     """Return complete spans and the sum of attributable-candidate exclusions."""
     (accepted, unidentified, quarantined, incomplete, _, hook_excluded,
-     claim_conflicts, _) = _collect_otlp(payload)
-    kept = [item for item in accepted if _bucket_key(item) not in claim_conflicts]
+     claim_conflicts, partial_claim_conflicts) = _collect_otlp(payload)
+    kept = [
+        item for item in accepted
+        if (_bucket_key(item) not in claim_conflicts
+            or _bucket_key(item) in partial_claim_conflicts)
+    ]
     removed = len(accepted) - len(kept)
     return kept, unidentified + quarantined + incomplete + hook_excluded + removed
 

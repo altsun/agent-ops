@@ -226,8 +226,9 @@ ownership fails closed with any active declaration and never uses a local
 session value as a fallback proof. Chains used for attribution still fail
 closed. Unused partial index
 ownership conflicts are contained, and partial-only OTLP conflicts keep an
-otherwise eligible default-contract hook observation while still reporting the
-conflict. A
+otherwise eligible default-contract hook or another valid record's OTLP
+observation while still reporting the bucket-level conflict; a conflict on a
+record with admitted claims still withholds that bucket. A
 `model.request.finished` hook for an OTLP-authoritative
 session is excluded as non-authoritative before its usage is validated. The
 other source is reported as

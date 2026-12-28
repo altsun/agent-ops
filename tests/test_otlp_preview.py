@@ -1921,6 +1921,57 @@ def test_partial_only_conflict_does_not_veto_default_hook():
     assert result["eligible_total_output_tokens"] == 20
 
 
+def test_partial_only_conflict_does_not_discard_valid_record_same_attempt():
+    def partial_record():
+        first = span(attempt="a1")
+        first.update(traceId="partial-record-trace", spanId="partial-record")
+        first = without_attribute(first, "gen_ai.usage.output_tokens")
+        second = copy.deepcopy(first)
+        for attribute in second["attributes"]:
+            if attribute["key"] == "gen_ai.usage.input_tokens.cache_read":
+                attribute["value"] = {"intValue": "9"}
+        return first, second
+
+    first, second = partial_record()
+    valid = span(attempt="a1")
+    valid.update(traceId="valid-record-trace", spanId="valid-record")
+    payload = otlp(first, second, valid)
+    result = reconcile([], payload)
+    assert [(item.source, item.key) for item in result["observations"]] == [
+        ("otlp", ("session", "turn", "a1")),
+    ]
+    assert result["conflicts"] == [("session", "turn", "a1")]
+    assert result["conflict_identity_kinds"] == ["attempt"]
+    assert result["eligible_total_input_tokens"] == 100
+    assert result["eligible_total_output_tokens"] == 20
+
+    observations, _ = otlp_observations(payload)
+    assert [(item.source, item.key) for item in observations] == [
+        ("otlp", ("session", "turn", "a1")),
+    ]
+
+
+def test_partial_only_conflict_still_allows_hook_with_other_incomplete_record():
+    first = span(attempt="a1")
+    first.update(traceId="partial-record-trace", spanId="partial-record")
+    first = without_attribute(first, "gen_ai.usage.output_tokens")
+    second = copy.deepcopy(first)
+    for attribute in second["attributes"]:
+        if attribute["key"] == "gen_ai.usage.input_tokens.cache_read":
+            attribute["value"] = {"intValue": "9"}
+    incomplete = without_attribute(
+        span(attempt="a1"), "gen_ai.usage.input_tokens.cache_write")
+    incomplete.update(traceId="incomplete-record-trace", spanId="incomplete-record")
+    result = reconcile([hook(attempt="a1")], otlp(first, second, incomplete))
+    assert [(item.source, item.key) for item in result["observations"]] == [
+        ("hook", ("session", "turn", "a1")),
+    ]
+    assert result["conflicts"] == [("session", "turn", "a1")]
+    assert result["excluded_with_incomplete_breakdown"] == 1
+    assert result["eligible_total_input_tokens"] == 100
+    assert result["eligible_total_output_tokens"] == 20
+
+
 def test_authority_requires_an_explicit_valid_declaration():
     for args in (("other",), ("otlp",), ("hook", "openai"), ("otlp", "alien")):
         with pytest.raises(ValueError):
