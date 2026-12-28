@@ -299,10 +299,13 @@ session:
   incomplete-breakdown result for undeclared sessions; the quarantine applies
   when its session is declared OTLP-authoritative. An attributable partial
   span missing a required total is routed through authority handling before
-  being discarded rather than admitted: hook authority excludes it; under
-  declared OTLP authority a provider contradiction or counter error (duplicate
-  keys, conflicting aliases, unsupported/parse-invalid values) quarantines the
-  session; undeclared reconciliation keeps its prior handling. Partial spans
+  being discarded rather than admitted: hook authority excludes it. Under
+  declared OTLP authority its present counters are still type/range validated;
+  a provider contradiction or counter error (duplicate keys, conflicting
+  aliases, unsupported/parse-invalid values, or an invalid reported scalar)
+  quarantines the session, while a missing total alone does not (including in
+  chainless local resolution). Undeclared partial counter ambiguities and
+  invalid scalars are ignored instead of aborting the batch. Partial spans
   never become eligible for attribution.
 - Precedence: a present-but-overlong attempt or turn identity excludes only
   that span (in `excluded_without_proven_identity`) even when the same span
@@ -358,7 +361,7 @@ session:
 The independent truth table enumerates three attempts with six source states
 (6^3 = 216) under no declaration, hook authority, or OTLP authority (648
 checks) and derives expected sources, identity kinds, exclusion counts and
-totals only from the label contract, not from preview output. Forty-six additional
+totals only from the label contract, not from preview output. Fifty-two additional
 oracle cases cover equal-text identities from different kinds, repeated
 explicit attempts, repeated fallback records, and divergent usage within each
 kind, plus unchanged undeclared-session and non-authoritative exclusion

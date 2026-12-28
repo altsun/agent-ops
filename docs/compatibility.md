@@ -185,10 +185,13 @@ caller-declared source of record for a session instead:
   incomplete-breakdown result for undeclared sessions; the quarantine applies
   when its session is declared OTLP-authoritative. An attributable partial
   span missing a required total is routed through authority handling before
-  being discarded rather than admitted: hook authority excludes it; under
-  declared OTLP authority a provider contradiction or counter error (duplicate
-  keys, conflicting aliases, unsupported/parse-invalid values) quarantines the
-  session; undeclared reconciliation keeps its prior handling. Partial spans
+  being discarded rather than admitted: hook authority excludes it. Under
+  declared OTLP authority its present counters are still type/range validated;
+  a provider contradiction or counter error (duplicate keys, conflicting
+  aliases, unsupported/parse-invalid values, or an invalid reported scalar)
+  quarantines the session, while a missing total alone does not (including in
+  chainless local resolution). Undeclared partial counter ambiguities and
+  invalid scalars are ignored instead of aborting the batch. Partial spans
   never become eligible for attribution.
 - Precedence: a present-but-overlong attempt or turn identity excludes only
   that span (in `excluded_without_proven_identity`) even when the same span
@@ -241,7 +244,7 @@ caller-declared source of record for a session instead:
   IDs. Complete counts and the explicit breakdown requirement are unchanged.
 
 The bounded check in `verification/codex-plugin-otel/check_authoritative_source.py`
-exhausts 648 labeled states, forty-six oracle cases, six policy mutants
+exhausts 648 labeled states, fifty-two oracle cases, six policy mutants
 and nine falsified-result controls. This addresses the attempt-level join
 question by not attempting a cross-source join; native OTLP logs remain
 unconsumed because they have no per-attempt identity.

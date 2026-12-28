@@ -803,6 +803,106 @@ def validate_identity_kind_cases(run_reconcile: Callable[..., dict[str, Any]],
     validate_result(partial_only_result, Expected(
         conflicts=((SESSION, TURN, text),), conflict_kinds=("otlp-record",)))
     checked += 1
+
+    undeclared_duplicate = explicit_span(
+        "a1", span_id="undeclared-partial-dup",
+        trace_id="undeclared-partial-dup-trace")
+    undeclared_duplicate["attributes"] = [
+        attribute for attribute in undeclared_duplicate["attributes"]
+        if attribute["key"] != "gen_ai.usage.output_tokens"
+    ]
+    undeclared_cache = next(
+        attribute for attribute in undeclared_duplicate["attributes"]
+        if attribute["key"] == "gen_ai.usage.input_tokens.cache_read"
+    )
+    undeclared_duplicate["attributes"].append(copy.deepcopy(undeclared_cache))
+    undeclared_duplicate_result = run_reconcile(
+        [hook(0)], payload([undeclared_duplicate]))
+    validate_result(undeclared_duplicate_result, Expected(
+        entries=(("hook", "attempt", "a0"),),
+        input_tokens=100, output_tokens=20))
+    checked += 1
+
+    undeclared_alias = explicit_span(
+        "a1", span_id="undeclared-partial-alias",
+        trace_id="undeclared-partial-alias-trace")
+    undeclared_alias["attributes"] = [
+        attribute for attribute in undeclared_alias["attributes"]
+        if attribute["key"] != "gen_ai.usage.output_tokens"
+    ]
+    undeclared_alias["attributes"].append(
+        attr("gen_ai.usage.cache_read.input_tokens", 9))
+    undeclared_alias_result = run_reconcile([hook(0)], payload([undeclared_alias]))
+    validate_result(undeclared_alias_result, Expected(
+        entries=(("hook", "attempt", "a0"),),
+        input_tokens=100, output_tokens=20))
+    checked += 1
+
+    undeclared_scalar = explicit_span(
+        "a1", span_id="undeclared-partial-scalar",
+        trace_id="undeclared-partial-scalar-trace")
+    undeclared_scalar["attributes"] = [
+        attribute for attribute in undeclared_scalar["attributes"]
+        if attribute["key"] != "gen_ai.usage.output_tokens"
+    ]
+    for attribute in undeclared_scalar["attributes"]:
+        if attribute["key"] == "gen_ai.usage.input_tokens.cache_read":
+            attribute["value"] = {"stringValue": "9"}
+    undeclared_scalar_result = run_reconcile([hook(0)], payload([undeclared_scalar]))
+    validate_result(undeclared_scalar_result, Expected(
+        entries=(("hook", "attempt", "a0"),),
+        input_tokens=100, output_tokens=20))
+    checked += 1
+
+    chainless_partial = {
+        "name": "handle_responses",
+        "attributes": [
+            attr("gen_ai.usage.input_tokens", 100),
+            attr("gen_ai.usage.cache_read.input_tokens", 10),
+            attr("gen_ai.usage.cache_write.input_tokens", 0),
+            attr("codex.usage.reasoning_output_tokens", 3),
+            attr("conversation.id", SESSION),
+            attr("gen_ai.provider.name", "openai"),
+        ],
+    }
+    chainless_sibling = explicit_span(
+        "b1", span_id="chainless-partial-sibling",
+        trace_id="chainless-partial-sibling-trace")
+    chainless_partial_result = run_reconcile(
+        [], payload([chainless_partial, chainless_sibling]),
+        authority=otlp_authority)
+    validate_result(chainless_partial_result, Expected(
+        entries=(("otlp", "attempt", "b1"),),
+        input_tokens=100, output_tokens=20))
+    checked += 1
+
+    chainless_invalid = copy.deepcopy(chainless_partial)
+    for attribute in chainless_invalid["attributes"]:
+        if attribute["key"] == "gen_ai.usage.cache_read.input_tokens":
+            attribute["value"] = {"stringValue": "9"}
+    chainless_invalid_result = run_reconcile(
+        [], payload([chainless_invalid, chainless_sibling]),
+        authority=otlp_authority)
+    validate_result(chainless_invalid_result, Expected(
+        excluded_quarantined=2, quarantined_sessions=(SESSION,)))
+    checked += 1
+
+    linked_invalid = explicit_span(
+        "a1", span_id="linked-partial-invalid",
+        trace_id="linked-partial-invalid-trace")
+    linked_invalid["attributes"] = [
+        attribute for attribute in linked_invalid["attributes"]
+        if attribute["key"] != "gen_ai.usage.output_tokens"
+    ]
+    for attribute in linked_invalid["attributes"]:
+        if attribute["key"] == "gen_ai.usage.input_tokens.cache_read":
+            attribute["value"] = {"stringValue": "9"}
+    linked_invalid_result = run_reconcile(
+        [], payload([linked_invalid, chainless_sibling]),
+        authority=otlp_authority)
+    validate_result(linked_invalid_result, Expected(
+        excluded_quarantined=2, quarantined_sessions=(SESSION,)))
+    checked += 1
     return checked
 
 

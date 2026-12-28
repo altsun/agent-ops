@@ -186,6 +186,14 @@ def _validated_usage(counts: dict[str, object]) -> dict[str, int]:
     return number
 
 
+def _validate_reported_usage(counts: dict[str, object]) -> None:
+    """Validate present counter values without requiring every total field."""
+    for name in COUNT_ALIASES:
+        value = counts.get(name)
+        if value is not None:
+            strict_count(value)
+
+
 def _make(key: tuple[str, str, str], source: str, provider: object,
           model: object, counts: dict[str, object],
           identity_kind: str = _ATTEMPT_IDENTITY) -> Observation:
@@ -535,6 +543,7 @@ def _collect_otlp(
             raise ValueError("ambiguous_otlp_attribute")
         counter_error: str | None = None
         counter_error_soft = False
+        counter_error_from_counts = False
         counts: dict[str, object] = {}
         hard_errors = [
             error for error in span.counter_errors
@@ -551,6 +560,7 @@ def _collect_otlp(
             except ValueError as error:
                 counter_error = str(error)
                 counter_error_soft = False
+                counter_error_from_counts = True
         values: dict[str, str | None] = {}
         provider: str | None = None
         model: str | None = None
@@ -609,6 +619,14 @@ def _collect_otlp(
                                 quarantined_sessions.add(local_session)
                                 quarantined_excluded += 1
                                 continue
+                            if missing_totals:
+                                try:
+                                    _validate_reported_usage(counts)
+                                except ValueError:
+                                    quarantined_sessions.add(local_session)
+                                    quarantined_excluded += 1
+                                    continue
+                                continue
                             try:
                                 _validated_usage(counts)
                             except _IncompleteBreakdown:
@@ -620,6 +638,8 @@ def _collect_otlp(
                             skipped += 1
                             continue
                     if counter_error is not None and not counter_error_soft:
+                        if missing_totals and counter_error_from_counts:
+                            continue
                         raise ValueError(counter_error)
                     skipped += 1
                     continue
@@ -662,8 +682,18 @@ def _collect_otlp(
                 quarantined_excluded += 1
                 continue
             if not counter_error_soft:
+                if missing_totals and counter_error_from_counts:
+                    continue
                 raise ValueError(counter_error)
             counter_error = None
+        if missing_totals:
+            try:
+                _validate_reported_usage(counts)
+            except ValueError:
+                if declared_provider is not None and isinstance(session_value, str):
+                    quarantined_sessions.add(session_value)
+                    quarantined_excluded += 1
+                continue
         if (declared_provider is not None and isinstance(session_value, str)
                 and not missing_totals):
             try:

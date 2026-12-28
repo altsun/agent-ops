@@ -1540,6 +1540,93 @@ def test_partial_only_duplicate_claims_report_conflict():
     assert attempt_result["eligible_total_input_tokens"] == 0
 
 
+def test_undeclared_partial_counter_ambiguities_are_ignored_with_hooks():
+    duplicate = without_attribute(span(attempt="a1"), "gen_ai.usage.output_tokens")
+    cache_attribute = next(
+        attribute for attribute in duplicate["attributes"]
+        if attribute["key"] == "gen_ai.usage.input_tokens.cache_read"
+    )
+    duplicate["attributes"].append(copy.deepcopy(cache_attribute))
+    duplicate_result = reconcile([hook(attempt="b1")], otlp(duplicate))
+    assert [(item.source, item.key) for item in duplicate_result["observations"]] == [
+        ("hook", ("session", "turn", "b1")),
+    ]
+    assert duplicate_result["conflicts"] == []
+    assert duplicate_result["quarantined_authoritative_sessions"] == []
+    assert duplicate_result["excluded_with_quarantined_session"] == 0
+    assert duplicate_result["excluded_without_proven_identity"] == 0
+
+    conflicting_alias = without_attribute(
+        span(attempt="a1"), "gen_ai.usage.output_tokens")
+    conflicting_alias["attributes"].append(attr("gen_ai.usage.cache_read.input_tokens", 9))
+    alias_result = reconcile([hook(attempt="b1")], otlp(conflicting_alias))
+    assert [(item.source, item.key) for item in alias_result["observations"]] == [
+        ("hook", ("session", "turn", "b1")),
+    ]
+    assert alias_result["conflicts"] == []
+    assert alias_result["quarantined_authoritative_sessions"] == []
+
+    invalid_scalar = without_attribute(
+        span(attempt="a1"), "gen_ai.usage.output_tokens")
+    for attribute in invalid_scalar["attributes"]:
+        if attribute["key"] == "gen_ai.usage.input_tokens.cache_read":
+            attribute["value"] = {"stringValue": "9"}
+    scalar_result = reconcile([hook(attempt="b1")], otlp(invalid_scalar))
+    assert [(item.source, item.key) for item in scalar_result["observations"]] == [
+        ("hook", ("session", "turn", "b1")),
+    ]
+    assert scalar_result["conflicts"] == []
+    assert scalar_result["quarantined_authoritative_sessions"] == []
+
+
+def test_chainless_partial_missing_total_does_not_quarantine_session():
+    chainless = {
+        "name": "handle_responses",
+        "attributes": [
+            attr("gen_ai.usage.input_tokens", 100),
+            attr("gen_ai.usage.cache_read.input_tokens", 10),
+            attr("gen_ai.usage.cache_write.input_tokens", 0),
+            attr("codex.usage.reasoning_output_tokens", 3),
+            attr("conversation.id", "session"),
+            attr("gen_ai.provider.name", "openai"),
+        ],
+    }
+    result = reconcile([], otlp(chainless, span(attempt="a1")), authority={
+        "session": SessionAuthority("otlp", "openai"),
+    })
+    assert [item.key for item in result["observations"]] == [
+        ("session", "turn", "a1"),
+    ]
+    assert result["excluded_without_proven_identity"] == 0
+    assert result["excluded_with_quarantined_session"] == 0
+    assert result["quarantined_authoritative_sessions"] == []
+
+    invalid_chainless = copy.deepcopy(chainless)
+    for attribute in invalid_chainless["attributes"]:
+        if attribute["key"] == "gen_ai.usage.cache_read.input_tokens":
+            attribute["value"] = {"stringValue": "9"}
+    invalid_result = reconcile(
+        [], otlp(invalid_chainless, span(attempt="a1")), authority={
+            "session": SessionAuthority("otlp", "openai"),
+        })
+    assert invalid_result["observations"] == []
+    assert invalid_result["quarantined_authoritative_sessions"] == ["session"]
+    assert invalid_result["excluded_with_quarantined_session"] == 2
+
+
+def test_partial_declared_invalid_scalar_quarantines_session():
+    partial = without_attribute(span(attempt="a1"), "gen_ai.usage.output_tokens")
+    for attribute in partial["attributes"]:
+        if attribute["key"] == "gen_ai.usage.input_tokens.cache_read":
+            attribute["value"] = {"stringValue": "9"}
+    result = reconcile([], otlp(partial, span(attempt="b1")), authority={
+        "session": SessionAuthority("otlp", "openai"),
+    })
+    assert result["observations"] == []
+    assert result["quarantined_authoritative_sessions"] == ["session"]
+    assert result["excluded_with_quarantined_session"] == 2
+
+
 def test_authority_requires_an_explicit_valid_declaration():
     for args in (("other",), ("otlp",), ("hook", "openai"), ("otlp", "alien")):
         with pytest.raises(ValueError):

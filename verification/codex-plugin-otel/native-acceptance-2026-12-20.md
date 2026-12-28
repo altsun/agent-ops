@@ -213,8 +213,10 @@ the partition check. For undeclared sessions an unsupported/null optional
 counter value keeps the previous incomplete-breakdown result. An attributable
 partial span missing a required total is routed through authority handling
 before discard and is never admitted: hook authority excludes it, declared
-OTLP quarantines provider contradiction or counter errors, and valid partial
-copies still contribute same-record claims. A
+OTLP quarantines provider contradiction or counter errors and validates
+present counter values/range, while a missing total alone does not quarantine.
+Undeclared partial counter ambiguities and invalid scalars are ignored, and
+valid partial copies still contribute same-record claims. A
 `model.request.finished` hook for an OTLP-authoritative
 session is excluded as non-authoritative before its usage is validated. The
 other source is reported as
