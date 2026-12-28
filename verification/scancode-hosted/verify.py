@@ -21,8 +21,8 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github/workflows/scancode-license-receipt.yml"
 CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
-RUNNER_SHA = "37162b00c425261c62000aae24c06e09e8f5e149"
-RUNNER_BLOB = "abaf72e400c070408762cadac2d33c926f54c30f"
+RUNNER_SHA = "4815ee9aa1ed0d7c1b6cecdd100fc98b9023c751"
+RUNNER_BLOB = "c78e85a3eff12d3ffea49d249aa96d3a29d8f2fe"
 IMAGE = "ghcr.io/aboutcode-org/scancode.io@sha256:dd342bf85034c1c273ab3796de7504121ac4e6ab050059b13ef38433ab1ed024"
 MANIFEST = "sha256:3713bfe86a7f0ca6c6d4d26475b30c4abe259e08cc3ea607a485126e1a6210a3"
 ID = "sha256:543f82a6970dcf42dc054df5048fe4234f107e14285b3f797e680bedbc10f27a"
@@ -600,6 +600,148 @@ def identity_checks(proj, project_code, project_file, root):
             "image_identity_cli_negative": negatives}
 
 
+def zero_projection_checks(proj, project_code, project_file, root):
+    # Independent, typed labelled domain. Exact int 0 differs from bool False
+    # and float 0.0. With no package observations the only admitted status
+    # is REVIEW_REQUIRED/2 even when every observed license is known.
+    missing = object()
+    field_names = ("declared_packages", "sbom_components", "unknown_package_licenses",
+                   "unknown_sbom_licenses")
+    values = {"zero": 0, "one": 1, "bool": False, "float": 0.0,
+              "null": None, "missing": missing}
+    labels = tuple(values)
+    zero_rows = {("zero","zero","zero","zero", "REVIEW_REQUIRED",2)}
+    # Nonzero observations are separate valid possibilities. Known package and
+    # component counts match; either unknown count is bounded by one.
+    one_rows = {
+        ("one","one","zero","zero","SCOPED_RECEIPT_VALIDATED",0),
+        ("one","one","zero","one","REVIEW_REQUIRED",2),
+        ("one","one","one","zero","REVIEW_REQUIRED",2),
+        ("one","one","one","one","REVIEW_REQUIRED",2),
+    }
+    one_file_unknown = {
+        ("one","one","zero","zero","REVIEW_REQUIRED",2),
+        ("one","one","zero","one","REVIEW_REQUIRED",2),
+        ("one","one","one","zero","REVIEW_REQUIRED",2),
+        ("one","one","one","one","REVIEW_REQUIRED",2),
+    }
+
+    def apply(after, counts):
+        for key, val in zip(field_names, counts):
+            if val is missing:
+                after.pop(key, None)
+            else:
+                after[key] = val
+
+    def fixture(row, unknown_file, counts, status, rc):
+        before, after, _, hashes, artifacts = fixtures(unknown_file > 0)
+        after.update(zip(IDENTITY_KEYS, IDENTITY_ROWS[row]))
+        apply(after, counts)
+        after["status"] = status
+        return before, after, rc, hashes, artifacts
+
+    worlds = admitted = fp = fn = review_zero = normal_one = 0
+    for row, unknown_file in product(range(len(IDENTITY_ROWS)), (0,1)):
+        expected = zero_rows | (one_file_unknown if unknown_file else one_rows)
+        for count_labels in product(labels, repeat=4):
+            counts = tuple(values[x] for x in count_labels)
+            for status, rc in product(("REVIEW_REQUIRED","SCOPED_RECEIPT_VALIDATED"), (0,2)):
+                before, after, rc, hashes, _ = fixture(row, unknown_file, counts, status, rc)
+                want = (*count_labels,status,rc) in expected
+                seen = reason(lambda:proj.project(before,after,REPO,SHA,rc,hashes,"e"*64))
+                actual = seen == "PASS"
+                worlds += 1
+                admitted += int(actual)
+                fp += int(actual and not want)
+                fn += int(want and not actual)
+                if actual:
+                    check(proj.project(before,after,REPO,SHA,rc,hashes,"e"*64)["status"] == status)
+                    review_zero += int(count_labels[0] == "zero")
+                    normal_one += int(count_labels[0] == "one")
+    check((worlds,admitted,fp,fn,review_zero,normal_one) == (20736,20,0,0,4,16))
+
+    # Actual source mutants. The empty source package set must never promote
+    # to scoped-valid or alias a false/float count; mismatched counts remain HOLD.
+    mutated_cases = [
+        ('after["declared_packages"] == after["sbom_components"]',"True",
+         (0,1,0,0),"REVIEW_REQUIRED",2,"scan_counts"),
+        ('after["unknown_package_licenses"] <= after["declared_packages"]',"True",
+         (0,0,1,0),"REVIEW_REQUIRED",2,"scan_counts"),
+        ('after["unknown_sbom_licenses"] <= after["sbom_components"]',"True",
+         (0,0,0,1),"REVIEW_REQUIRED",2,"scan_counts"),
+        ('type(value) is int and 0 <= value <= bound',
+         'isinstance(value,int) and 0 <= value <= bound',
+         (False,0,0,0),"REVIEW_REQUIRED",2,"scan_counts"),
+        ('or not after["declared_packages"]','or False',
+         (0,0,0,0),"SCOPED_RECEIPT_VALIDATED",0,"scan_status"),
+    ]
+    for old, new, counts, status, rc, why in mutated_cases:
+        before, after, rc, hashes, _ = fixture(0,0,counts,status,rc)
+        check(reason(lambda:proj.project(before,after,REPO,SHA,rc,hashes,"e"*64))==why)
+        weak = mutated(project_code,old,new)
+        check(reason(lambda:weak.project(before,after,REPO,SHA,rc,hashes,"e"*64))=="PASS",old)
+
+    # Direct actual inline CLI: synthetic raw artifacts, both identity modes
+    # and both no-unknown/unknown-file observations. All authority flags false.
+    work = root/"zero-count-cli"
+    work.mkdir()
+    pre, stdout, output = work/"preview.json", work/"stdout.json", work/"output"
+    output.mkdir()
+    positives = negatives = 0
+    for row, unknown_file in product(range(len(IDENTITY_ROWS)), (0,1)):
+        before, after, rc, _, artifacts = fixture(row,unknown_file,(0,0,0,0),"REVIEW_REQUIRED",2)
+        pre.write_text(json.dumps(before),encoding="utf-8")
+        for name, content in artifacts.items():
+            (output/name).write_bytes(content)
+
+        def run(receipt, envelope, code):
+            (output/"receipt.json").write_text(json.dumps(receipt),encoding="utf-8")
+            stdout.write_text(json.dumps(envelope),encoding="utf-8")
+            argv = ["final",REPO,SHA,str(code),str(pre),str(stdout),str(output)]
+            return cli_result(project_file,argv)
+
+        actual = run(after,after,rc)
+        check(actual.returncode==0 and not actual.stderr)
+        published = json.loads(actual.stdout)
+        check(published["status"]=="REVIEW_REQUIRED" and
+              all(type(published[k]) is int and published[k]==0 for k in field_names))
+        check(published["unknown_file_licenses"]==unknown_file and
+              all(published[k] is False for k in FALSE))
+        check(b"DO_NOT_PUBLISH_SYNTHETIC" not in actual.stdout)
+        positives += 1
+        for counts,status,code,why in (
+            ((0,1,0,0),"REVIEW_REQUIRED",2,"scan_counts"),
+            ((1,0,0,0),"REVIEW_REQUIRED",2,"scan_counts"),
+            ((0,0,1,0),"REVIEW_REQUIRED",2,"scan_counts"),
+            ((0,0,0,1),"REVIEW_REQUIRED",2,"scan_counts"),
+            ((False,0,0,0),"REVIEW_REQUIRED",2,"scan_counts"),
+            ((0,0.0,0,0),"REVIEW_REQUIRED",2,"scan_counts"),
+            ((0,0,missing,0),"REVIEW_REQUIRED",2,"scan_counts"),
+            ((0,0,0,None),"REVIEW_REQUIRED",2,"scan_counts"),
+            ((0,0,0,0),"SCOPED_RECEIPT_VALIDATED",0,"scan_status"),
+            ((0,0,0,0),"REVIEW_REQUIRED",0,"scan_status"),
+        ):
+            bad = dict(after)
+            apply(bad,counts)
+            bad["status"]=status
+            result = run(bad,bad,code)
+            check(result.returncode==2 and not result.stdout and result.stderr.strip()==
+                  ("ScanCode HOLD diagnostic (projection:"+why+").").encode())
+            negatives += 1
+        aliased = dict(after, declared_packages=False)
+        check(aliased==after and type(aliased["declared_packages"]) is bool)
+        result = run(after,aliased,rc)
+        check(result.returncode==2 and not result.stdout and result.stderr.strip()==
+              b"ScanCode HOLD diagnostic (projection:stdout_receipt_mismatch).")
+        negatives += 1
+    check((positives,negatives)==(4,44))
+    return {"zero_projection_worlds":worlds,"zero_projection_admitted":admitted,
+            "zero_projection_fp":fp,"zero_projection_fn":fn,
+            "zero_projection_zero_admits":review_zero,"zero_projection_one_admits":normal_one,
+            "zero_projection_mutants":len(mutated_cases),"zero_projection_cli_positive":positives,
+            "zero_projection_cli_negative":negatives}
+
+
 def main():
     raw=WORKFLOW.read_text(encoding="utf-8")
     gate_code,project_code,gate_shell,scan_shell=verify_wiring(raw)
@@ -809,12 +951,13 @@ def main():
         killed+=1
         diagnostics = diagnostic_checks(proj, project_code, project_file, root)
         identities = identity_checks(proj, project_code, project_file, root)
+        zero_counts = zero_projection_checks(proj, project_code, project_file, root)
         bash=shutil.which("bash") if sys.platform!="win32" else None
         if bash is not None:
             for script in (gate_shell,scan_shell):
                 r=subprocess.run([bash,"-n"],input=script.encode(),capture_output=True,check=False)
                 check(r.returncode==0,r.stderr)
-    print(json.dumps({**diagnostics,**identities,"gate_worlds":gate_worlds,"gate_admitted":gate_positive,"gate_fp":gate_fp,"gate_fn":gate_fn,
+    print(json.dumps({**diagnostics,**identities,**zero_counts,"gate_worlds":gate_worlds,"gate_admitted":gate_positive,"gate_fp":gate_fp,"gate_fn":gate_fn,
                       "projection_worlds":proj_worlds,"projection_admitted":proj_positive,"projection_fp":proj_fp,
                       "projection_fn":proj_fn,"gate_reason_controls":gate_controls,
                       "projection_reason_controls":projection_controls,"mutants":killed,
