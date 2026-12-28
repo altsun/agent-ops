@@ -199,9 +199,12 @@ caller-declared source of record for a session instead:
   ambiguity or cyclic parentage on an otherwise unused undeclared partial span
   excludes just that span in `excluded_without_proven_identity`; a chain used
   for declared or hook attribution still fails closed, and recorded hard
-  parser errors still raise. Declarations for unrelated sessions are resolved
-  independently through the permitted attribution spans and do not turn that
-  exclusion into a failure. Partial spans never become eligible for attribution.
+  parser errors still raise. When the session resolves through the permitted
+  attribution spans, declarations for unrelated sessions do not turn that
+  exclusion into a failure. Unresolved or conflicting linked ownership fails
+  closed whenever any declaration is active, and a span-local session value is
+  not used as a fallback to prove lack of authority. Partial spans never become
+  eligible for attribution.
 - Precedence: a present-but-overlong attempt or turn identity excludes only
   that span (in `excluded_without_proven_identity`) even when the same span
   also has a counter error or provider contradiction. For a declared OTLP

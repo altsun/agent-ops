@@ -1772,13 +1772,36 @@ def test_breakdown_only_undeclared_attribution_ambiguity_counts_as_excluded():
     assert result["excluded_without_proven_identity"] == 1
     assert result["quarantined_authoritative_sessions"] == []
 
-    unrelated = reconcile(
-        [hook(attempt="a1")], ambiguous_payload(),
-        authority={"other": SessionAuthority("otlp", "openai")})
-    assert [(item.source, item.key) for item in unrelated["observations"]] == [
+    with pytest.raises(ValueError, match="ambiguous_span_identity"):
+        reconcile([hook(attempt="a1")], ambiguous_payload(), authority={
+            "other": SessionAuthority("otlp", "openai"),
+        })
+    with pytest.raises(ValueError, match="ambiguous_span_identity"):
+        reconcile([hook(attempt="a1")], ambiguous_payload(), authority={
+            "session": SessionAuthority("otlp", "openai"),
+        })
+
+
+def test_conflicting_linked_session_cannot_use_local_undeclared_fallback():
+    payload = native_trace()
+    usage = payload["resourceSpans"][0]["scopeSpans"][0]["spans"][0]
+    usage["attributes"] = [
+        attribute for attribute in usage["attributes"]
+        if attribute["key"] != "gen_ai.usage.output_tokens"
+    ]
+    usage["attributes"].append(attr("conversation.id", "local-session"))
+
+    result = reconcile([hook(attempt="a1")], copy.deepcopy(payload))
+    assert [(item.source, item.key) for item in result["observations"]] == [
         ("hook", ("session", "turn", "a1")),
     ]
-    assert unrelated["excluded_without_proven_identity"] == 1
+    assert result["excluded_without_proven_identity"] == 1
+
+    for declared in ("session", "local-session", "other"):
+        with pytest.raises(ValueError, match="ambiguous_span_identity"):
+            reconcile([], copy.deepcopy(payload), authority={
+                declared: SessionAuthority("otlp", "openai"),
+            })
 
 
 def test_undeclared_partial_cyclic_parentage_does_not_abort_hooks():

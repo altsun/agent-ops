@@ -220,8 +220,11 @@ ambiguous ownership attributes on an undeclared partial span are ignored with
 it while declared ownership checks still apply; valid partial copies still
 contribute same-record claims, including breakdown-only copies. Attribution
 ambiguity or cyclic parentage on otherwise unused undeclared partials excludes
-only that span, including when an authority declaration names an unrelated
-session; chains used for attribution still fail closed. Unused partial index
+only that span when permitted attribution resolves no declared owner; resolved
+sessions ignore unrelated declarations, while unresolved or conflicting linked
+ownership fails closed with any active declaration and never uses a local
+session value as a fallback proof. Chains used for attribution still fail
+closed. Unused partial index
 ownership conflicts are contained, and partial-only OTLP conflicts keep an
 otherwise eligible default-contract hook observation while still reporting the
 conflict. A

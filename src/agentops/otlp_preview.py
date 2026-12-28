@@ -670,21 +670,22 @@ def _collect_otlp(
                 if error != "invalid_otlp_value_type"
             ]
             known_session: str | None = None
+            session_resolution_ambiguous = False
             if related is not None:
                 try:
                     known_session = _field(
                         related, IDENTITY_ALIASES["session"])
                 except ValueError:
-                    known_session = None
-            if not isinstance(known_session, str):
+                    session_resolution_ambiguous = True
+            elif _complete_legacy_identity(span):
                 known_session = values.get("session")
-            if not isinstance(known_session, str):
-                try:
-                    known_session = _field(
-                        [(span, candidate_attributes)],
-                        IDENTITY_ALIASES["session"])
-                except ValueError:
-                    known_session = None
+                if not isinstance(known_session, str):
+                    try:
+                        known_session = _field(
+                            [(span, candidate_attributes)],
+                            IDENTITY_ALIASES["session"])
+                    except ValueError:
+                        session_resolution_ambiguous = True
             if isinstance(known_session, str):
                 declared_here = (
                     (otlp_authority is not None and known_session in otlp_authority)
@@ -698,6 +699,10 @@ def _collect_otlp(
                 continue
             if partial_hard_errors:
                 raise ValueError(partial_hard_errors[0]) from None
+            if (session_resolution_ambiguous
+                    and (otlp_authority is not None
+                         or hook_authority is not None)):
+                raise
             if otlp_authority is not None or hook_authority is not None:
                 declared_in_trace = False
                 for record in records:
