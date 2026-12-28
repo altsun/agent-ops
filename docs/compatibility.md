@@ -239,10 +239,12 @@ caller-declared source of record for a session instead:
   totals. The parallel `conflict_identity_kinds` list records `attempt` or
   `otlp-record` for each entry so equal-text conflicts from distinct kinds
   remain distinguishable without breaking the previous diagnostic contract.
-  A non-withholding bucket conflict is published separately in
-  `diagnostic_conflicts`, with parallel `diagnostic_conflict_identity_kinds`;
-  it is not listed in `conflicts` because an observation was accepted in that
-  bucket. Records with the same trace/span ID whose
+  When a conflict bucket still accepts an eligible observation, its
+  non-withholding conflict is published separately in `diagnostic_conflicts`,
+  with parallel `diagnostic_conflict_identity_kinds`; it is not listed in
+  `conflicts`. A conflict bucket with no accepted eligible observation is
+  reported in `conflicts` under the legacy meaning. Records with the same
+  trace/span ID whose
   ownership attributes (session, turn, attempt, provider, model) agree but
   whose usage counters disagree are reported as a conflict in their shared
   bucket; for an eligible span genuinely different ownership evidence still
@@ -255,9 +257,10 @@ caller-declared source of record for a session instead:
   Partial copies reporting any usage counter (even with both totals missing)
   also contribute that claim for same-record comparison; they remain ineligible
   for attribution but can make the shared bucket conflict. Conflicts are
-  reported even when every copy of the record is partial; conflicts that do not
-  withhold an accepted observation use the diagnostic lists rather than the
-  legacy `conflicts` list.
+  reported even when every copy of the record is partial. If the bucket also
+  accepts an eligible observation, that non-withholding conflict uses the
+  diagnostic lists; an incomplete-only conflict bucket with no accepted
+  eligible observation remains in `conflicts`.
   Claim comparison is scoped to copies sharing both a non-null traceId and
   spanId; copies missing either record ID contribute no record-level claims
   (complete observations still conflict in an attempt bucket when their values
@@ -270,8 +273,9 @@ caller-declared source of record for a session instead:
   a conflict whose only claims are missing-total partial copies reports the
   bucket-level conflict in `diagnostic_conflicts` but does not veto another
   record's otherwise eligible OTLP observation (or a consistent hook
-  observation in the default cross-source contract). A conflict on a record
-  with admitted accepted or
+  observation in the default cross-source contract) when that observation is
+  accepted in the bucket. With no eligible accepted observation the conflict
+  remains in `conflicts`. A conflict on a record with admitted accepted or
   incomplete-breakdown claims still withholds the bucket.
 - Undeclared sessions keep the existing attempt-keyed cross-source contract.
   The declaration is trusted caller input, never inferred from token totals,
@@ -285,6 +289,6 @@ caller-declared source of record for a session instead:
 
 The bounded check in `verification/codex-plugin-otel/check_authoritative_source.py`
 exhausts 648 labeled states, sixty-seven oracle cases, six policy mutants
-and ten falsified-result controls. This addresses the attempt-level join
+and twelve falsified-result controls. This addresses the attempt-level join
 question by not attempting a cross-source join; native OTLP logs remain
 unconsumed because they have no per-attempt identity.

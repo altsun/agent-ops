@@ -245,9 +245,10 @@ or `otlp-record` and both enter the bucket key), so equal display text in the
 two kinds neither coalesces nor causes a false conflict. `conflicts` keeps its
 three-tuple shape and legacy withholding meaning; the parallel
 `conflict_identity_kinds` list records the identity kind for each entry.
-Non-withholding bucket conflicts are published in `diagnostic_conflicts` with
-parallel `diagnostic_conflict_identity_kinds` and are absent from `conflicts`.
-Records sharing a trace/span ID with agreeing
+When a conflict bucket still accepts an eligible observation, its
+non-withholding conflict is published in `diagnostic_conflicts` with parallel
+`diagnostic_conflict_identity_kinds` and is absent from `conflicts`; conflict
+buckets with no accepted eligible observation remain in `conflicts`. Records sharing a trace/span ID with agreeing
 ownership evidence but disagreeing usage counters become a conflict in their
 shared bucket; differing ownership evidence still raises
 `ambiguous_otlp_span_identity`. Contradictory reported values on an incomplete
@@ -255,8 +256,9 @@ duplicate conflict with a complete copy before the incomplete copy is dropped;
 missing values are never treated as zero. Comparison is limited to copies
 sharing both traceId and spanId (missing either creates no record-level
 claim), and incomplete-only or partial-only contradictions are still reported;
-partial-only conflicts that do not veto an accepted observation use the
-diagnostic lists. OTLP spans whose resolved session is
+a partial-only conflict in a bucket that accepts an eligible observation uses
+the diagnostic lists, while an incomplete-only bucket remains in `conflicts`.
+OTLP spans whose resolved session is
 hook-authoritative are excluded before usage validation, so malformed or
 invalid usage cannot abort the batch.
 

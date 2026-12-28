@@ -1266,6 +1266,9 @@ def main() -> None:
     mutations = (
         ("conflicts", "conflicts", [("s", "t", "a0")]),
         ("conflict identity kinds", "conflict_identity_kinds", ["attempt"]),
+        ("diagnostic conflicts", "diagnostic_conflicts", [("s", "t", "a0")]),
+        ("diagnostic conflict identity kinds",
+         "diagnostic_conflict_identity_kinds", ["attempt"]),
         ("excluded identity count", "excluded_without_proven_identity", 99),
         ("excluded incomplete breakdown count", "excluded_with_incomplete_breakdown", 99),
         ("excluded quarantined session count", "excluded_with_quarantined_session", 99),

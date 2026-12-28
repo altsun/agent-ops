@@ -352,10 +352,11 @@ session:
   attempt listed there is absent from accepted observations and eligible
   totals. The parallel `conflict_identity_kinds` list records `attempt` or
   `otlp-record` for each entry so equal-text conflicts from different kinds
-  remain distinguishable. A non-withholding bucket conflict is published
-  separately in `diagnostic_conflicts`, with parallel
-  `diagnostic_conflict_identity_kinds`; it is not listed in `conflicts` because
-  an observation was accepted in that bucket. Records sharing a
+  remain distinguishable. When a conflict bucket still accepts an eligible
+  observation, its non-withholding conflict is published separately in
+  `diagnostic_conflicts`, with parallel `diagnostic_conflict_identity_kinds`;
+  it is not listed in `conflicts`. A conflict bucket with no accepted eligible
+  observation is reported in `conflicts` under the legacy meaning. Records sharing a
   trace/span ID with agreeing ownership evidence but disagreeing usage
   counters become a conflict in their shared bucket; for an eligible span
   differing ownership evidence still raises `ambiguous_otlp_span_identity`.
@@ -373,17 +374,18 @@ session:
   (complete accepted, incomplete excluded). Partial copies reporting any usage
   counter (even with both totals missing) contribute that claim for same-record
   comparison without becoming eligible. Conflicts are reported
-  even when every copy is partial; conflicts that do not withhold an accepted
-  observation use the diagnostic lists rather than the legacy `conflicts`
-  list. Incomplete-only conflict buckets are still
-  reported in `conflicts`; `otlp_observations` adds observations removed by
+  even when every copy is partial. If the bucket also accepts an eligible
+  observation, that non-withholding conflict uses the diagnostic lists; an
+  incomplete-only conflict bucket with no accepted eligible observation remains
+  in `conflicts`. `otlp_observations` adds observations removed by
   conflict filtering to its exclusion count. Whether a claim conflict withholds
   eligible usage is decided per trace/span record, not just by attempt bucket:
   a conflict whose only claims are missing-total partial copies reports the
   bucket-level conflict in `diagnostic_conflicts` but does not veto another
   record's otherwise eligible OTLP observation (or a consistent hook
-  observation in the default cross-source contract). A conflict on a record
-  with admitted accepted or
+  observation in the default cross-source contract) when that observation is
+  accepted in the bucket. With no eligible accepted observation the conflict
+  remains in `conflicts`. A conflict on a record with admitted accepted or
   incomplete-breakdown claims still withholds the bucket.
 - Undeclared sessions keep the unchanged attempt-keyed contract. A
   declaration is never inferred from token totals, times, span order or the
@@ -415,7 +417,7 @@ quarantine. Six source mutants
 are rejected (ignoring hook authority,
 counting hooks under OTLP authority, requiring an attempt ID for authorized
 native OTLP, dropping known attempt identity, and removing the structural
-identity-kind discriminator, and zeroing the reasoning breakdown). Every one of the ten falsified results goes
+identity-kind discriminator, and zeroing the reasoning breakdown). Every one of the twelve falsified results goes
 through the same validator as the real cases and is rejected for its intended
 diagnostic. Source mutants count only `AssertionError` from the shared
 validator; other exceptions surface as harness failures. All earlier bounded
