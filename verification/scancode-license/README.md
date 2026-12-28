@@ -92,3 +92,43 @@ Native Windows Python 3.12.0 normal/-O exit0; WSL Ubuntu Python 3.10.12 normal/-
 ```json
 {"actual_preview_cli_exits": [0, 0, 2], "admitted": 1, "containerd_fake_scans": 2, "fake_scans": 2, "fn": 0, "fp": 0, "image_admitted": 2, "image_descriptor_controls": 15, "image_fn": 0, "image_fp": 0, "image_inspect_controls": 12, "image_mutants": 11, "image_real_inspects": 0, "image_receipt_controls": 4, "image_worlds": 2112, "mutants": 10, "prior_synthetic_pilot_replayed": false, "real_docker_invocations": 0, "report_reason_controls": 29, "source_reason_controls": 12, "worlds": 256}
 ```
+
+## Zero-discovered-package CycloneDX omission compatibility (L3)
+
+The first Retry Policy Core [hosted run 52327796850 / job 161838716319](https://github.com/altsun/retry-policy-core/actions/runs/52327796850/job/161838716319) at source `8462c39843fddf82af436c651a74e55a3e8d1e82` used reviewed central `1f0bf2fbaf1afc81efdcac07a7946a653db6eee8`. Scope and checkouts succeeded, with sanitized `ScanCode HOLD diagnostic (receipt:sbom_components).` then `ScanCode HOLD (projection).`, exit 2. The actual failed report shape is unknown; no raw report accessed or retained. This is a narrowed exporter-compatibility hypothesis, not a confirmed diagnosis of the actual failed raw report. Actual hosted acceptance requires separately reviewed immutable runner/central/caller repins.
+
+A separate owner-authorized real **synthetic** cached pinned image experiment produced normal successful ScanCode.io 38.6.2 scan_codebase JSON and CycloneDX exports of two disposable source trees, one plain Python file and one synthetic PEP621 project (version 0.1.0, MIT, empty declared runtime dependencies, setuptools/wheel build declaration). All four export exits were 0 and source bytes remained unchanged. Both JSON reports contain explicit empty packages and dependencies arrays, both CycloneDX 1.6 reports omit the top-level components property, have metadata.component.bom-ref, and have exactly one dependency node for that root. The PEP621 source project itself was not detected as a package by the scanner. Zero discovered evidence is emphatically not proof of no package, dependency, obligations or vulnerabilities.
+
+### Narrow structural contract
+
+After independently validating the ScanCode JSON packages array and every reported package as before, an **absent** CycloneDX components field is interpreted as zero reported components only when the validated package set is empty. Explicit empty array is still supported. Null, other non-array types, malformed entries, omitted array with a nonempty package set, package identity or coverage mismatch, unknown/duplicate reference, missing dependency array or absent required dependency node remain HOLD. The exact root reference and complete declared-reference set must still bind; a coherent opaque root ID rename is valid, mismatching either side is not. No new inferred packages, no synthesized report bytes or hash identity, and no changes to input, image, platform, scanner, source manifest, license classification, dependency-reference coverage, authority or raw output policy.
+
+Zero reported packages remain **REVIEW_REQUIRED** even if no unknown file expressions or alerts, because discovery completeness is not established. The existing hosted projection independently already requires REVIEW_REQUIRED for declared_packages=0 and unchanged zero-component/count/hash equality; it is not repinned in this runner-only candidate. A later separately reviewed central immutable runner repin will exercise the end-to-end synthetic zero-count projection and caller repin before the next authorized hosted run. No live scanner or remote execution in this runner work.
+
+### Replayed actual synthetic artifact identities (not new scans)
+
+| Fixture | Source records | License JSON bytes/SHA-256 | CycloneDX bytes/SHA-256 | Replayed result |
+|---|---:|---|---|---|
+| Plain | 1 | 4940 / `a220d02cf29b9f6ea2eeca5d6882f3f505fa419284c2ddf211863e2d899ec5f6` | 1190 / `49ee8c9c14a72a2b625f0fd98f0592549c84d938828c16b74dd3629c01f56e14` | REVIEW_REQUIRED, 1/1 verified, 0 unknown file expressions, 0 reported packages/components |
+| PEP621 | 4 | 12694 / `1d6b67604ba02f2bcf87252ca1b1ea2051ce4c28374cc97f3de6d5690fc1fdec` | 1190 / `8c439a927813c017bae24608c9d67c10ce320562ab8a5865a34ea43e95938184` | REVIEW_REQUIRED, 4/4 verified, 2 unknown file expressions, 0 reported packages/components |
+
+Independent actual source manifest known answers are literal in `replay_zero_pilot()` (relative names, sizes and SHA-256). Optional local replay of those exact earlier synthetic artifacts, no scan: `python -I -B verification/scancode-license/verify.py --zero-pilot-dir <previous-synthetic-output-directory>` and corresponding `-O` mode. Expected directory has plain and pep621 subdirectories with json.json and cyclonedx.json. The raw synthetic reports and absolute scratch locations are deliberately not tracked or published. Exact source/receipt digests are checked before actual validator replay; results are scoped structural observations only. The self-contained bounded verifier below runs without any external receipt.
+
+### Offline proof
+
+```sh
+python -I -B verification/scancode-license/verify.py
+python -I -B -O verification/scancode-license/verify.py
+python -I -B verification/scancode-hosted/verify.py
+python -I -B -O verification/scancode-hosted/verify.py
+```
+
+Independent literal shape oracle exhausts 1536 combinations (6 JSON package shapes x 8 SBOM component shapes x 4 root states x 8 dependency graph states), 9 admissible, FP/FN 0: 6 REVIEW_REQUIRED zero-package and 3 structural validated one-package worlds, including coherent root rename and both explicit/omitted leaf edges. Non-vacuity: 20 reason-specific controls reject malformed/omitted-nonempty components and other package/root/dependency evidence; six actual mutants admit prohibited shape/coverage or incorrect status, including coupled omission+coverage bypass; one redundant omission guard reason-specific mutant changes rejection category but cannot admit nonempty omission while set coverage remains. Two fake scanner outputs exercise the real local wrapper, verify exact unchanged synthetic source and artifact hash, and assert all authority flags false. Existing independent 256-world report, 29 report/12 source controls, 10 mutants, 2112 image worlds/11 image mutants and fake scans all preserved. Existing hosted 512+512 worlds, typed stdout equality, 8192 identity worlds and 66 reason enum witnesses remain intact; no change to the central workflow or its pin in this candidate.
+
+Native Windows CPython3.12.0 manual and hosted normal/-O exit 0, WSL Ubuntu-22.04 CPython3.10.12 manual normal/-O exit 0 with optional exact prior synthetic receipts replayed; native targeted pytest wrappers 2 passed, wrapper Ruff exit0. Final WSL manual receipt:
+```json
+{"actual_preview_cli_exits": [0, 0, 2], "admitted": 1, "containerd_fake_scans": 2, "fake_scans": 2, "fn": 0, "fp": 0, "image_admitted": 2, "image_descriptor_controls": 15, "image_fn": 0, "image_fp": 0, "image_inspect_controls": 12, "image_mutants": 11, "image_real_inspects": 0, "image_receipt_controls": 4, "image_worlds": 2112, "mutants": 10, "prior_synthetic_pilot_replayed": false, "real_docker_invocations": 0, "report_reason_controls": 29, "source_reason_controls": 12, "worlds": 256, "zero_pilot_replayed": [{"fixture": "plain", "status": "REVIEW_REQUIRED", "unknown_file_licenses": 0, "verified_files": 1}, {"fixture": "pep621", "status": "REVIEW_REQUIRED", "unknown_file_licenses": 2, "verified_files": 4}], "zero_shape_admitted": 9, "zero_shape_fake_scans": 2, "zero_shape_fn": 0, "zero_shape_fp": 0, "zero_shape_mutants": 6, "zero_shape_reason_controls": 20, "zero_shape_reason_mutants": 1, "zero_shape_review_required": 6, "zero_shape_validated": 3, "zero_shape_worlds": 1536}
+```
+Native exact result indicators differ only in optional zero_pilot_replayed=[], since actual earlier artifacts are in WSL. Exact native SHA-256: runner `b87fb63a94acd1d52a74e702e3ce7d8c7690b93682ba58cdae0e2b52f876d189`, verifier `a55bae56389857ba4924530a0dd2418b2159726e338b23062b21cb663711cef3`.
+
+Scope/limits: no new actual image invocation, scan, pull, Docker inspect, raw hosted report access, CI dispatch, remote mutation, deployment or real source data during this correction. Prior actual synthetic exports are separate. No UI change. The actual Retry held report is unknown; no claim of project or dependency detection completeness, SPDX syntax verification, security or legal PASS. The separate central/caller immutable repins and actual hosted sanitized receipt remain necessary before wider rollout.

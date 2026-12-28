@@ -332,9 +332,218 @@ def image_identity_checks(m, source):
             "image_mutants":killed,"image_real_inspects":0}
 
 
+def zero_component_checks(m, source, manifest, prepared, tmp):
+    # Literal independent shape oracle, not derived from list_field or
+    # validator branches. Only these nine package/component/root/dependency
+    # observations can constitute complete structural evidence in the domain.
+    expected = {
+        ("zero", "omitted", "valid", "exact"),
+        ("zero", "omitted", "valid", "leaf-omitted"),
+        ("zero", "empty", "valid", "exact"),
+        ("zero", "empty", "valid", "leaf-omitted"),
+        ("one", "one", "valid", "exact"),
+        ("one", "one", "valid", "leaf-omitted"),
+        # Root references are opaque IDs: a coherent rename is valid,
+        # while either side renamed alone is a reference mismatch.
+        ("zero", "omitted", "wrong-ref", "wrong-root"),
+        ("zero", "empty", "wrong-ref", "wrong-root"),
+        ("one", "one", "wrong-ref", "wrong-root"),
+    }
+    axes = (
+        ("zero", "one", "missing", "null", "object", "bad-row"),
+        ("omitted", "empty", "one", "null", "object", "bool", "bad-row", "wrong-purl"),
+        ("valid", "missing", "null", "wrong-ref"),
+        ("exact", "leaf-omitted", "missing", "null", "empty", "wrong-root", "duplicate", "unbound"),
+    )
+
+    def fixture(world):
+        packages, components, root, edges = world
+        rr, bb = reports(manifest)
+        if packages == "zero":
+            rr["packages"] = []
+        elif packages == "missing":
+            del rr["packages"]
+        elif packages != "one":
+            rr["packages"] = {"null": None, "object": {}, "bad-row": [None]}[packages]
+        # Dependency structure is declared independently for the expected
+        # package-set cardinality, not inferred from supplied SBOM components.
+        if packages != "one":
+            bb["dependencies"] = [{"ref": "root", "dependsOn": []}]
+        if components == "omitted":
+            del bb["components"]
+        elif components == "wrong-purl":
+            bb["components"][0]["purl"] = "pkg:npm/other@1.0.0"
+        elif components != "one":
+            bb["components"] = {"empty": [], "null": None, "object": {},
+                                "bool": False, "bad-row": [None]}[components]
+        if root == "missing":
+            del bb["metadata"]["component"]
+        elif root == "null":
+            bb["metadata"]["component"] = None
+        elif root == "wrong-ref":
+            bb["metadata"]["component"]["bom-ref"] = "other-root"
+        if edges == "leaf-omitted":
+            bb["dependencies"][-1].pop("dependsOn")
+        elif edges == "missing":
+            del bb["dependencies"]
+        elif edges == "null":
+            bb["dependencies"] = None
+        elif edges == "empty":
+            bb["dependencies"] = []
+        elif edges == "wrong-root":
+            bb["dependencies"][0]["ref"] = "other-root"
+        elif edges == "duplicate":
+            bb["dependencies"].append(deepcopy(bb["dependencies"][0]))
+        elif edges == "unbound":
+            bb["dependencies"][0]["dependsOn"] = ["unbound"]
+        return rr, bb
+
+    worlds = admitted = fp = fn = review = validated = 0
+    for world in product(*axes):
+        rr, bb = fixture(world)
+        want = world in expected
+        actual = result(m, rr, bb, manifest) == "PASS"
+        worlds += 1
+        admitted += int(actual)
+        fp += int(actual and not want)
+        fn += int(want and not actual)
+        if actual:
+            receipt = m.validate_reports(bytes_(rr), bytes_(bb), manifest)
+            expected_count = 0 if world[0] == "zero" else 1
+            expected_status = "REVIEW_REQUIRED" if expected_count == 0 else "SCOPED_RECEIPT_VALIDATED"
+            check(receipt["status"] == expected_status)
+            check(receipt["declared_packages"] == receipt["sbom_components"] == expected_count)
+            check(receipt["verified_files"] == len(manifest))
+            check(receipt["unknown_file_licenses"] == receipt["unknown_package_licenses"] ==
+                  receipt["unknown_sbom_licenses"] == receipt["license_alerts"] == 0)
+            review += int(expected_count == 0)
+            validated += int(expected_count == 1)
+    check((worlds, admitted, fp, fn, review, validated) == (1536, 9, 0, 0, 6, 3))
+
+    controls = [
+        (("one", "omitted", "valid", "exact"), "sbom_components"),
+        (("one", "empty", "valid", "exact"), "sbom_package_coverage"),
+        (("zero", "null", "valid", "exact"), "sbom_components"),
+        (("zero", "object", "valid", "exact"), "sbom_components"),
+        (("zero", "bool", "valid", "exact"), "sbom_components"),
+        (("zero", "bad-row", "valid", "exact"), "sbom_components"),
+        (("zero", "one", "valid", "exact"), "sbom_purl"),
+        (("missing", "omitted", "valid", "exact"), "license_packages"),
+        (("null", "omitted", "valid", "exact"), "license_packages"),
+        (("object", "omitted", "valid", "exact"), "license_packages"),
+        (("bad-row", "omitted", "valid", "exact"), "license_packages"),
+        (("zero", "omitted", "missing", "exact"), "sbom_root"),
+        (("zero", "omitted", "null", "exact"), "sbom_root"),
+        (("zero", "omitted", "wrong-ref", "exact"), "sbom_dependency_ref"),
+        (("zero", "omitted", "valid", "missing"), "sbom_dependencies"),
+        (("zero", "omitted", "valid", "null"), "sbom_dependencies"),
+        (("zero", "omitted", "valid", "empty"), "sbom_dependency_coverage"),
+        (("zero", "omitted", "valid", "wrong-root"), "sbom_dependency_ref"),
+        (("zero", "omitted", "valid", "duplicate"), "sbom_dependency_ref"),
+        (("zero", "omitted", "valid", "unbound"), "sbom_dependency_ref"),
+    ]
+    for world, reason in controls:
+        rr, bb = fixture(world)
+        check(result(m, rr, bb, manifest) == reason, (world, reason))
+
+    # Exact validator mutations, including the omission guard's redundant
+    # reason-specific defense and preservation of the independent set coverage.
+    rr, bb = fixture(("one", "omitted", "valid", "exact"))
+    weak = mutant(source, 'require(not packages,"sbom_components")', 'pass')
+    check(result(weak, rr, bb, manifest) == "sbom_package_coverage")
+    reason_mutants = 1
+    rr, bb = fixture(("zero", "null", "valid", "exact"))
+    weak = mutant(source, 'if "components" not in bom:', 'if bom.get("components") is None:')
+    check(result(weak, rr, bb, manifest) == "PASS")
+    killed = 1
+    rr, bb = fixture(("zero", "object", "valid", "exact"))
+    weak = mutant(source, 'component_rows = list_field(bom,"components","sbom_components")',
+                  'component_rows = bom.get("components") or []')
+    check(result(weak, rr, bb, manifest) == "PASS")
+    killed += 1
+    rr, bb = fixture(("one", "empty", "valid", "exact"))
+    bb["dependencies"] = [{"ref":"root","dependsOn":[]}]
+    check(result(m, rr, bb, manifest) == "sbom_package_coverage")
+    weak = mutant(source, "set(components)==set(packages)", "True")
+    check(result(weak, rr, bb, manifest) == "PASS")
+    killed += 1
+    rr, bb = fixture(("one", "omitted", "valid", "exact"))
+    bb["dependencies"] = [{"ref":"root","dependsOn":[]}]
+    check(result(m, rr, bb, manifest) == "sbom_components")
+    weakened = source.replace('require(not packages,"sbom_components")', 'pass')
+    check(weakened != source and weakened.count("set(components)==set(packages)") == 1)
+    weak = mutant(weakened, "set(components)==set(packages)", "True")
+    check(result(weak, rr, bb, manifest) == "PASS")
+    killed += 1
+    rr, bb = fixture(("zero", "omitted", "valid", "empty"))
+    weak = mutant(source, "dep_refs==refs", "True")
+    check(result(weak, rr, bb, manifest) == "PASS")
+    killed += 1
+    rr, bb = fixture(("zero", "omitted", "valid", "exact"))
+    weak = mutant(source, "or alerts or not packages else", "or alerts else")
+    check(weak.validate_reports(bytes_(rr), bytes_(bb), manifest)["status"] == "SCOPED_RECEIPT_VALIDATED")
+    killed += 1
+    # Full local wrapper, using only a mocked scanner and image observation.
+    calls = []
+    def fake(snapshot, sbom):
+        check({p.relative_to(snapshot).as_posix():p.read_bytes()
+               for p in snapshot.rglob("*") if p.is_file()} == FIXTURE)
+        calls.append(sbom)
+        return bytes_(bb if sbom else rr)
+    output = tmp/"new-zero-components"
+    receipt = m.run(prepared, output, scanner=fake,
+                    image_check=lambda:("containerd-platform-manifest",m.MANIFEST),temp_parent=tmp)
+    access_flags(receipt)
+    check(calls == [False, True] and receipt["status"] == "REVIEW_REQUIRED")
+    check(receipt["declared_packages"] == receipt["sbom_components"] == 0)
+    check(receipt["verified_files"] == len(manifest))
+    check(h((output/"cyclonedx.json").read_bytes()) == receipt["cyclonedx_json_sha256"])
+    check(json.loads((output/"receipt.json").read_bytes()) == receipt)
+    return {"zero_shape_worlds":worlds,"zero_shape_admitted":admitted,
+            "zero_shape_fp":fp,"zero_shape_fn":fn,"zero_shape_review_required":review,
+            "zero_shape_validated":validated,"zero_shape_reason_controls":len(controls),
+            "zero_shape_mutants":killed,"zero_shape_reason_mutants":reason_mutants,
+            "zero_shape_fake_scans":len(calls)}
+
+
+def replay_zero_pilot(m, path):
+    # Known answer raw artifact hashes and source manifest independent of
+    # candidate, from the earlier owner-authorized actual synthetic exports.
+    sample = (41, "f98b2411c24b983af10ccd56f8a27bba0fadc5a179b7c5b882ad1a1b72d1441c")
+    fixtures = (
+        ("plain", (4940, "a220d02cf29b9f6ea2eeca5d6882f3f505fa419284c2ddf211863e2d899ec5f6"),
+         (1190, "49ee8c9c14a72a2b625f0fd98f0592549c84d938828c16b74dd3629c01f56e14"),
+         [("sample.py", *sample)]),
+        ("pep621", (12694, "1d6b67604ba02f2bcf87252ca1b1ea2051ce4c28374cc97f3de6d5690fc1fdec"),
+         (1190, "8c439a927813c017bae24608c9d67c10ce320562ab8a5865a34ea43e95938184"),
+         [("LICENSE",29,"f58783d38481ddcedebde2b7909d322fc272c80ce387e1d3679a29e356d6a00b"),
+          ("README.md",20,"51b263384a396b5770af000c06f434a817fa28f5f60b5b9096aa585cd7f9aaef"),
+          ("pyproject.toml",391,"8660c11a67962dc174e7fc03f82df2abd528a442c794450053f5908873a74876"),
+          ("src/demo_retry/__init__.py",*sample)]),
+    )
+    outcomes = []
+    for name, license_identity, bom_identity, rows in fixtures:
+        raw, bom = [(path/name/file).read_bytes() for file in ("json.json","cyclonedx.json")]
+        check((len(raw),h(raw)) == license_identity and (len(bom),h(bom)) == bom_identity)
+        rr, bb = json.loads(raw), json.loads(bom)
+        check(rr["packages"] == rr["dependencies"] == [] and "components" not in bb)
+        check(len(bb["dependencies"]) == 1 and
+              bb["dependencies"][0]["ref"] == bb["metadata"]["component"]["bom-ref"])
+        manifest = [{"path":p,"size":size,"sha256":sha} for p,size,sha in rows]
+        receipt = m.validate_reports(raw,bom,manifest)
+        check(receipt["status"] == "REVIEW_REQUIRED")
+        check(receipt["declared_packages"] == receipt["sbom_components"] == 0)
+        check(receipt["verified_files"] == len(rows))
+        outcomes.append({"fixture":name,"verified_files":len(rows),
+                         "unknown_file_licenses":receipt["unknown_file_licenses"],
+                         "status":receipt["status"]})
+    return outcomes
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pilot-dir",type=Path,help="Optional exact previously produced synthetic outputs")
+    parser.add_argument("--zero-pilot-dir",type=Path,help="Optional exact previously produced zero-discovered synthetic outputs")
     options=parser.parse_args()
     m=load()
     with tempfile.TemporaryDirectory(prefix="synthetic-license-test-") as d:
@@ -560,7 +769,9 @@ def main():
                   and p["unknown_file_licenses"]==2 and p["status"]=="REVIEW_REQUIRED")
             pilot=True
         image_results=image_identity_checks(m,source)
-        print(json.dumps({**image_results,"worlds":worlds,"admitted":admitted,"fp":fp,"fn":fn,
+        zero_results=zero_component_checks(m,source,manifest,prepared,tmp)
+        zero_pilot = replay_zero_pilot(m,options.zero_pilot_dir) if options.zero_pilot_dir else []
+        print(json.dumps({**image_results,**zero_results,"zero_pilot_replayed":zero_pilot,"worlds":worlds,"admitted":admitted,"fp":fp,"fn":fn,
                           "report_reason_controls":len(reasons)+len(more)+2+len(malformed_purls),
                           "source_reason_controls":source_controls,"mutants":killed,
                           "fake_scans":len(calls),"containerd_fake_scans":len(containerd_calls),"real_docker_invocations":0,
