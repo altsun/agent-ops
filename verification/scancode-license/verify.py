@@ -155,6 +155,183 @@ def cli(root,commit,optimized,extra=()):
     return result.returncode,receipt
 
 
+def image_identity_checks(m, source):
+    # Independent known identities, not derived from runner constants.
+    index_id = "sha256:dd342bf85034c1c273ab3796de7504121ac4e6ab050059b13ef38433ab1ed024"
+    child_id = "sha256:3713bfe86a7f0ca6c6d4d26475b30c4abe259e08cc3ea607a485126e1a6210a3"
+    config_id = "sha256:543f82a6970dcf42dc054df5048fe4234f107e14285b3f797e680bedbc10f27a"
+    image = "ghcr.io/aboutcode-org/scancode.io@" + index_id
+    index_media = "application/vnd.oci.image.index.v1+json"
+    child_media = "application/vnd.oci.image.manifest.v1+json"
+    wrong = "sha256:" + "f"*64
+
+    index_raw = (HERE/"oci/index.json").read_bytes()
+    child_raw = (HERE/"oci/amd64-manifest.json").read_bytes()
+    check(len(index_raw)==1630 and "sha256:"+h(index_raw)==index_id)
+    check(len(child_raw)==2781 and "sha256:"+h(child_raw)==child_id)
+    index, child = json.loads(index_raw), json.loads(child_raw)
+    matches = [x for x in index["manifests"] if x.get("platform",{}).get("os")=="linux"
+               and x.get("platform",{}).get("architecture")=="amd64"]
+    check(len(matches)==1 and matches[0]["digest"]==child_id and matches[0]["size"]==2781)
+    check(child["config"]["digest"]==config_id and child["config"]["size"]==10592)
+    m.verify_manifest_binding(index_raw, child_raw)
+    m.local_manifest_binding()
+
+    def row(oid, descriptor=None):
+        result = {"Id":oid, "RepoDigests":[image], "Os":"linux", "Architecture":"amd64",
+                  "Config":{"User":"app"}}
+        if descriptor is not None: result["Descriptor"] = descriptor
+        return [result]
+    def desc(oid, media, size):
+        return {"digest":oid,"mediaType":media,"size":size}
+    def legacy(): return row(config_id)
+    def root(): return row(index_id, desc(index_id,index_media,1630))
+    def selected(): return row(child_id, desc(child_id,child_media,2781))
+    def invoke(module, index_rows, child_rows, binding=True):
+        calls=[]
+        def read(platform):
+            calls.append("selected" if platform else "index")
+            return child_rows if platform else index_rows
+        def bind():
+            calls.append("binding")
+            if not binding: raise module.Hold("image_identity")
+            module.verify_manifest_binding(index_raw,child_raw)
+        try:
+            value=module.verify_image_identity(read,bind)
+        except module.Hold as error:
+            return str(error),calls
+        return value,calls
+
+    check(invoke(m,legacy(),None)==(("legacy-config-id",config_id),["index"]))
+    check(invoke(m,root(),selected())==
+          (("containerd-platform-manifest",child_id),["index","binding","selected"]))
+    prefix=["docker","--host","unix:///var/run/docker.sock","image","inspect"]
+    check(m.inspect_args(False)==prefix+[image])
+    check(m.inspect_args(True)==prefix+["--platform","linux/amd64",image])
+    check(m.image_receipt("legacy-config-id",config_id)==
+          {"image_identity_mode":"legacy-config-id","local_image_id":config_id,
+           "pinned_config_digest":config_id,"config_digest_observation":"inspect_id"})
+    check(m.image_receipt("containerd-platform-manifest",child_id)==
+          {"image_identity_mode":"containerd-platform-manifest","local_image_id":child_id,
+           "pinned_config_digest":config_id,"config_digest_observation":"pinned_manifest_binding"})
+    for mode,oid in (("legacy-config-id",child_id),("containerd-platform-manifest",config_id),
+                     ("other",config_id),("containerd-platform-manifest",index_id)):
+        check(exc_reason(lambda: m.image_receipt(mode,oid))=="image_identity")
+
+    # Two separately declared finite domains; legacy 6 independent axes,
+    # containerd 11 axes. Independent oracle only admits all-valid tuples.
+    worlds=admitted=fp=fn=0
+    for mode,axis_count in (("legacy",6),("containerd",11)):
+        for bits in product((False,True),repeat=axis_count):
+            a,b,binding=(legacy(),None,True) if mode=="legacy" else (root(),selected(),True)
+            if not bits[0]: a[0]["RepoDigests"]=["foreign@"+index_id]
+            if not bits[1]: a[0]["Architecture"]="arm64"
+            if not bits[2]: a[0]["Config"]["User"]="root"
+            if not bits[3]: a[0]["Id"]=wrong
+            if mode=="legacy":
+                if not bits[4]: a[0]["Descriptor"]=desc(index_id,index_media,1630)
+                if not bits[5]: a=[]
+            else:
+                if not bits[4]: a[0]["Descriptor"]["digest"]=wrong
+                if not bits[5]: binding=False
+                if not bits[6]: b[0]["Id"]=wrong
+                if not bits[7]: b[0]["Descriptor"]["digest"]=wrong
+                if not bits[8]: b[0]["RepoDigests"]=["foreign@"+index_id]
+                if not bits[9]: b[0]["Os"]="windows"
+                if not bits[10]: b[0]["Config"]["User"]="root"
+            seen,_=invoke(m,a,b,binding)
+            actual=type(seen) is tuple
+            want=all(bits)
+            worlds+=1; admitted+=int(actual)
+            fp+=int(actual and not want); fn+=int(want and not actual)
+    check((worlds,admitted,fp,fn)==(2112,2,0,0),"image identity finite oracle")
+
+    # Reason-specific independently declared descriptor and raw digest negatives.
+    descriptor_controls=[
+        (lambda i,c:i.update(schemaVersion=True)),
+        (lambda i,c:i.update(mediaType="wrong")),
+        (lambda i,c:i.update(manifests=[])),
+        (lambda i,c:i["manifests"].append(deepcopy(matches[0]))),
+        (lambda i,c:next(x for x in i["manifests"] if x["digest"]==child_id).update(digest=wrong)),
+        (lambda i,c:next(x for x in i["manifests"] if x["digest"]==child_id).update(size=2781.0)),
+        (lambda i,c:next(x for x in i["manifests"] if x["digest"]==child_id).update(mediaType="wrong")),
+        (lambda i,c:next(x for x in i["manifests"] if x["digest"]==child_id)["platform"].update(variant="unknown")),
+        (lambda i,c:c.update(schemaVersion=True)),
+        (lambda i,c:c.update(mediaType="wrong")),
+        (lambda i,c:c["config"].update(digest=wrong)),
+        (lambda i,c:c["config"].update(size=10592.0)),
+        (lambda i,c:c["config"].update(mediaType="wrong")),
+    ]
+    for alter in descriptor_controls:
+        i,c=deepcopy(index),deepcopy(child); alter(i,c)
+        check(exc_reason(lambda:m.manifest_relationship(i,c))=="image_identity")
+    # Same-length changes outside the selected relationship isolate digest checks.
+    other = next(x["digest"] for x in index["manifests"] if x["digest"]!=child_id)
+    layer = child["layers"][0]["digest"]
+    def tamper(raw,value):
+        old=value.encode()
+        replacement=old[:-1]+(b"a" if old[-1:]!=b"a" else b"b")
+        check(raw.count(old)==1)
+        return raw.replace(old,replacement)
+    bad_index=tamper(index_raw,other)
+    bad_child=tamper(child_raw,layer)
+    check(len(bad_index)==len(index_raw) and len(bad_child)==len(child_raw))
+    m.manifest_relationship(json.loads(bad_index),child)
+    m.manifest_relationship(index,json.loads(bad_child))
+    check(exc_reason(lambda:m.verify_manifest_binding(bad_index,child_raw))=="image_identity")
+    check(exc_reason(lambda:m.verify_manifest_binding(index_raw,bad_child))=="image_identity")
+
+    inspect_controls=[
+        (lambda a,b:a.append(deepcopy(a[0]))),
+        (lambda a,b:a[0].update(RepoDigests=[image,False])),
+        (lambda a,b:a[0].update(Descriptor=None)),
+        (lambda a,b:a[0]["Descriptor"].update(size=1630.0)),
+        (lambda a,b:a[0]["Descriptor"].update(mediaType=child_media)),
+        (lambda a,b:b[0].update(Descriptor=None)),
+        (lambda a,b:b[0]["Descriptor"].update(size=2781.0)),
+        (lambda a,b:b[0]["Descriptor"].update(mediaType=index_media)),
+        (lambda a,b:b[0].update(Id=config_id)),
+        (lambda a,b:b[0].update(Id=index_id)),
+        (lambda a,b:b[0].update(Architecture="arm64")),
+        (lambda a,b:b[0].update(Config="app")),
+    ]
+    for alter in inspect_controls:
+        a,b=root(),selected(); alter(a,b)
+        check(invoke(m,a,b)[0]=="image_identity")
+
+    killed=0
+    for snippet, i,c in [
+        ('"sha256:" + digest(index_raw) == INDEX_DIGEST',bad_index,child_raw),
+        ('"sha256:" + digest(child_raw) == MANIFEST',index_raw,bad_child),
+    ]:
+        mutant(source,snippet,"True").verify_manifest_binding(i,c); killed+=1
+    wrong_config=deepcopy(child); wrong_config["config"]["digest"]=wrong
+    mutant(source,'config.get("digest") == IMAGE_ID',"True").manifest_relationship(index,wrong_config)
+    killed+=1
+    cases=[
+        ('index.get("Id") == INDEX_DIGEST',lambda a,b:a[0].update(Id=wrong)),
+        ('exact_descriptor(index, INDEX_MEDIA, INDEX_DIGEST, INDEX_SIZE)',
+         lambda a,b:a[0]["Descriptor"].update(digest=wrong)),
+        ('selected.get("Id") == MANIFEST',lambda a,b:b[0].update(Id=wrong)),
+        ('exact_descriptor(selected, MANIFEST_MEDIA, MANIFEST, MANIFEST_SIZE)',
+         lambda a,b:b[0]["Descriptor"].update(digest=wrong)),
+        ('IMAGE in row["RepoDigests"]',lambda a,b:b[0].update(RepoDigests=[])),
+        ('row.get("Architecture") == "amd64"',lambda a,b:b[0].update(Architecture="arm64")),
+        ('row["Config"].get("User") == "app"',lambda a,b:b[0]["Config"].update(User="root")),
+    ]
+    for snippet,alter in cases:
+        a,b=root(),selected(); alter(a,b)
+        check(invoke(m,a,b)[0]=="image_identity")
+        check(type(invoke(mutant(source,snippet,"True"),a,b)[0]) is tuple); killed+=1
+    check(invoke(m,root(),selected(),False)[0]=="image_identity")
+    skipped=mutant(source,"    binding_check()","    pass")
+    check(type(invoke(skipped,root(),selected(),False)[0]) is tuple); killed+=1
+    return {"image_worlds":worlds,"image_admitted":admitted,"image_fp":fp,"image_fn":fn,
+            "image_descriptor_controls":len(descriptor_controls)+2,
+            "image_inspect_controls":len(inspect_controls),"image_receipt_controls":4,
+            "image_mutants":killed,"image_real_inspects":0}
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pilot-dir",type=Path,help="Optional exact previously produced synthetic outputs")
@@ -284,23 +461,42 @@ def main():
                          "--mount",f"type=bind,source={snapshot},target=/codedrop,readonly",*expected_tail])
             return bytes_(b if sbom else r)
         out=tmp/"new-local"
-        receipt=m.run(prepared,out,scanner=fake,image_check=lambda:None,temp_parent=tmp)
+        receipt=m.run(prepared,out,scanner=fake,image_check=lambda:("legacy-config-id",m.IMAGE_ID),temp_parent=tmp)
         access_flags(receipt)
         check(calls==[False,True] and receipt["status"]=="SCOPED_RECEIPT_VALIDATED")
+        check(receipt["image_identity_mode"]=="legacy-config-id"
+              and receipt["local_image_id"]==m.IMAGE_ID and receipt["pinned_config_digest"]==m.IMAGE_ID
+              and receipt["config_digest_observation"]=="inspect_id")
         check({p.name for p in out.iterdir()}=={"license.json","cyclonedx.json","source-manifest.json","receipt.json"})
         check(h((out/"license.json").read_bytes())==receipt["license_json_sha256"])
+        containerd_calls=[]
+        def fake_containerd(snapshot,sbom):
+            seen={p.relative_to(snapshot).as_posix():p.read_bytes()
+                  for p in snapshot.rglob("*") if p.is_file()}
+            check(seen==FIXTURE)
+            containerd_calls.append(sbom)
+            return bytes_(b if sbom else r)
+        alternate=m.run(prepared,tmp/"new-containerd",scanner=fake_containerd,
+                        image_check=lambda:("containerd-platform-manifest",m.MANIFEST),
+                        temp_parent=tmp)
+        access_flags(alternate)
+        check(containerd_calls==[False,True] and alternate["status"]=="SCOPED_RECEIPT_VALIDATED")
+        check(alternate["image_identity_mode"]=="containerd-platform-manifest"
+              and alternate["local_image_id"]==m.MANIFEST
+              and alternate["pinned_config_digest"]==m.IMAGE_ID
+              and alternate["config_digest_observation"]=="pinned_manifest_binding")
         check(h((out/"cyclonedx.json").read_bytes())==receipt["cyclonedx_json_sha256"])
-        check(exc_reason(lambda:m.run(prepared,out,scanner=fake,image_check=lambda:None,temp_parent=tmp))=="output_destination")
+        check(exc_reason(lambda:m.run(prepared,out,scanner=fake,image_check=lambda:("legacy-config-id",m.IMAGE_ID),temp_parent=tmp))=="output_destination")
         def mutate_snapshot(snapshot,sbom):
             (snapshot/"package.json").write_bytes(b"changed")
             return bytes_(r)
         rejected=tmp/"rejected"
-        check(exc_reason(lambda:m.run(prepared,rejected,scanner=mutate_snapshot,image_check=lambda:None,
+        check(exc_reason(lambda:m.run(prepared,rejected,scanner=mutate_snapshot,image_check=lambda:("legacy-config-id",m.IMAGE_ID),
                                        temp_parent=tmp))=="snapshot_changed")
         check(not rejected.exists())
         def failed_scan(snapshot,sbom):
             raise m.Hold("scan_process_failed")
-        check(exc_reason(lambda:m.run(prepared,rejected,scanner=failed_scan,image_check=lambda:None,
+        check(exc_reason(lambda:m.run(prepared,rejected,scanner=failed_scan,image_check=lambda:("legacy-config-id",m.IMAGE_ID),
                                        temp_parent=tmp))=="scan_process_failed")
         check(not rejected.exists())
 
@@ -363,10 +559,11 @@ def main():
             check(p["verified_files"]==4 and p["declared_packages"]==p["sbom_components"]==1
                   and p["unknown_file_licenses"]==2 and p["status"]=="REVIEW_REQUIRED")
             pilot=True
-        print(json.dumps({"worlds":worlds,"admitted":admitted,"fp":fp,"fn":fn,
+        image_results=image_identity_checks(m,source)
+        print(json.dumps({**image_results,"worlds":worlds,"admitted":admitted,"fp":fp,"fn":fn,
                           "report_reason_controls":len(reasons)+len(more)+2+len(malformed_purls),
                           "source_reason_controls":source_controls,"mutants":killed,
-                          "fake_scans":len(calls),"real_docker_invocations":0,
+                          "fake_scans":len(calls),"containerd_fake_scans":len(containerd_calls),"real_docker_invocations":0,
                           "actual_preview_cli_exits":[one[0],two[0],incomplete[0]],
                           "prior_synthetic_pilot_replayed":pilot},sort_keys=True))
 
