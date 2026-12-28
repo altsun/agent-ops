@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
 """Offline finite oracle for exact reusable workflow gate, projection and wiring."""
-from copy import deepcopy
-from hashlib import sha256
-from itertools import product
+import ast
+import io
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import types
+from contextlib import redirect_stderr
+from hashlib import sha256
+from itertools import product
+from pathlib import Path
+from unittest.mock import patch
 
 import yaml
 
@@ -96,7 +99,7 @@ def verify_wiring(text):
         '> "$scratch/scan.json" 2>"$scratch/scan.stderr" || scan_rc=$?',
         'python3 -I -B "$scratch/project.py" final',
         '"$scan_rc" "$scratch/preview.json" "$scratch/scan.json" "$scratch/output"',
-        '> "$scratch/sanitized.json" || hold receipt',
+        '> "$scratch/sanitized.json" || hold projection',
         'cat "$scratch/sanitized.json" >> "$GITHUB_STEP_SUMMARY"',
     ]
     positions=[shell.find(x) for x in invariants]
@@ -196,8 +199,278 @@ def mutated(code,old,new):
 
 
 def cli_result(script,args,env=None):
+    if env is None:
+        env = {k: v for k, v in os.environ.items() if k != "GITHUB_STEP_SUMMARY"}
     return subprocess.run([sys.executable,"-I","-B",str(script),*args],
                           env=env,capture_output=True,check=False,timeout=20)
+
+
+# Independently inventoried reason groups from the immutable manual runner's
+# source branches. These are expected categories, not workflow-derived outputs.
+EXPECTED_RUNNER_GROUPS = {
+    "source": (
+        "unsupported_path",
+        "sensitive_path",
+        "archive_path",
+        "local_git_unavailable",
+        "bad_object_id",
+        "object_size",
+        "object_bound",
+        "object_digest",
+        "tree_encoding",
+        "path_collision",
+        "unsupported_tree_mode",
+        "source_declaration",
+        "repository_path",
+        "repository_root",
+        "origin_declaration_mismatch",
+        "commit_tree",
+        "tree_depth",
+        "tree_count",
+        "path_bound",
+        "file_count",
+        "archive_content",
+        "empty_source",
+        "manual_execution_confirmation",
+    ),
+    "image": (
+        "local_linux_docker_required",
+        "pinned_image_unavailable",
+        "image_identity",
+    ),
+    "scan": (
+        "snapshot_changed",
+        "snapshot_mount_path",
+        "scan_process_failed",
+        "container_cleanup_unverified",
+    ),
+    "receipt": (
+        "duplicate_json_field",
+        "nonfinite_json",
+        "report_bound",
+        "report_shape",
+        "license_shape",
+        "license_headers",
+        "license_runs",
+        "license_files",
+        "license_file_shape",
+        "license_path",
+        "license_file_error",
+        "license_incomplete",
+        "license_file_digest",
+        "license_alert",
+        "license_file_coverage",
+        "license_dependencies",
+        "license_relations",
+        "license_packages",
+        "package_purl",
+        "package_identity",
+        "package_paths",
+        "sbom_format",
+        "sbom_tool",
+        "sbom_root",
+        "sbom_ref",
+        "sbom_components",
+        "sbom_purl",
+        "sbom_identity",
+        "sbom_license",
+        "sbom_license_mismatch",
+        "sbom_package_coverage",
+        "sbom_dependencies",
+        "sbom_dependency_ref",
+        "sbom_dependency_coverage",
+        "output_destination",
+    ),
+    "runner": ("local_input_or_receipt_unavailable",),
+}
+
+
+def diagnostic_checks(proj, project_code, project_file, root):
+    expected = {
+        why: category for category, reasons in EXPECTED_RUNNER_GROUPS.items() for why in reasons
+    }
+    # Independent AST inventory catches a missing or invented literal enum.
+    runner = ast.parse((ROOT / "scripts/report-scancode-license.py").read_text(encoding="utf-8"))
+    literals = {"local_input_or_receipt_unavailable"}
+    for node in ast.walk(runner):
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
+            continue
+        index = {"require": 1, "Hold": 0, "list_field": 2, "text_field": 2}.get(node.func.id)
+        if index is not None and len(node.args) > index:
+            arg = node.args[index]
+            if isinstance(arg, ast.Constant) and type(arg.value) is str:
+                literals.add(arg.value)
+    check(set(expected) == literals, "pinned runner reason inventory")
+    check(proj.RUNNER_REASONS == expected, "reason category inventory")
+
+    def hold(why):
+        return {"status": "HOLD", "reason": why, **{k: False for k in FALSE}}
+
+    for why, category in expected.items():
+        check(proj.runner_hold(hold(why), 2) == (category, why), "all enum witnesses")
+    worlds = positive = fp = fn = 0
+    reps = (
+        "source_declaration",
+        "image_identity",
+        "scan_process_failed",
+        "license_file_digest",
+        "local_input_or_receipt_unavailable",
+    )
+    for why in reps:
+        for bits in product((False, True), repeat=4):
+            data, rc = hold(why), 2
+            if not bits[0]:
+                rc = 0
+            if not bits[1]:
+                data["extra"] = "DO_NOT_PUBLISH_SYNTHETIC"
+            if not bits[2]:
+                data["security_pass"] = 0
+            if not bits[3]:
+                data["reason"] = "DO_NOT_PUBLISH_SYNTHETIC"
+            actual = reason(lambda data=data, rc=rc: proj.runner_hold(data, rc)) == "PASS"
+            want = all(bits)
+            worlds += 1
+            positive += int(actual)
+            fp += int(actual and not want)
+            fn += int(want and not actual)
+    check((worlds, positive, fp, fn) == (80, 5, 0, 0), "diagnostic finite oracle")
+    flag_controls = 0
+    for key in FALSE:
+        for value in (True, 0, None):
+            data = hold("image_identity")
+            data[key] = value
+            check(reason(lambda data=data: proj.runner_hold(data, 2)) == "runner_hold_envelope")
+            flag_controls += 1
+        data = hold("image_identity")
+        data.pop(key)
+        check(reason(lambda data=data: proj.runner_hold(data, 2)) == "runner_hold_envelope")
+        flag_controls += 1
+    check(proj.runner_hold({"status": "REVIEW_REQUIRED"}, 2) is None)
+    check(proj.runner_hold({"status": "SCOPED_RECEIPT_VALIDATED"}, 0) is None)
+
+    # The actual CLI must preserve only safe diagnostic tokens in stderr
+    # and a synthetic summary, even when no output directory was created.
+    pre = root / "diagnostic-preview.json"
+    scan = root / "diagnostic-stdout.json"
+    summary = root / "diagnostic-summary"
+    absent = root / "diagnostic-no-output"
+    before, _, _, _, _ = fixtures()
+    pre.write_text(json.dumps(before), encoding="utf-8")
+    env = {**os.environ, "GITHUB_STEP_SUMMARY": str(summary)}
+    actual = 0
+
+    def cli(raw, rc, stage, category, why):
+        (pre if stage == "preview" else scan).write_bytes(raw)
+        args = [stage, REPO, SHA, str(rc), str(pre)]
+        if stage == "final":
+            args += [str(scan), str(absent)]
+        summary.write_bytes(b"")
+        r = cli_result(project_file, args, env)
+        line = f"ScanCode HOLD diagnostic ({category}:{why})."
+        check(
+            r.returncode == 2
+            and not r.stdout
+            and r.stderr.decode().strip() == line
+            and summary.read_text(encoding="utf-8").strip() == line,
+            "actual diagnostic output",
+        )
+        check(b"DO_NOT_PUBLISH_SYNTHETIC" not in r.stderr and not absent.exists())
+
+    for why in reps:
+        cli(json.dumps(hold(why)).encode(), 2, "final", expected[why], why)
+        actual += 1
+    # Invalid runner envelope, wrong exit, malformed/duplicate JSON, unknown reason.
+    invalid = [
+        (
+            json.dumps({**hold("image_identity"), "extra": "DO_NOT_PUBLISH_SYNTHETIC"}).encode(),
+            2,
+            "runner_hold_envelope",
+        ),
+        (
+            json.dumps({**hold("image_identity"), "security_pass": 0}).encode(),
+            2,
+            "runner_hold_envelope",
+        ),
+        (json.dumps(hold("image_identity")).encode(), 0, "runner_hold_envelope"),
+        (json.dumps(hold("DO_NOT_PUBLISH_SYNTHETIC")).encode(), 2, "runner_hold_envelope"),
+        (json.dumps({**hold("image_identity"), "reason": []}).encode(), 2, "runner_hold_envelope"),
+        (b'{"status":"HOLD","status":"DO_NOT_PUBLISH_SYNTHETIC"}', 2, "receipt_json"),
+        (b"{broken DO_NOT_PUBLISH_SYNTHETIC", 2, "receipt_json"),
+        (json.dumps({"status": "REVIEW_REQUIRED"}).encode(), 2, "output_set"),
+    ]
+    for raw, rc, why in invalid:
+        cli(raw, rc, "final", "projection", why)
+        actual += 1
+    cli(
+        json.dumps(hold("source_declaration")).encode(),
+        2,
+        "preview",
+        "source",
+        "source_declaration",
+    )
+    actual += 1
+    # Invalid or absent preview cannot establish final runner attribution.
+    pre.write_text("{}", encoding="utf-8")
+    cli(json.dumps(hold("image_identity")).encode(), 2, "final", "projection", "receipt_source")
+    actual += 1
+
+    # Actual source mutants target each envelope guard and category routing.
+    mutants = 0
+    for old, new, data, rc in [
+        ("type(rc) is int and rc == 2", "True", hold("image_identity"), 0),
+        ("set(data) == HOLD_FIELDS", "True", {**hold("image_identity"), "extra": 1}, 2),
+        (
+            "all(data[key] is False for key in FALSE_FLAGS)",
+            "True",
+            {**hold("image_identity"), "security_pass": 0},
+            2,
+        ),
+    ]:
+        check(reason(lambda data=data, rc=rc: proj.runner_hold(data, rc)) == "runner_hold_envelope")
+        check(mutated(project_code, old, new).runner_hold(data, rc) == ("image", "image_identity"))
+        mutants += 1
+    old = "type(reason) is str and reason in RUNNER_REASONS"
+    changed = project_code.replace(old, "True", 1).replace(
+        "return RUNNER_REASONS[reason], reason",
+        'return RUNNER_REASONS.get(reason, "runner"), reason',
+        1,
+    )
+    check(
+        reason(lambda: proj.runner_hold(hold("DO_NOT_PUBLISH_SYNTHETIC"), 2))
+        == "runner_hold_envelope"
+    )
+    check(
+        module(changed).runner_hold(hold("DO_NOT_PUBLISH_SYNTHETIC"), 2)
+        == ("runner", "DO_NOT_PUBLISH_SYNTHETIC")
+    )
+    mutants += 1
+    check(
+        mutated(project_code, '("image", (', '("scan", (').runner_hold(hold("image_identity"), 2)
+        == ("scan", "image_identity")
+    )
+    mutants += 1
+
+    # Publication guard itself has an independent known answer for arbitrary tokens.
+    def emitted(m):
+        buffer = io.StringIO()
+        with redirect_stderr(buffer), patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""}):
+            check(m.emit_hold("runner", "DO_NOT_PUBLISH_SYNTHETIC") == 2)
+        return buffer.getvalue()
+
+    check(emitted(proj) == "ScanCode HOLD diagnostic (projection:projection_unavailable).\n")
+    weak = mutated(project_code, "RUNNER_REASONS.get(reason) == stage", "True")
+    check("DO_NOT_PUBLISH_SYNTHETIC" in emitted(weak))
+    mutants += 1
+    return {
+        "diagnostic_enum_witnesses": len(expected),
+        "diagnostic_worlds": worlds,
+        "diagnostic_admitted": positive,
+        "diagnostic_fp": fp,
+        "diagnostic_fn": fn,
+        "diagnostic_flag_controls": flag_controls,
+        "diagnostic_actual_cli_controls": actual,
+        "diagnostic_mutants": mutants,
+    }
 
 
 def main():
@@ -351,10 +624,10 @@ def main():
         actual_projection=[]
         typed_alias_controls=0
         typed_alias_mutant_exits=[]
-        alias_old="canonical(decode(read(stdout_path, 1024*1024))) == canonical(after)"
+        alias_old="canonical(stdout_data) == canonical(after)"
         check(project_code.count(alias_old)==1)
         alias_mutant=root/"projection-alias-mutant.py"
-        alias_mutant.write_text(project_code.replace(alias_old,"decode(read(stdout_path, 1024*1024)) == after"),encoding="utf-8")
+        alias_mutant.write_text(project_code.replace(alias_old,"stdout_data == after"),encoding="utf-8")
         for review in (False,True):
             before,after,rc,hashes,artifacts=fixtures(review)
             pre=root/"preview.json";pre.write_text(json.dumps(before),encoding="utf-8")
@@ -402,12 +675,13 @@ def main():
             (output/"extra").unlink()
         check(typed_alias_controls==6 and typed_alias_mutant_exits==[0,0])
         killed+=1
+        diagnostics = diagnostic_checks(proj, project_code, project_file, root)
         bash=shutil.which("bash") if sys.platform!="win32" else None
         if bash is not None:
             for script in (gate_shell,scan_shell):
                 r=subprocess.run([bash,"-n"],input=script.encode(),capture_output=True,check=False)
                 check(r.returncode==0,r.stderr)
-    print(json.dumps({"gate_worlds":gate_worlds,"gate_admitted":gate_positive,"gate_fp":gate_fp,"gate_fn":gate_fn,
+    print(json.dumps({**diagnostics,"gate_worlds":gate_worlds,"gate_admitted":gate_positive,"gate_fp":gate_fp,"gate_fn":gate_fn,
                       "projection_worlds":proj_worlds,"projection_admitted":proj_positive,"projection_fp":proj_fp,
                       "projection_fn":proj_fn,"gate_reason_controls":gate_controls,
                       "projection_reason_controls":projection_controls,"mutants":killed,
