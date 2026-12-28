@@ -522,6 +522,41 @@ def _declared_attribution_candidates(
         if record.trace_id is not None and record.span_id is not None:
             records_by_identity.setdefault(
                 (record.trace_id, record.span_id), []).append(record)
+    roles_by_identity = {
+        identity: frozenset(copy.name for copy in copies)
+        for identity, copies in records_by_identity.items()
+    }
+    session_roles = {
+        role: tuple(
+            alias for alias in IDENTITY_ALIASES["session"]
+            if alias in allowed)
+        for role, allowed in _OBSERVED_INHERITED_ATTRIBUTES.items()
+        if any(alias in allowed for alias in IDENTITY_ALIASES["session"])
+    }
+    role_session_evidence: dict[
+        tuple[tuple[str, str], str], tuple[frozenset[str], str | None]
+    ] = {}
+    if session_roles:
+        for identity, copies in records_by_identity.items():
+            names = {copy.name for copy in copies}
+            for role, aliases in session_roles.items():
+                if role not in names:
+                    continue
+                values: set[str] = set()
+                diagnostic: str | None = None
+                for copy in copies:
+                    if copy.name != role:
+                        continue
+                    for alias in aliases:
+                        if alias in copy.ambiguous:
+                            diagnostic = "ambiguous_otlp_attribute"
+                        value = copy.attrs.get(alias)
+                        if isinstance(value, str) and value:
+                            values.add(value)
+                if len(values) > 1 and diagnostic is None:
+                    diagnostic = "ambiguous_span_identity"
+                role_session_evidence[(identity, role)] = (
+                    frozenset(values), diagnostic)
 
     result: dict[int, str | None] = {}
     for record in records:
@@ -563,50 +598,35 @@ def _declared_attribution_candidates(
                 if has_declared_session(related_prefix):
                     result[id(record)] = None
                     continue
-                conflicting_copies = records_by_identity.get(
-                    ambiguous_parent, [])
-                permitted_copies: list[_Span] = []
                 if needs_native_identity:
                     end = len(_NATIVE_REQUIRED_PATH)
-                    names = tuple(span.name for span in chain)
+                    chain_names = tuple(span.name for span in chain)
                     prefix_length = min(len(chain), end)
-                    if names[:prefix_length] != _NATIVE_REQUIRED_PATH[:prefix_length]:
+                    if (chain_names[:prefix_length]
+                            != _NATIVE_REQUIRED_PATH[:prefix_length]):
                         continue
+                    parent_roles = roles_by_identity.get(
+                        ambiguous_parent, frozenset())
                     if len(chain) < end:
                         expected = _NATIVE_REQUIRED_PATH[len(chain)]
-                        if any(other.name == expected for other in conflicting_copies):
+                        if expected in parent_roles:
                             result[id(record)] = None
                         continue
-                    elif len(chain) == end:
-                        permitted_copies = [
-                            other for other in conflicting_copies
-                            if other.name == "run_turn"
-                        ]
-                    else:
+                    if len(chain) != end or "run_turn" not in parent_roles:
                         continue
-                else:
-                    permitted_copies = [
-                        other for other in conflicting_copies
-                        if other.name in _OBSERVED_INHERITED_ATTRIBUTES
-                    ]
-                if not permitted_copies:
+                    possible_values, diagnostic = role_session_evidence.get(
+                        (ambiguous_parent, "run_turn"), (frozenset(), None))
+                    if diagnostic is not None:
+                        result[id(record)] = diagnostic
+                        continue
+                    if prefix_session is None:
+                        result[id(record)] = None
+                        continue
+                    if possible_values - {prefix_session}:
+                        result[id(record)] = "ambiguous_span_identity"
                     continue
-                if prefix_session is None:
-                    result[id(record)] = None
-                    continue
-                possible_related = list(related_prefix)
-                for other in permitted_copies:
-                    allowed = _OBSERVED_INHERITED_ATTRIBUTES.get(
-                        other.name or "", frozenset())
-                    possible_related.append((other, allowed))
-                try:
-                    possible_session = _field(
-                        possible_related, IDENTITY_ALIASES["session"])
-                except ValueError as error:
-                    result[id(record)] = str(error)
-                    continue
-                if (possible_session is not None
-                        and possible_session in declared_sessions):
+                if (roles_by_identity.get(ambiguous_parent, frozenset())
+                        & _OBSERVED_INHERITED_ATTRIBUTES.keys()):
                     result[id(record)] = None
                 continue
             if needs_native_identity:

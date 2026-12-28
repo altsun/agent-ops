@@ -1958,6 +1958,33 @@ def test_turn_conflict_on_duplicate_run_turn_does_not_block_other_session():
         reconcile([declared_hook], payload(conflicting_session=True), authority=declared)
 
 
+def test_ambiguous_parent_does_not_hide_declared_ancestry_behind_it():
+    def payload(parent_copies):
+        partial = without_attribute(span(attempt="a1"), "codex.attempt.id")
+        partial.update(
+            traceId="legacy-ancestry-trace", spanId="legacy-partial",
+            parentSpanId="ambiguous-parent")
+        spans = [partial]
+        for model in tuple(f"model-{index}" for index in range(parent_copies)):
+            spans.append({
+                "traceId": "legacy-ancestry-trace", "spanId": "ambiguous-parent",
+                "parentSpanId": "declared-run-turn", "name": "run_sampling_request",
+                "attributes": [attr("model", model)],
+            })
+        spans.append({
+            "traceId": "legacy-ancestry-trace", "spanId": "declared-run-turn",
+            "name": "run_turn",
+            "attributes": [attr("conversation.id", "declared")],
+        })
+        return otlp(*spans)
+
+    declared = {"declared": SessionAuthority("otlp", "openai")}
+    with pytest.raises(ValueError, match="ambiguous_otlp_span_identity"):
+        reconcile([], payload(2), authority=declared)
+    with pytest.raises(ValueError, match="ambiguous_span_identity"):
+        reconcile([], payload(1), authority=declared)
+
+
 def test_unrelated_authority_does_not_abort_undeclared_partial_turn_ambiguity():
     def ambiguous_turn_payload():
         payload = native_trace()
