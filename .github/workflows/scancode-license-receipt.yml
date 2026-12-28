@@ -164,6 +164,7 @@ jobs:
           # BEGIN_RECEIPT_PROJECTION
           import hashlib
           import json
+          import os
           from pathlib import Path
           import re
           import sys
@@ -182,6 +183,145 @@ jobs:
               "verified_files", "declared_packages", "sbom_components", "unknown_file_licenses",
               "unknown_package_licenses", "unknown_sbom_licenses", "license_alerts",
           )
+
+
+          # The runner pin is immutable. Only its exact categorical HOLD schema may
+          # cross the private scratch boundary; unknown/future reasons remain generic.
+          RUNNER_REASONS = {
+              reason: category
+              for category, reasons in (
+              ("source", (
+                  "unsupported_path",
+                  "sensitive_path",
+                  "archive_path",
+                  "local_git_unavailable",
+                  "bad_object_id",
+                  "object_size",
+                  "object_bound",
+                  "object_digest",
+                  "tree_encoding",
+                  "path_collision",
+                  "unsupported_tree_mode",
+                  "source_declaration",
+                  "repository_path",
+                  "repository_root",
+                  "origin_declaration_mismatch",
+                  "commit_tree",
+                  "tree_depth",
+                  "tree_count",
+                  "path_bound",
+                  "file_count",
+                  "archive_content",
+                  "empty_source",
+                  "manual_execution_confirmation",
+              )),
+              ("image", (
+                  "local_linux_docker_required",
+                  "pinned_image_unavailable",
+                  "image_identity",
+              )),
+              ("scan", (
+                  "snapshot_changed",
+                  "snapshot_mount_path",
+                  "scan_process_failed",
+                  "container_cleanup_unverified",
+              )),
+              ("receipt", (
+                  "duplicate_json_field",
+                  "nonfinite_json",
+                  "report_bound",
+                  "report_shape",
+                  "license_shape",
+                  "license_headers",
+                  "license_runs",
+                  "license_files",
+                  "license_file_shape",
+                  "license_path",
+                  "license_file_error",
+                  "license_incomplete",
+                  "license_file_digest",
+                  "license_alert",
+                  "license_file_coverage",
+                  "license_dependencies",
+                  "license_relations",
+                  "license_packages",
+                  "package_purl",
+                  "package_identity",
+                  "package_paths",
+                  "sbom_format",
+                  "sbom_tool",
+                  "sbom_root",
+                  "sbom_ref",
+                  "sbom_components",
+                  "sbom_purl",
+                  "sbom_identity",
+                  "sbom_license",
+                  "sbom_license_mismatch",
+                  "sbom_package_coverage",
+                  "sbom_dependencies",
+                  "sbom_dependency_ref",
+                  "sbom_dependency_coverage",
+                  "output_destination",
+              )),
+              ("runner", (
+                  "local_input_or_receipt_unavailable",
+              )),
+              )
+              for reason in reasons
+          }
+          PROJECTION_REASONS = {
+              "receipt_json",
+              "receipt_file",
+              "receipt_bound",
+              "receipt_shape",
+              "receipt_source",
+              "receipt_bounds",
+              "receipt_identity",
+              "receipt_authority",
+              "preview_status",
+              "scan_identity",
+              "preview_source_mismatch",
+              "manifest_binding",
+              "receipt_scope",
+              "scan_counts",
+              "scan_status",
+              "artifact_binding",
+              "projection_arguments",
+              "output_set",
+              "stdout_receipt_mismatch",
+              "runner_hold_envelope",
+              "projection_unavailable",
+          }
+          HOLD_FIELDS = {"status", "reason", *FALSE_FLAGS}
+
+
+          def runner_hold(data, rc):
+              if data.get("status") != "HOLD":
+                  return None
+              require(type(rc) is int and rc == 2 and set(data) == HOLD_FIELDS,
+                      "runner_hold_envelope")
+              require(all(data[key] is False for key in FALSE_FLAGS), "runner_hold_envelope")
+              reason = data["reason"]
+              require(type(reason) is str and reason in RUNNER_REASONS, "runner_hold_envelope")
+              return RUNNER_REASONS[reason], reason
+
+
+          def emit_hold(stage, reason):
+              if not (type(stage) is str and type(reason) is str and (
+                      RUNNER_REASONS.get(reason) == stage
+                      or (stage == "projection" and reason in PROJECTION_REASONS))):
+                  stage, reason = "projection", "projection_unavailable"
+              # No raw stdout, stderr, exception text, source paths or report contents.
+              message = f"ScanCode HOLD diagnostic ({stage}:{reason})."
+              print(message, file=sys.stderr)
+              summary = os.environ.get("GITHUB_STEP_SUMMARY")
+              if summary:
+                  try:
+                      with Path(summary).open("a", encoding="utf-8") as out:
+                          out.write(message + "\n")
+                  except (OSError, ValueError):
+                      pass
+              return 2
 
 
           class ReceiptHold(ValueError):
@@ -214,7 +354,10 @@ jobs:
 
 
           def decode(raw):
-              obj = json.loads(raw, object_pairs_hook=unique, parse_constant=bad_constant)
+              try:
+                  obj = json.loads(raw, object_pairs_hook=unique, parse_constant=bad_constant)
+              except (UnicodeError, json.JSONDecodeError):
+                  raise ReceiptHold("receipt_json") from None
               require(type(obj) is dict, "receipt_shape")
               return obj
 
@@ -312,34 +455,46 @@ jobs:
 
 
           def main(argv):
-              stage, repo, sha, rc, before_path, *rest = argv
               try:
+                  require(len(argv) >= 5, "projection_arguments")
+                  stage, repo, sha, rc, before_path, *rest = argv
+                  rc = int(rc)
                   if stage == "preview":
                       require(not rest, "projection_arguments")
-                      preview(decode(read(Path(before_path), 1024*1024)), repo, sha, int(rc))
+                      data = decode(read(Path(before_path), 1024*1024))
+                      diagnostic = runner_hold(data, rc)
+                      if diagnostic is not None:
+                          return emit_hold(*diagnostic)
+                      preview(data, repo, sha, rc)
                       return 0
                   require(stage == "final" and len(rest) == 2, "projection_arguments")
                   stdout_path, output_path = map(Path, rest)
+                  before = decode(read(Path(before_path), 1024*1024))
+                  preview(before, repo, sha, 0)
+                  stdout_data = decode(read(stdout_path, 1024*1024))
+                  diagnostic = runner_hold(stdout_data, rc)
+                  if diagnostic is not None:
+                      return emit_hold(*diagnostic)
                   require(output_path.is_dir() and not output_path.is_symlink()
                           and {p.name for p in output_path.iterdir()} ==
                           {"license.json", "cyclonedx.json", "source-manifest.json", "receipt.json"},
                           "output_set")
                   receipt_raw = read(output_path/"receipt.json", 1024*1024)
                   after = decode(receipt_raw)
-                  require(canonical(decode(read(stdout_path, 1024*1024))) == canonical(after),
-                          "stdout_receipt_mismatch")
+                  require(canonical(stdout_data) == canonical(after), "stdout_receipt_mismatch")
                   hashes = {name: digest(read(output_path/name, limit)) for name, limit in (
                       ("license.json", 48*1024*1024), ("cyclonedx.json", 48*1024*1024),
                       ("source-manifest.json", 4*1024*1024),
                   )}
-                  print(json.dumps(project(decode(read(Path(before_path), 1024*1024)), after,
-                                           repo, sha, int(rc), hashes, digest(receipt_raw)),
+                  print(json.dumps(project(before, after, repo, sha, rc, hashes, digest(receipt_raw)),
                                    sort_keys=True, ensure_ascii=True))
                   return 0
-              except ReceiptHold:
-                  return 2
-              except (OSError, ValueError, TypeError, KeyError, RecursionError):
-                  return 2
+              except ReceiptHold as error:
+                  reason = error.args[0] if len(error.args) == 1 else None
+                  return emit_hold("projection", reason)
+              except Exception:
+                  # Never format unexpected exception arguments or traceback into logs.
+                  return emit_hold("projection", "projection_unavailable")
 
 
           if __name__ == "__main__":
@@ -366,7 +521,7 @@ jobs:
             > "$scratch/scan.json" 2>"$scratch/scan.stderr" || scan_rc=$?
           python3 -I -B "$scratch/project.py" final "$GITHUB_REPOSITORY" "$GITHUB_SHA" \
             "$scan_rc" "$scratch/preview.json" "$scratch/scan.json" "$scratch/output" \
-            > "$scratch/sanitized.json" || hold receipt
+            > "$scratch/sanitized.json" || hold projection
           # The projection itself validates exit/status and rehashes the raw artifacts.
           # Job success means a scoped receipt was published, NEVER legal/security PASS.
           printf 'ScanCode receipt (review unknowns and alerts; not legal/security clearance):\n\n' >> "$GITHUB_STEP_SUMMARY"
