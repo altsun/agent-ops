@@ -1,5 +1,7 @@
 # Manual local ScanCode.io license and SBOM receipts
 
+> **28 Dec 2026 follow-up scope:** the owner explicitly authorized a narrowly bounded automatic ScanCode-only exception for five eligible public personal repositories on their default branch. See [hosted scope and receipt verification](../scancode-hosted/README.md). The local runner, guards, default-preview contract, and original #168 verification below remain unchanged and historical. The new reusable workflow is not a direct trigger or blanket scan authorization; excluded/private/fork/PR repositories and other scanners remain outside this exception. No uploaded raw reports, deployment, or mandatory merge check is authorized.
+
 **L3 scoped verification; manual only.** This is a local license-evidence and CycloneDX receipt runner for one exactly identified, separately authorized personal source commit. It is not a vulnerability scan, security/legal pass, automatic scanner, scheduled workflow, hosted service, or dependency-completeness attestation. OSV remains separate; no CodeRabbit/Snyk/OSV workflow is changed.
 
 ## Source and image identity
