@@ -128,6 +128,12 @@ class _Span:
     counter_errors: tuple[str, ...] = ()
 
 
+_SamplingChildEvidence = tuple[tuple[_Span, frozenset[str]], ...]
+_SamplingChildCache = dict[
+    tuple[str, str], tuple[_SamplingChildEvidence, str | None]
+]
+
+
 def _candidate_scope(span: _Span) -> frozenset[str]:
     """Prefer the canonical legacy attributes when that identity triple is present."""
     if _complete_legacy_identity(span):
@@ -405,6 +411,7 @@ def _attribution_spans(
     chain: list[_Span],
     children: dict[tuple[str, str], list[_Span]],
     parents: dict[tuple[str, str], _Span | None],
+    sampling_cache: _SamplingChildCache | None = None,
 ) -> list[tuple[_Span, frozenset[str]]]:
     """Return spans allowed to contribute identity, provider and model.
 
@@ -424,13 +431,29 @@ def _attribution_spans(
         if (span.name != _TRY_SPAN or span.trace_id is None
                 or span.span_id is None):
             continue
-        for child in children.get((span.trace_id, span.span_id), ()):
-            if child.name == _SAMPLING_SPAN:
+        key = (span.trace_id, span.span_id)
+        if sampling_cache is not None and key in sampling_cache:
+            evidence, diagnostic = sampling_cache[key]
+            if diagnostic is not None:
+                raise ValueError(diagnostic)
+        else:
+            collected: list[tuple[_Span, frozenset[str]]] = []
+            diagnostic = None
+            for child in children.get(key, ()):
+                if child.name != _SAMPLING_SPAN:
+                    continue
                 if (child.trace_id is not None and child.span_id is not None
                         and (child.trace_id, child.span_id) in parents
                         and parents[(child.trace_id, child.span_id)] is None):
-                    raise ValueError("ambiguous_otlp_span_identity")
-                related.append((child, _SAMPLING_CHILD_ATTRIBUTES))
+                    diagnostic = "ambiguous_otlp_span_identity"
+                    break
+                collected.append((child, _SAMPLING_CHILD_ATTRIBUTES))
+            evidence = tuple(collected)
+            if sampling_cache is not None:
+                sampling_cache[key] = (evidence, diagnostic)
+            if diagnostic is not None:
+                raise ValueError(diagnostic)
+        related.extend(evidence)
     return related
 
 
@@ -501,6 +524,7 @@ def _declared_attribution_candidates(
     parents: dict[tuple[str, str], _Span | None],
     children: dict[tuple[str, str], list[_Span]],
     declared_sessions: set[str],
+    sampling_cache: _SamplingChildCache | None = None,
 ) -> dict[int, str | None]:
     """Identify partial candidates whose permitted chain names a declared session."""
     if not declared_sessions:
@@ -592,7 +616,7 @@ def _declared_attribution_candidates(
                     _native_correlation_chain(chain)
                     if needs_native_identity else chain)
                 related_prefix = _attribution_spans(
-                    record, prefix_chain, children, parents)
+                    record, prefix_chain, children, parents, sampling_cache)
                 prefix_session = _field(
                     related_prefix, IDENTITY_ALIASES["session"])
                 if has_declared_session(related_prefix):
@@ -631,7 +655,8 @@ def _declared_attribution_candidates(
                 continue
             if needs_native_identity:
                 chain = _native_correlation_chain(chain)
-            related = _attribution_spans(record, chain, children, parents)
+            related = _attribution_spans(
+                record, chain, children, parents, sampling_cache)
             _field(related, IDENTITY_ALIASES["session"])
         except ValueError as error:
             result[id(record)] = str(error)
@@ -684,9 +709,10 @@ def _collect_otlp(
                 ))
     parents = _span_parents(records)
     children = _children(records)
+    sampling_cache: _SamplingChildCache = {}
     declared_sessions = set(otlp_authority or ()) | set(hook_authority or ())
     declared_candidates = _declared_attribution_candidates(
-        records, parents, children, declared_sessions)
+        records, parents, children, declared_sessions, sampling_cache)
     accepted: list[Observation] = []
     skipped = incomplete = quarantined_excluded = 0
     quarantined_sessions: set[str] = set()
@@ -828,7 +854,8 @@ def _collect_otlp(
                             raise ValueError(counter_error)
                         skipped += 1
                         continue
-                related = _attribution_spans(span, chain, children, parents)
+                related = _attribution_spans(
+                    span, chain, children, parents, sampling_cache)
                 values = {name: _field(related, aliases)
                           for name, aliases in IDENTITY_ALIASES.items()}
                 provider = _field(related, PROVIDER_ATTRIBUTES)
