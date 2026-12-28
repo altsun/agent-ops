@@ -337,7 +337,16 @@ def validate_reports(license_raw,bom_raw,manifest):
     refs = {text_field(root_component,"bom-ref","sbom_ref")}
     components = {}
     sbom_unknown = 0
-    for c in list_field(bom,"components","sbom_components"):
+    # This pinned exporter omits the component array when no package was
+    # discovered. Accept that one representation only after the report's
+    # package list has been independently validated above. Null or malformed
+    # arrays remain HOLD; exact component and dependency coverage still apply.
+    if "components" not in bom:
+        require(not packages,"sbom_components")
+        component_rows = []
+    else:
+        component_rows = list_field(bom,"components","sbom_components")
+    for c in component_rows:
         require(type(c) is dict,"sbom_components")
         purl = text_field(c,"purl","sbom_purl")
         ref = text_field(c,"bom-ref","sbom_ref")
