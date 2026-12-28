@@ -1,0 +1,420 @@
+#!/usr/bin/env python3
+"""Offline finite oracle for exact reusable workflow gate, projection and wiring."""
+from copy import deepcopy
+from hashlib import sha256
+from itertools import product
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import types
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+WORKFLOW = ROOT / ".github/workflows/scancode-license-receipt.yml"
+CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+RUNNER_SHA = "3ed63a542d6690522f759a8c5f4a240a244da6f9"
+RUNNER_BLOB = "4c33555cb8f431cffdfe7a215ad79fc556430c65"
+IMAGE = "ghcr.io/aboutcode-org/scancode.io@sha256:dd342bf85034c1c273ab3796de7504121ac4e6ab050059b13ef38433ab1ed024"
+MANIFEST = "sha256:3713bfe86a7f0ca6c6d4d26475b30c4abe259e08cc3ea607a485126e1a6210a3"
+ID = "sha256:543f82a6970dcf42dc054df5048fe4234f107e14285b3f797e680bedbc10f27a"
+REPOS = {"altsun/cv-studio", "altsun/retry-policy-core", "altsun/trolailamnguoi-mirror",
+         "altsun/phi-calculator", "altsun/forklens"}
+REPO = "altsun/forklens"
+SHA = "a"*40
+FALSE = ("security_pass", "legal_compliance_pass", "dependency_completeness_verified",
+         "vulnerabilities_scanned", "remote_source_authenticated", "upload_performed",
+         "actual_repo_scan_authorized_by_receipt", "spdx_syntax_verified")
+
+
+def check(ok, reason="verification invariant"):
+    if not ok:
+        raise AssertionError(reason)
+
+
+def parse(text):
+    # BaseLoader avoids YAML 1.1 converting the workflow key "on" to True.
+    return yaml.load(text, Loader=yaml.BaseLoader)
+
+
+def extract(script, label):
+    start, end = "# BEGIN_"+label, "# END_"+label
+    check(script.count(start)==script.count(end)==1, label)
+    return script.split(start,1)[1].split(end,1)[0].strip("\n")+"\n"
+
+
+def verify_wiring(text):
+    w = parse(text)
+    check(set(w)=={"name","on","permissions","concurrency","jobs"},"top-level scope")
+    check(w["on"]=={"workflow_call":""},"reusable only, no inputs/secrets")
+    check(w["permissions"]=={"contents":"read"},"permissions")
+    check(w["concurrency"]=={"group":"public-scancode-license-${{ github.repository }}-${{ github.ref }}",
+                             "cancel-in-progress":"true"},"concurrency")
+    check(set(w["jobs"])=={"scan"},"single job")
+    j=w["jobs"]["scan"]
+    check(set(j)=={"if","runs-on","timeout-minutes","permissions","steps"},"job scope")
+    check(j["runs-on"]=="ubuntu-latest" and j["timeout-minutes"]=="14"
+          and j["permissions"]=={"contents":"read"},"job constraints")
+    check(j["if"]=="${{ github.repository_owner == 'altsun' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}",
+          "coarse scope")
+    s=j["steps"]
+    check(len(s)==4 and set(s[0])=={"name","shell","run"} and s[0]["shell"]=="bash",
+          "gate first")
+    common={"fetch-depth":"1","persist-credentials":"false","submodules":"false","lfs":"false"}
+    expected=[{**common,"repository":"${{ github.repository }}","ref":"${{ github.sha }}","path":"scan-source"},
+              {**common,"repository":"altsun/agent-ops","ref":RUNNER_SHA,"path":"trusted-scancode-runner"}]
+    for step,expect in zip(s[1:3],expected):
+        check(set(step)=={"name","uses","with"} and step["uses"]==CHECKOUT
+              and step["with"]==expect,"immutable exact checkout")
+    check(set(s[3])=={"name","shell","run"} and s[3]["shell"]=="bash","scan shell")
+    gate,shell=s[0]["run"],s[3]["run"]
+    check("${{" not in gate and "${{" not in shell,"no interpolation in shell")
+    # Pipeline wiring assertions over the actual shell, no Docker/Git invocation.
+    invariants=[
+        'scratch=$(mktemp -d "$RUNNER_TEMP/scancode-hosted.XXXXXX")',
+        'trap \'rm -rf -- "$scratch"\' EXIT',
+        'if [[ "$scratch" == "$workspace" || "$scratch" == "$workspace/"* ]]',
+        'source_checkout="$workspace/scan-source"',
+        'runner_checkout="$workspace/trusted-scancode-runner"',
+        'runner="$runner_checkout/scripts/report-scancode-license.py"',
+        'rev-parse HEAD 2>/dev/null)" == "$GITHUB_SHA"',
+        'rev-parse HEAD 2>/dev/null)" == '+RUNNER_SHA,
+        'hash-object --no-filters "$runner" 2>/dev/null)" == '+RUNNER_BLOB,
+        'python3 -I -B "$runner" --repository "$GITHUB_REPOSITORY"',
+        '> "$scratch/preview.json" 2>"$scratch/preview.stderr" || preview_rc=$?',
+        'python3 -I -B "$scratch/project.py" preview',
+        '"$preview_rc" "$scratch/preview.json" || hold preview',
+        "image='"+IMAGE+"'",
+        'docker pull --platform linux/amd64 "$image" > "$scratch/pull.log" 2>&1 || hold image_acquisition',
+        'scan_rc=0',
+        '--execute-local --confirm-sha "$GITHUB_SHA" --output-dir "$scratch/output"',
+        '> "$scratch/scan.json" 2>"$scratch/scan.stderr" || scan_rc=$?',
+        'python3 -I -B "$scratch/project.py" final',
+        '"$scan_rc" "$scratch/preview.json" "$scratch/scan.json" "$scratch/output"',
+        '> "$scratch/sanitized.json" || hold receipt',
+        'cat "$scratch/sanitized.json" >> "$GITHUB_STEP_SUMMARY"',
+    ]
+    positions=[shell.find(x) for x in invariants]
+    check(all(p>=0 for p in positions) and positions==sorted(positions),"ordered guarded wiring")
+    check(shell.count("docker pull ")==1 and shell.count("--execute-local")==1
+          and shell.count('python3 -I -B "$runner"')==2,"bounded invocations")
+    check(shell.count('cat "$scratch/sanitized.json"')==2
+          and re.findall(r"(?m)^cat .+$",shell)==[
+              'cat > "$scratch/project.py" <<\'PY\'',
+              'cat "$scratch/sanitized.json" >> "$GITHUB_STEP_SUMMARY"',
+              'cat "$scratch/sanitized.json"'],"no raw publication")
+    check(not any(x in shell for x in ("actions/upload-artifact","docker login","git push",
+                                       "curl ","wget ","npm ","pip install","secrets.")),
+          "no extra acquisition/deploy/upload")
+    check(gate.startswith("python3 -I -B - <<'PY'\n"),"actual inline gate")
+    return extract(gate,"SCOPE_GATE"),extract(shell,"RECEIPT_PROJECTION"),gate,shell
+
+
+def module(code):
+    m=types.ModuleType("workflow_inline")
+    exec(compile(code,"workflow_inline.py","exec"),m.__dict__)
+    return m
+
+
+def reason(fn):
+    try:
+        fn()
+    except ValueError as error:
+        return str(error)
+    return "PASS"
+
+
+def event(kind,repo=REPO):
+    env={"GITHUB_EVENT_NAME":kind,"GITHUB_REPOSITORY":repo,"GITHUB_REPOSITORY_OWNER":"altsun",
+         "GITHUB_REF":"refs/heads/main","GITHUB_REF_TYPE":"branch","GITHUB_SHA":SHA}
+    e={"repository":{"full_name":repo,"owner":{"login":"altsun"},"private":False,
+                     "archived":False,"disabled":False,"fork":False,
+                     "visibility":"public","default_branch":"main"}}
+    if kind=="push": e.update(ref="refs/heads/main",after=SHA,deleted=False)
+    else: e.update(ref="main",inputs=None)
+    return env,e
+
+
+def gate_world(kind,bits):
+    env,e=event(kind)
+    if not bits[0]: env["GITHUB_EVENT_NAME"]="pull_request"
+    if not bits[1]: env["GITHUB_REPOSITORY"]=e["repository"]["full_name"]="altsun/dependency-updater"
+    if not bits[2]: e["repository"]["private"]=None
+    if not bits[3]: e["repository"]["archived"]=True
+    if not bits[4]: e["repository"]["fork"]=True
+    if not bits[5]: env["GITHUB_REF"]="refs/heads/feature"
+    if not bits[6]: e["repository"]["owner"]["login"]="external"
+    if not bits[7]:
+        if kind=="push": e["after"]="b"*40
+        else: e["inputs"]={"source":"arbitrary"}
+    return env,e
+
+
+def fixtures(review=False):
+    manifest=b'{"synthetic":"manifest"}\n'
+    license_raw=b'{"synthetic":"license"}\n'
+    bom=b'{"synthetic":"cyclonedx"}\n'
+    hashes={"source-manifest.json":sha256(manifest).hexdigest(),
+            "license.json":sha256(license_raw).hexdigest(),"cyclonedx.json":sha256(bom).hexdigest()}
+    common={"repository":REPO,"source_commit":SHA,"source_tree":"b"*40,
+            "source_snapshot_sha256":hashes["source-manifest.json"],"files":4,"source_bytes":100,
+            "image":IMAGE,"platform_manifest":MANIFEST,"origin_matches_declaration":True,
+            "remote_ownership_authenticated":False,**{k:False for k in FALSE}}
+    before={**common,"status":"PREVIEW_ONLY","mode":"preview","scanner_invocations":0}
+    after={**common,"mode":"manual-local","local_image_id":ID,"source_manifest_sha256":hashes["source-manifest.json"],
+           "license_expression_classification":"opaque_marker_heuristic","purl_structure_scope":"conservative_versioned_subset",
+           "verified_files":4,"declared_packages":1,"sbom_components":1,"unknown_file_licenses":1 if review else 0,
+           "unknown_package_licenses":0,"unknown_sbom_licenses":0,"license_alerts":0,
+           "status":"REVIEW_REQUIRED" if review else "SCOPED_RECEIPT_VALIDATED",
+           "license_json_sha256":hashes["license.json"],"cyclonedx_json_sha256":hashes["cyclonedx.json"],
+           "untrusted_extra":"DO_NOT_PUBLISH_SYNTHETIC"}
+    return before,after,(2 if review else 0),hashes,{"license.json":license_raw,"cyclonedx.json":bom,
+                                                   "source-manifest.json":manifest}
+
+
+def receipt_world(review,bits):
+    before,after,rc,hashes,_=fixtures(review)
+    if not bits[0]: before["status"]="HOLD"
+    if not bits[1]: after["source_commit"]="c"*40
+    if not bits[2]: after["source_tree"]="c"*40
+    if not bits[3]: after["security_pass"]=True
+    if not bits[4]: after["local_image_id"]="different"
+    if not bits[5]: after["verified_files"]=3
+    if not bits[6]: rc=0 if review else 2
+    if not bits[7]: hashes["license.json"]="d"*64
+    return before,after,rc,hashes
+
+
+def mutated(code,old,new):
+    check(code.count(old)==1,old)
+    return module(code.replace(old,new))
+
+
+def cli_result(script,args,env=None):
+    return subprocess.run([sys.executable,"-I","-B",str(script),*args],
+                          env=env,capture_output=True,check=False,timeout=20)
+
+
+def main():
+    raw=WORKFLOW.read_text(encoding="utf-8")
+    gate_code,project_code,gate_shell,scan_shell=verify_wiring(raw)
+    gate,proj=module(gate_code),module(project_code)
+    check(gate.ALLOWED==REPOS)
+    gate_worlds=gate_positive=gate_fp=gate_fn=0
+    for event_name in ("push","workflow_dispatch"):
+        for bits in product((False,True),repeat=8):
+            env,payload=gate_world(event_name,bits)
+            expected=all(bits)
+            seen=reason(lambda:gate.evaluate(env,payload))=="PASS"
+            gate_fp+=int(seen and not expected); gate_fn+=int(expected and not seen)
+            gate_positive+=int(seen);gate_worlds+=1
+    check((gate_worlds,gate_positive,gate_fp,gate_fn)==(512,2,0,0))
+    for r in REPOS:
+        for kind in ("push","workflow_dispatch"):
+            check(gate.evaluate(*event(kind,r)))
+    env,payload=event("workflow_dispatch");payload["ref"]="refs/heads/main";payload["inputs"]={}
+    check(gate.evaluate(env,payload))
+    env,payload=event("push");payload["repository"].pop("visibility")
+    check(gate.evaluate(env,payload),"typed private false sufficient when visibility absent")
+    gate_controls=0
+    for key, value in [("private",True),("private",None),("private",0),("private","false"),
+                        ("archived",None),("disabled",True),("fork",True),("visibility",None)]:
+        env,payload=event("push");payload["repository"][key]=value
+        check(reason(lambda:gate.evaluate(env,payload))=="public_active_only")
+        gate_controls+=1
+    for key in ("private","archived","disabled","fork"):
+        env,payload=event("push");payload["repository"].pop(key)
+        check(reason(lambda:gate.evaluate(env,payload))=="public_active_only")
+        gate_controls+=1
+    for r in ("altsun/dependency-updater","altsun/agent-ops","altsun/relationships",
+              "altsun/manga-reader","altsun/manga-translator","external/forklens"):
+        check(reason(lambda:gate.evaluate(*event("push",r)))=="repository")
+        gate_controls+=1
+    for kind in ("schedule","pull_request","pull_request_target","workflow_run","repository_dispatch"):
+        env,payload=event("push");env["GITHUB_EVENT_NAME"]=kind
+        check(reason(lambda:gate.evaluate(env,payload))=="event");gate_controls+=1
+    controls=[
+        ("event_repository",lambda e,p:p["repository"].update(full_name="external/forklens")),
+        ("event_repository",lambda e,p:p["repository"].pop("owner")),
+        ("default_branch",lambda e,p:p["repository"].update(default_branch="fork-main")),
+        ("default_branch",lambda e,p:e.update(GITHUB_REF_TYPE="tag")),
+        ("default_branch",lambda e,p:e.update(GITHUB_REF="refs/tags/main")),
+        ("source_sha",lambda e,p:e.update(GITHUB_SHA="0"*40)),
+        ("source_sha",lambda e,p:e.update(GITHUB_SHA="main")),
+        ("push_binding",lambda e,p:p.update(after="c"*40)),
+        ("push_binding",lambda e,p:p.update(deleted=True)),
+        ("push_binding",lambda e,p:p.pop("deleted")),
+    ]
+    for expected,alter in controls:
+        env,payload=event("push");alter(env,payload)
+        check(reason(lambda:gate.evaluate(env,payload))==expected);gate_controls+=1
+    for alter in (lambda p:p.update(inputs={"sha":"attacker"}),lambda p:p.pop("inputs"),
+                  lambda p:p.update(ref="feature"),lambda p:p.update(inputs=[])):
+        env,payload=event("workflow_dispatch");alter(payload)
+        check(reason(lambda:gate.evaluate(env,payload))=="dispatch_binding");gate_controls+=1
+
+    proj_worlds=proj_positive=proj_fp=proj_fn=0
+    for review in (False,True):
+        for bits in product((False,True),repeat=8):
+            before,after,rc,hashes=receipt_world(review,bits)
+            expected=all(bits)
+            seen=reason(lambda:proj.project(before,after,REPO,SHA,rc,hashes,"e"*64))=="PASS"
+            proj_fp+=int(seen and not expected);proj_fn+=int(expected and not seen)
+            proj_positive+=int(seen);proj_worlds+=1
+    check((proj_worlds,proj_positive,proj_fp,proj_fn)==(512,2,0,0))
+    projection_controls=0
+    for key in FALSE:
+        before,after,rc,hashes,_=fixtures()
+        after[key]=True
+        check(reason(lambda:proj.project(before,after,REPO,SHA,rc,hashes,"e"*64))=="receipt_authority")
+        projection_controls+=1
+    for i,expected in enumerate(("preview_status","receipt_source","preview_source_mismatch","receipt_authority",
+                                  "scan_identity","scan_counts","scan_status","artifact_binding")):
+        bits=[True]*8;bits[i]=False
+        before,after,rc,hashes=receipt_world(False,bits)
+        check(reason(lambda:proj.project(before,after,REPO,SHA,rc,hashes,"e"*64))==expected)
+        projection_controls+=1
+    for alter,expected in [
+        (lambda x:x.update(unknown_file_licenses=5),"scan_counts"),
+        (lambda x:x.update(declared_packages=True),"scan_counts"),
+        (lambda x:x.pop("spdx_syntax_verified"),"receipt_authority"),
+        (lambda x:x.update(source_manifest_sha256="f"*64),"manifest_binding"),
+        (lambda x:x.update(status="PASS"),"scan_status"),
+        (lambda x:x.update(license_expression_classification="verified_spdx"),"receipt_scope"),
+    ]:
+        before,after,rc,hashes,_=fixtures()
+        alter(after)
+        check(reason(lambda:proj.project(before,after,REPO,SHA,rc,hashes,"e"*64))==expected)
+        projection_controls+=1
+
+    killed=0
+    gate_mutants=[
+        ('meta.get("private") is False',"True",lambda e,p:p["repository"].update(private=True)),
+        ("repo in ALLOWED","True",lambda e,p:(e.update(GITHUB_REPOSITORY="altsun/dependency-updater"),
+                                             p["repository"].update(full_name="altsun/dependency-updater"))),
+        ('payload.get("after") == sha',"True",lambda e,p:p.update(after="c"*40)),
+        ('meta.get("default_branch") == "main"',"True",lambda e,p:p["repository"].update(default_branch="feature")),
+    ]
+    for old,new,alter in gate_mutants:
+        env,payload=event("push");alter(env,payload)
+        check(reason(lambda:gate.evaluate(env,payload))!="PASS")
+        check(reason(lambda:mutated(gate_code,old,new).evaluate(env,payload))=="PASS",old)
+        killed+=1
+    for old,new,i in [
+        ('all(data.get(key) is False for key in FALSE_FLAGS)',"True",3),
+        ('after["verified_files"] == after["files"]',"True",5),
+        ('rc == (2 if needs_review else 0)',"True",6),
+        ('artifacts == expected',"True",7),
+    ]:
+        bits=[True]*8;bits[i]=False
+        before,after,rc,hashes=receipt_world(False,bits)
+        check(reason(lambda:proj.project(before,after,REPO,SHA,rc,hashes,"e"*64))!="PASS")
+        check(reason(lambda:mutated(project_code,old,new).project(before,after,REPO,SHA,rc,hashes,"e"*64))=="PASS",old)
+        killed+=1
+    wiring_mutants=[
+        ("  workflow_call:","  push:"),
+        ('ref: ${{ github.sha }}','ref: main'),
+        ('  contents: read','  contents: write'),
+        ('"$preview_rc" "$scratch/preview.json" || hold preview',
+         '"$preview_rc" "$scratch/preview.json" || true'),
+        ('cat "$scratch/sanitized.json" >> "$GITHUB_STEP_SUMMARY"',
+         'cat "$scratch/scan.json" >> "$GITHUB_STEP_SUMMARY"'),
+        ('docker pull --platform linux/amd64 "$image"','docker pull --platform linux/amd64 latest'),
+    ]
+    for old,new in wiring_mutants:
+        check(old in raw)
+        try: verify_wiring(raw.replace(old,new,1))
+        except AssertionError: killed+=1
+        else: raise AssertionError("wiring mutant survived")
+
+    # Execute the actual inline Python entry points with disposable synthetic
+    # event and receipt files. Never execute workflow shell, GitHub or Docker.
+    with tempfile.TemporaryDirectory(prefix="synthetic-hosted-scancode-") as temp:
+        root=Path(temp)
+        gate_file=root/"gate.py";gate_file.write_text(gate_code,encoding="utf-8")
+        project_file=root/"project.py";project_file.write_text(project_code,encoding="utf-8")
+        actual_gate=[]
+        for kind,valid in (("push",True),("workflow_dispatch",True),("push",False)):
+            env,payload=event(kind)
+            if not valid: payload["repository"]["private"]=None
+            path=root/"event.json";path.write_text(json.dumps(payload),encoding="utf-8")
+            all_env={**os.environ,**env,"GITHUB_EVENT_PATH":str(path),
+                     "GITHUB_STEP_SUMMARY":str(root/"summary")}
+            r=cli_result(gate_file,[],all_env)
+            check(r.returncode==(0 if valid else 2) and not r.stderr)
+            actual_gate.append(r.returncode)
+        actual_projection=[]
+        typed_alias_controls=0
+        typed_alias_mutant_exits=[]
+        alias_old="canonical(decode(read(stdout_path, 1024*1024))) == canonical(after)"
+        check(project_code.count(alias_old)==1)
+        alias_mutant=root/"projection-alias-mutant.py"
+        alias_mutant.write_text(project_code.replace(alias_old,"decode(read(stdout_path, 1024*1024)) == after"),encoding="utf-8")
+        for review in (False,True):
+            before,after,rc,hashes,artifacts=fixtures(review)
+            pre=root/"preview.json";pre.write_text(json.dumps(before),encoding="utf-8")
+            stdout=root/"stdout.json";stdout.write_text(json.dumps(after),encoding="utf-8")
+            output=root/"output";output.mkdir(exist_ok=True)
+            for name,content in artifacts.items(): (output/name).write_bytes(content)
+            (output/"receipt.json").write_text(json.dumps(after),encoding="utf-8")
+            r=cli_result(project_file,["preview",REPO,SHA,"0",str(pre)])
+            check(r.returncode==0 and not r.stdout and not r.stderr);actual_projection.append(r.returncode)
+            argv=["final",REPO,SHA,str(rc),str(pre),str(stdout),str(output)]
+            r=cli_result(project_file,argv)
+            check(r.returncode==0 and not r.stderr and b"DO_NOT_PUBLISH_SYNTHETIC" not in r.stdout)
+            projected=json.loads(r.stdout)
+            check(projected["status"]==after["status"] and projected["receipt_sha256"]==
+                  sha256((output/"receipt.json").read_bytes()).hexdigest())
+            check("untrusted_extra" not in projected and all(projected[k] is False for k in FALSE))
+            check(set(projected)=={"status","source_commit","source_tree","source_manifest_sha256",
+                                  "source_bytes","files","verified_files","declared_packages","sbom_components",
+                                  "unknown_file_licenses","unknown_package_licenses","unknown_sbom_licenses",
+                                  "license_alerts","license_json_sha256","cyclonedx_json_sha256","receipt_sha256",
+                                  "image","platform_manifest","license_expression_classification",
+                                  "purl_structure_scope",*FALSE})
+            actual_projection.append(r.returncode)
+            # independently changed raw bytes, wrong stdout, unexpected output file
+            (output/"license.json").write_bytes(b"changed")
+            r=cli_result(project_file,argv);check(r.returncode==2 and not r.stdout);actual_projection.append(2)
+            (output/"license.json").write_bytes(artifacts["license.json"])
+            stdout.write_text(json.dumps({**after,"unexpected":1}),encoding="utf-8")
+            r=cli_result(project_file,argv);check(r.returncode==2 and not r.stdout);actual_projection.append(2)
+            for key,value in (("declared_packages",True),("source_bytes",100.0),("security_pass",0)):
+                # Ordinary Python dictionary equality treats these types as equal.
+                aliased={**after,key:value}
+                check(aliased==after and type(aliased[key]) is not type(after[key]))
+                stdout.write_text(json.dumps(aliased),encoding="utf-8")
+                r=cli_result(project_file,argv)
+                check(r.returncode==2 and not r.stdout,"typed stdout alias")
+                actual_projection.append(2);typed_alias_controls+=1
+                if key=="declared_packages":
+                    r=cli_result(alias_mutant,argv)
+                    check(r.returncode==0 and json.loads(r.stdout)["status"]==after["status"],"alias mutant")
+                    typed_alias_mutant_exits.append(r.returncode)
+            stdout.write_text(json.dumps(after),encoding="utf-8")
+            (output/"extra").write_bytes(b"synthetic")
+            r=cli_result(project_file,argv);check(r.returncode==2 and not r.stdout);actual_projection.append(2)
+            (output/"extra").unlink()
+        check(typed_alias_controls==6 and typed_alias_mutant_exits==[0,0])
+        killed+=1
+        bash=shutil.which("bash") if sys.platform!="win32" else None
+        if bash is not None:
+            for script in (gate_shell,scan_shell):
+                r=subprocess.run([bash,"-n"],input=script.encode(),capture_output=True,check=False)
+                check(r.returncode==0,r.stderr)
+    print(json.dumps({"gate_worlds":gate_worlds,"gate_admitted":gate_positive,"gate_fp":gate_fp,"gate_fn":gate_fn,
+                      "projection_worlds":proj_worlds,"projection_admitted":proj_positive,"projection_fp":proj_fp,
+                      "projection_fn":proj_fn,"gate_reason_controls":gate_controls,
+                      "projection_reason_controls":projection_controls,"mutants":killed,
+                      "actual_gate_cli_exits":actual_gate,"actual_projection_cli_exits":actual_projection,
+                      "typed_alias_cli_controls":typed_alias_controls,"typed_alias_mutant_cli_exits":typed_alias_mutant_exits,
+                      "bash_syntax_checked":bash is not None,"docker_invocations":0,"hosted_runs":0},sort_keys=True))
+
+
+if __name__=="__main__":
+    main()

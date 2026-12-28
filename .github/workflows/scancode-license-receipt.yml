@@ -1,0 +1,376 @@
+name: ScanCode license receipt (reusable)
+
+# Intentionally no direct trigger in Agent Ops. Consumers pin this workflow by SHA.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-scancode-license-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    # Coarse rejection only. Strict typed scope gate runs before either checkout.
+    if: ${{ github.repository_owner == 'altsun' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    permissions:
+      contents: read
+    steps:
+      - name: Verify exact owned public default-branch event
+        shell: bash
+        run: |
+          python3 -I -B - <<'PY'
+          # BEGIN_SCOPE_GATE
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import sys
+
+          ALLOWED = {
+              "altsun/cv-studio",
+              "altsun/retry-policy-core",
+              "altsun/trolailamnguoi-mirror",
+              "altsun/phi-calculator",
+              "altsun/forklens",
+          }
+          SHA = re.compile(r"[0-9a-f]{40}\Z")
+
+
+          class ScopeHold(ValueError):
+              pass
+
+
+          def require(ok, reason):
+              if not ok:
+                  raise ScopeHold(reason)
+
+
+          def unique(items):
+              result = {}
+              for k, v in items:
+                  require(k not in result, "event_json")
+                  result[k] = v
+              return result
+
+
+          def bad_constant(_):
+              raise ScopeHold("event_json")
+
+
+          def evaluate(env, payload):
+              event = env.get("GITHUB_EVENT_NAME")
+              repo = env.get("GITHUB_REPOSITORY")
+              sha = env.get("GITHUB_SHA")
+              require(event in ("push", "workflow_dispatch"), "event")
+              require(repo in ALLOWED and env.get("GITHUB_REPOSITORY_OWNER") == "altsun",
+                      "repository")
+              require(type(payload) is dict and type(payload.get("repository")) is dict,
+                      "event_repository")
+              meta = payload["repository"]
+              require(meta.get("full_name") == repo and type(meta.get("owner")) is dict
+                      and meta["owner"].get("login") == "altsun", "event_repository")
+              require(meta.get("private") is False and meta.get("archived") is False
+                      and meta.get("disabled") is False and meta.get("fork") is False
+                      and meta.get("visibility", "public") == "public", "public_active_only")
+              require(meta.get("default_branch") == "main"
+                      and env.get("GITHUB_REF") == "refs/heads/main"
+                      and env.get("GITHUB_REF_TYPE") == "branch", "default_branch")
+              require(type(sha) is str and SHA.fullmatch(sha) is not None and sha != "0"*40,
+                      "source_sha")
+              if event == "push":
+                  require(payload.get("ref") == "refs/heads/main" and payload.get("after") == sha
+                          and payload.get("deleted") is False, "push_binding")
+              else:
+                  require(payload.get("ref") in ("main", "refs/heads/main")
+                          and "inputs" in payload and (payload["inputs"] is None
+                              or (type(payload["inputs"]) is dict and not payload["inputs"])), "dispatch_binding")
+              return True
+
+
+          def main():
+              try:
+                  with Path(os.environ["GITHUB_EVENT_PATH"]).open("rb") as stream:
+                      raw = stream.read(4*1024*1024+1)
+                  require(0 < len(raw) <= 4*1024*1024, "event_bound")
+                  payload = json.loads(raw, object_pairs_hook=unique, parse_constant=bad_constant)
+                  evaluate(os.environ, payload)
+              except ScopeHold as error:
+                  message = "ScanCode HOLD: scope gate (" + str(error) + ")"
+                  print(message)
+                  with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as out:
+                      out.write(message + "\n")
+                  return 2
+              except (OSError, ValueError, TypeError, KeyError, RecursionError):
+                  print("ScanCode HOLD: unavailable event")
+                  return 2
+              print("ScanCode scope gate accepted; exact source preview required.")
+              return 0
+
+
+          if __name__ == "__main__":
+              sys.exit(main())
+          # END_SCOPE_GATE
+          PY
+      - name: Acquire exact caller source commit (never execute its code)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.sha }}
+          path: scan-source
+          fetch-depth: 1
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Acquire separately pinned reviewed runner
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: altsun/agent-ops
+          ref: 3ed63a542d6690522f759a8c5f4a240a244da6f9
+          path: trusted-scancode-runner
+          fetch-depth: 1
+          persist-credentials: false
+          submodules: false
+          lfs: false
+      - name: Preview, acquire pinned image, validate and publish summary only
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          hold() {
+            printf 'ScanCode HOLD (%s): no validated receipt.\n' "$1" >> "$GITHUB_STEP_SUMMARY"
+            printf 'ScanCode HOLD (%s).\n' "$1"
+            exit 2
+          }
+          scratch=$(mktemp -d "$RUNNER_TEMP/scancode-hosted.XXXXXX") || hold scratch
+          trap 'rm -rf -- "$scratch"' EXIT
+          workspace=$(realpath "$GITHUB_WORKSPACE") || hold workspace
+          scratch=$(realpath "$scratch") || hold scratch
+          if [[ "$scratch" == "$workspace" || "$scratch" == "$workspace/"* ]]; then
+            hold scratch_location
+          fi
+          source_checkout="$workspace/scan-source"
+          runner_checkout="$workspace/trusted-scancode-runner"
+          runner="$runner_checkout/scripts/report-scancode-license.py"
+          [[ "$(git -C "$source_checkout" rev-parse HEAD 2>/dev/null)" == "$GITHUB_SHA" ]] || hold source_checkout
+          [[ "$(git -C "$runner_checkout" rev-parse HEAD 2>/dev/null)" == 3ed63a542d6690522f759a8c5f4a240a244da6f9 ]] || hold runner_checkout
+          [[ "$(git -C "$runner_checkout" hash-object --no-filters "$runner" 2>/dev/null)" == 4c33555cb8f431cffdfe7a215ad79fc556430c65 ]] || hold runner_blob
+
+          cat > "$scratch/project.py" <<'PY'
+          # BEGIN_RECEIPT_PROJECTION
+          import hashlib
+          import json
+          from pathlib import Path
+          import re
+          import sys
+
+          IMAGE = "ghcr.io/aboutcode-org/scancode.io@sha256:dd342bf85034c1c273ab3796de7504121ac4e6ab050059b13ef38433ab1ed024"
+          MANIFEST = "sha256:3713bfe86a7f0ca6c6d4d26475b30c4abe259e08cc3ea607a485126e1a6210a3"
+          IMAGE_ID = "sha256:543f82a6970dcf42dc054df5048fe4234f107e14285b3f797e680bedbc10f27a"
+          SHA = re.compile(r"[0-9a-f]{40}\Z")
+          HASH = re.compile(r"[0-9a-f]{64}\Z")
+          FALSE_FLAGS = (
+              "security_pass", "legal_compliance_pass", "dependency_completeness_verified",
+              "vulnerabilities_scanned", "remote_source_authenticated", "upload_performed",
+              "actual_repo_scan_authorized_by_receipt", "spdx_syntax_verified",
+          )
+          COUNTS = (
+              "verified_files", "declared_packages", "sbom_components", "unknown_file_licenses",
+              "unknown_package_licenses", "unknown_sbom_licenses", "license_alerts",
+          )
+
+
+          class ReceiptHold(ValueError):
+              pass
+
+
+          def require(ok, reason):
+              if not ok:
+                  raise ReceiptHold(reason)
+
+
+          def unique(items):
+              obj = {}
+              for k, v in items:
+                  require(k not in obj, "receipt_json")
+                  obj[k] = v
+              return obj
+
+
+          def bad_constant(_):
+              raise ReceiptHold("receipt_json")
+
+
+          def read(path, cap):
+              require(path.is_file() and not path.is_symlink(), "receipt_file")
+              with path.open("rb") as stream:
+                  raw = stream.read(cap+1)
+              require(0 < len(raw) <= cap, "receipt_bound")
+              return raw
+
+
+          def decode(raw):
+              obj = json.loads(raw, object_pairs_hook=unique, parse_constant=bad_constant)
+              require(type(obj) is dict, "receipt_shape")
+              return obj
+
+
+          def canonical(obj):
+              # Compare JSON types as well as values: ordinary Python equality aliases
+              # booleans, integers and floats. Different formatting is allowed, not types.
+              return json.dumps(obj, sort_keys=True, separators=(",", ":"),
+                                ensure_ascii=True, allow_nan=False)
+
+
+          def digest(raw):
+              return hashlib.sha256(raw).hexdigest()
+
+
+          def good_hash(value, pattern=HASH):
+              return (type(value) is str and pattern.fullmatch(value) is not None
+                      and any(c != "0" for c in value))
+
+
+          def count(value, bound):
+              return type(value) is int and 0 <= value <= bound
+
+
+          def common(data, repo, sha):
+              require(type(data) is dict and data.get("repository") == repo
+                      and data.get("source_commit") == sha and good_hash(sha, SHA), "receipt_source")
+              require(good_hash(data.get("source_tree"), SHA)
+                      and good_hash(data.get("source_snapshot_sha256")), "receipt_source")
+              require(count(data.get("files"), 2000) and data["files"] > 0
+                      and count(data.get("source_bytes"), 64*1024*1024), "receipt_bounds")
+              require(data.get("image") == IMAGE and data.get("platform_manifest") == MANIFEST
+                      and data.get("origin_matches_declaration") is True
+                      and data.get("remote_ownership_authenticated") is False, "receipt_identity")
+              require(all(data.get(key) is False for key in FALSE_FLAGS), "receipt_authority")
+
+
+          def preview(data, repo, sha, rc):
+              common(data, repo, sha)
+              require(rc == 0 and data.get("status") == "PREVIEW_ONLY"
+                      and data.get("mode") == "preview" and type(data.get("scanner_invocations")) is int
+                      and data["scanner_invocations"] == 0, "preview_status")
+              return True
+
+
+          def project(before, after, repo, sha, rc, artifacts, receipt_sha):
+              preview(before, repo, sha, 0)
+              common(after, repo, sha)
+              require(after.get("mode") == "manual-local" and after.get("local_image_id") == IMAGE_ID,
+                      "scan_identity")
+              require(all(before[key] == after[key] for key in
+                          ("source_tree", "source_snapshot_sha256", "files", "source_bytes")),
+                      "preview_source_mismatch")
+              require(after.get("source_manifest_sha256") == after["source_snapshot_sha256"],
+                      "manifest_binding")
+              require(after.get("license_expression_classification") == "opaque_marker_heuristic"
+                      and after.get("purl_structure_scope") == "conservative_versioned_subset",
+                      "receipt_scope")
+              require(all(count(after.get(key), 100000) for key in COUNTS), "scan_counts")
+              require(after["verified_files"] == after["files"]
+                      and after["declared_packages"] == after["sbom_components"]
+                      and after["unknown_file_licenses"] <= after["verified_files"]
+                      and after["unknown_package_licenses"] <= after["declared_packages"]
+                      and after["unknown_sbom_licenses"] <= after["sbom_components"]
+                      and after["license_alerts"] <= after["verified_files"] + after["declared_packages"],
+                      "scan_counts")
+              needs_review = (after["unknown_file_licenses"] or after["unknown_package_licenses"]
+                              or after["unknown_sbom_licenses"] or after["license_alerts"]
+                              or not after["declared_packages"])
+              status = "REVIEW_REQUIRED" if needs_review else "SCOPED_RECEIPT_VALIDATED"
+              require(after.get("status") == status and rc == (2 if needs_review else 0),
+                      "scan_status")
+              expected = {
+                  "license.json": after.get("license_json_sha256"),
+                  "cyclonedx.json": after.get("cyclonedx_json_sha256"),
+                  "source-manifest.json": after.get("source_manifest_sha256"),
+              }
+              require(all(good_hash(v) for v in expected.values()) and artifacts == expected
+                      and good_hash(receipt_sha), "artifact_binding")
+              # Whitelist projection: never echo arbitrary keys/strings, identifiers,
+              # paths, raw findings, dependencies, code or license expressions.
+              return {
+                  "status": status, "source_commit": sha, "source_tree": after["source_tree"],
+                  "source_manifest_sha256": after["source_manifest_sha256"],
+                  "source_bytes": after["source_bytes"], "files": after["files"],
+                  **{k: after[k] for k in COUNTS},
+                  "license_json_sha256": expected["license.json"],
+                  "cyclonedx_json_sha256": expected["cyclonedx.json"],
+                  "receipt_sha256": receipt_sha,
+                  "image": IMAGE, "platform_manifest": MANIFEST,
+                  "license_expression_classification": "opaque_marker_heuristic",
+                  "purl_structure_scope": "conservative_versioned_subset",
+                  **{key: False for key in FALSE_FLAGS},
+              }
+
+
+          def main(argv):
+              stage, repo, sha, rc, before_path, *rest = argv
+              try:
+                  if stage == "preview":
+                      require(not rest, "projection_arguments")
+                      preview(decode(read(Path(before_path), 1024*1024)), repo, sha, int(rc))
+                      return 0
+                  require(stage == "final" and len(rest) == 2, "projection_arguments")
+                  stdout_path, output_path = map(Path, rest)
+                  require(output_path.is_dir() and not output_path.is_symlink()
+                          and {p.name for p in output_path.iterdir()} ==
+                          {"license.json", "cyclonedx.json", "source-manifest.json", "receipt.json"},
+                          "output_set")
+                  receipt_raw = read(output_path/"receipt.json", 1024*1024)
+                  after = decode(receipt_raw)
+                  require(canonical(decode(read(stdout_path, 1024*1024))) == canonical(after),
+                          "stdout_receipt_mismatch")
+                  hashes = {name: digest(read(output_path/name, limit)) for name, limit in (
+                      ("license.json", 48*1024*1024), ("cyclonedx.json", 48*1024*1024),
+                      ("source-manifest.json", 4*1024*1024),
+                  )}
+                  print(json.dumps(project(decode(read(Path(before_path), 1024*1024)), after,
+                                           repo, sha, int(rc), hashes, digest(receipt_raw)),
+                                   sort_keys=True, ensure_ascii=True))
+                  return 0
+              except ReceiptHold:
+                  return 2
+              except (OSError, ValueError, TypeError, KeyError, RecursionError):
+                  return 2
+
+
+          if __name__ == "__main__":
+              sys.exit(main(sys.argv[1:]))
+          # END_RECEIPT_PROJECTION
+          PY
+
+          preview_rc=0
+          python3 -I -B "$runner" --repository "$GITHUB_REPOSITORY" \
+            --checkout "$source_checkout" --sha "$GITHUB_SHA" \
+            > "$scratch/preview.json" 2>"$scratch/preview.stderr" || preview_rc=$?
+          python3 -I -B "$scratch/project.py" preview "$GITHUB_REPOSITORY" "$GITHUB_SHA" \
+            "$preview_rc" "$scratch/preview.json" || hold preview
+
+          # Only the public pinned image acquisition uses network. No registry login,
+          # no source payload, and no raw pull log is published.
+          image='ghcr.io/aboutcode-org/scancode.io@sha256:dd342bf85034c1c273ab3796de7504121ac4e6ab050059b13ef38433ab1ed024'
+          docker pull --platform linux/amd64 "$image" > "$scratch/pull.log" 2>&1 || hold image_acquisition
+
+          scan_rc=0
+          python3 -I -B "$runner" --repository "$GITHUB_REPOSITORY" \
+            --checkout "$source_checkout" --sha "$GITHUB_SHA" \
+            --execute-local --confirm-sha "$GITHUB_SHA" --output-dir "$scratch/output" \
+            > "$scratch/scan.json" 2>"$scratch/scan.stderr" || scan_rc=$?
+          python3 -I -B "$scratch/project.py" final "$GITHUB_REPOSITORY" "$GITHUB_SHA" \
+            "$scan_rc" "$scratch/preview.json" "$scratch/scan.json" "$scratch/output" \
+            > "$scratch/sanitized.json" || hold receipt
+          # The projection itself validates exit/status and rehashes the raw artifacts.
+          # Job success means a scoped receipt was published, NEVER legal/security PASS.
+          printf 'ScanCode receipt (review unknowns and alerts; not legal/security clearance):\n\n' >> "$GITHUB_STEP_SUMMARY"
+          printf '```json\n' >> "$GITHUB_STEP_SUMMARY"
+          cat "$scratch/sanitized.json" >> "$GITHUB_STEP_SUMMARY"
+          printf '```\n' >> "$GITHUB_STEP_SUMMARY"
+          cat "$scratch/sanitized.json"
