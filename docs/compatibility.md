@@ -145,3 +145,150 @@ request/attempt identity or canonical provider, so their usage is excluded
 from attribution rather than guessed. See the
 [native acceptance note](../verification/codex-plugin-otel/native-acceptance-2026-12-20.md)
 for the observed evidence and limits.
+
+### Codex OTLP explicit per-session usage authority (2026-12-27)
+
+Native Codex traces still do not share an attempt identifier or canonical
+provider with the hook, so the preview still refuses an implicit cross-source
+join. `otlp_preview.reconcile(..., authority=...)` accepts an explicit
+caller-declared source of record for a session instead:
+
+- `SessionAuthority("hook")` admits only hook-attributed observations for that
+  session; otherwise attributable OTLP observations are reported as
+  `excluded_non_authoritative_source` and are never compared or added. OTLP
+  spans whose resolved session is hook-authoritative are excluded before usage
+  validation, so their malformed or invalid usage cannot abort the batch.
+- `SessionAuthority("otlp", "openai" | "deepseek")` admits only that session's
+  OTLP usage spans. A span with an explicit provider attempt identifier keeps
+  the existing attempt-keyed dedup/conflict contract. Without an attempt
+  identity, the preview requires the observed native span chain and uses the
+  length-prefixed span record identity
+  `otlp-record:<traceId length>:<traceId>:<spanId>` with the caller's declared
+  provider. A standalone legacy `model-request` record is not admitted merely
+  because it has session, turn and record identity.
+- A declared provider conflict or token-validation failure (a counter
+  attribute that fails parsing or integer conversion or has an unsupported
+  value type, a duplicated
+  usage-counter key, disagreeing counter aliases, or an invalid partition of
+  complete counters) quarantines only that session instead of aborting the
+  whole preview: its other eligible observations and the failing span are
+  excluded, counted in `excluded_with_quarantined_session`, and the session id
+  is listed in `quarantined_authoritative_sessions`. Unrelated sessions and
+  hooks still return results; undeclared-session validation behavior is
+  unchanged. A `model.request.finished` hook for an OTLP-authoritative session
+  is excluded as non-authoritative before its usage is validated, so an
+  invalid hook for that session cannot abort unrelated results. A span missing
+  an optional breakdown counter is excluded as
+  `excluded_with_incomplete_breakdown` before the partition check, even when a
+  reported pair already violates it; no usage is eligible either way. An
+  unsupported/null value type on an optional usage counter keeps that existing
+  incomplete-breakdown result for undeclared sessions; the quarantine applies
+  when its session is declared OTLP-authoritative. An attributable partial
+  span missing a required total is routed through authority handling before
+  being discarded rather than admitted: hook authority excludes it. Under
+  declared OTLP authority its present counters are still type/range validated;
+  a provider contradiction or counter error (duplicate keys, conflicting
+  aliases, unsupported/parse-invalid values, or an invalid reported scalar)
+  quarantines the session, while a missing total alone does not (including in
+  chainless local resolution). Undeclared partial counter ambiguities and
+  invalid scalars are ignored instead of aborting the batch. An ambiguous
+  ownership attribute on an undeclared partial span is ignored with it;
+  the permitted native chain is resolved before deciding that an ownership
+  error is undeclared, and ownership checks still apply when the span is
+  attributable under a declared OTLP or hook-authoritative session. Attribution
+  ambiguity or cyclic parentage on an otherwise unused undeclared partial span
+  excludes just that span in `excluded_without_proven_identity`; a chain used
+  for declared or hook attribution still fails closed, and recorded hard
+  parser errors still raise. When the session resolves through the permitted
+  attribution spans, declarations for unrelated sessions do not turn that
+  exclusion into a failure. Conflicting linked ownership that prevents session
+  resolution still fails closed whenever any declaration is active, and a
+  span-local session value is not used as a fallback proof. When traversal
+  fails, a declaration is treated as potentially applicable only through a
+  permitted attribution role and link; session-like values on unrelated or
+  unlinked spans in the same trace do not block the exclusion. Parent ownership
+  ambiguity is fail-closed only when the conflicting role could still satisfy
+  the permitted attribution path. When the full required native chain and its
+  optional adjacent run_turn are reached and the permitted prefix already
+  resolves an undeclared session, that optional role's role-scoped session
+  evidence is checked separately: only a session conflict or declared value
+  fails closed, while a turn-only conflict is ignored. Ambiguity at an earlier
+  native role or in legacy linked ancestry remains fail-closed. Conflicting
+  permitted session aliases found during the traversal fallback still raise
+  `ambiguous_span_identity` whenever a declaration is active, including with
+  cyclic parentage. Partial spans never become eligible for attribution.
+- Precedence: a present-but-overlong attempt or turn identity excludes only
+  that span (in `excluded_without_proven_identity`) even when the same span
+  also has a counter error or provider contradiction. For a declared OTLP
+  session, usage is validated before identity-only exits (including missing
+  linked identity and unavailable fallback record identity), and provider
+  contradiction is checked before incomplete-link exclusion, so a missing
+  identity with a token-validation failure quarantines its session. Undeclared
+  chain-less spans retain identity-only exclusion even when unused local
+  identity aliases disagree. Under an active authority, a chain-less span's
+  session alias is resolved independently of conflicting turn/attempt aliases
+  so hook source exclusion and provider contradiction remain enforced;
+  overlong-identity precedence is unchanged.
+- Identity kinds are structural: `Observation.identity_kind` is `attempt` or
+  `otlp-record`, and reconciliation buckets by that kind plus the identity
+  key. Equal display text across the two kinds therefore cannot coalesce or
+  create a false conflict; repeated attempts still deduplicate and conflict
+  within their own kind. `conflicts` keeps its original three-tuple
+  `(session, turn, identity)` shape and its legacy withholding meaning: an
+  attempt listed there is absent from accepted observations and eligible
+  totals. The parallel `conflict_identity_kinds` list records `attempt` or
+  `otlp-record` for each entry so equal-text conflicts from distinct kinds
+  remain distinguishable without breaking the previous diagnostic contract.
+  When a conflict bucket still accepts an eligible observation, its
+  non-withholding conflict is published separately in `diagnostic_conflicts`,
+  with parallel `diagnostic_conflict_identity_kinds`; it is not listed in
+  `conflicts`. A conflict bucket with no accepted eligible observation is
+  reported in `conflicts` under the legacy meaning. Records with the same
+  trace/span ID whose
+  ownership attributes (session, turn, attempt, provider, model) agree but
+  whose usage counters disagree are reported as a conflict in their shared
+  bucket; for an eligible span genuinely different ownership evidence still
+  raises `ambiguous_otlp_span_identity`. A record-index ownership conflict
+  confined to missing-total partial copies that no eligible observation uses is
+  contained by the partial handling instead of aborting the batch. This includes an incomplete duplicate: when
+  it and a complete copy report different values for a counter they both carry,
+  the shared bucket conflicts before the incomplete copy is dropped. Missing
+  values are never treated as zero or as agreement on an unreported counter.
+  Partial copies reporting any usage counter (even with both totals missing)
+  also contribute that claim for same-record comparison; they remain ineligible
+  for attribution but can make the shared bucket conflict. Conflicts are
+  reported even when every copy of the record is partial. If the bucket also
+  accepts an eligible observation, that non-withholding conflict uses the
+  diagnostic lists; an incomplete-only conflict bucket with no accepted
+  eligible observation remains in `conflicts`.
+  Claim comparison is scoped to copies sharing both a non-null traceId and
+  spanId; copies missing either record ID contribute no record-level claims
+  (complete observations still conflict in an attempt bucket when their values
+  disagree). Distinct explicit-attempt records with different span identities
+  keep the attempt-keyed behavior (a complete copy stays accepted, an
+  incomplete copy is excluded). A conflict bucket whose copies are all incomplete is still
+  reported in `conflicts`; `otlp_observations` adds observations removed by
+  conflict filtering to its exclusion count. Whether a claim conflict withholds
+  eligible usage is decided per trace/span record, not just by attempt bucket:
+  a conflict whose only claims are missing-total partial copies reports the
+  bucket-level conflict in `diagnostic_conflicts` but does not veto another
+  record's otherwise eligible OTLP observation (or a consistent hook
+  observation in the default cross-source contract) when that observation is
+  accepted in the bucket. With no eligible accepted observation the conflict
+  remains in `conflicts`. A conflict on a record with admitted accepted or
+  incomplete-breakdown claims still withholds the bucket.
+- Undeclared sessions keep the existing attempt-keyed cross-source contract.
+  The declaration is trusted caller input, never inferred from token totals,
+  times, span order or the presence of a hook, and it is not telemetry
+  attestation or billing authority.
+- A declared OTLP session's native, attempt-less span without a resolvable
+  native span chain, model or span record identity stays excluded. A complete
+  legacy `model-request` record with an explicit attempt ID keeps its legacy
+  span-local identity path and is accepted without a native chain or record
+  IDs. Complete counts and the explicit breakdown requirement are unchanged.
+
+The bounded check in `verification/codex-plugin-otel/check_authoritative_source.py`
+exhausts 648 labeled states, sixty-seven oracle cases, six policy mutants
+and twelve falsified-result controls. This addresses the attempt-level join
+question by not attempting a cross-source join; native OTLP logs remain
+unconsumed because they have no per-attempt identity.

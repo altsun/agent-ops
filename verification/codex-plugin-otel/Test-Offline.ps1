@@ -12,6 +12,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'MUTANTS_NOT_REJECTED' }
     python verification/codex-plugin-otel/check_native_mapping.py
     if ($LASTEXITCODE -ne 0) { throw 'NATIVE_MAPPING_FIXTURE_FAILED' }
+    python verification/codex-plugin-otel/check_authoritative_source.py
+    if ($LASTEXITCODE -ne 0) { throw 'AUTHORITATIVE_SOURCE_FIXTURE_FAILED' }
     Write-Output 'FIXTURE_PASS_NOT_NATIVE'
 } finally {
     Pop-Location

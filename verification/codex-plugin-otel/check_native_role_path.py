@@ -123,8 +123,8 @@ def main() -> None:
             "if sorted(span.name for span in chain[:end]) != sorted(_NATIVE_REQUIRED_PATH):",
         ),
         "substitute-local-alias": (
-            'if (any(_field(linked, IDENTITY_ALIASES[field]) is None',
-            'if (any(_field(related, IDENTITY_ALIASES[field]) is None',
+            'any(_field(linked, IDENTITY_ALIASES[field]) is None',
+            'any(_field(related, IDENTITY_ALIASES[field]) is None',
         ),
         "ignore-conflicting-role": (
             'raise ValueError("ambiguous_span_identity")',

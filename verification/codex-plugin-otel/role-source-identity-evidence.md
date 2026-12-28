@@ -21,3 +21,19 @@ The source-bound checker reconstructs the exact prior bytes by removing the new 
 Checker SHA-256 `ce2cbdd589a21bb2295b244d8b9d4c0fbe84ec4ef415744395a7068a5a69a3bc`. Linux log SHA-256 `21c223cc6a961d57bfe8491244f6bec00bec85e3d94c4bb4a1eb92240d841e09`; native Windows redirected log SHA-256 `daa7294ce0cd2b34f153db0260cdc522ac41df1ad9fbc316cfc9366ef15f2bc2`.
 
 Limits: path agreement, not immutable source bytes after import, code filename adversarial authenticity, pre-import execution sandbox, interpreter provenance, TOCTOU or whole security gate. No private data, production, network or external module execution; only exact synthetic copies of repository source. Full hosted CI and exact-head independent review remain separate gates.
+
+## 2026-12-27 oracle anchor rebind
+
+The explicit-authority follow-up updated the native role oracle's mutation
+anchors for the new linked-identity control flow (still 288 bounded cases and
+three role mutants). Candidate SHA-256
+`cb9ac58774538fe9654b342751dc62b79795fcd25831c81f7ffaf4198f66e73b`;
+guard-removal baseline
+`72fddadce2ab2d748d064efc0dd8b7bac11c1949e4c4761631f1f987a8d2cf86`;
+checker SHA-256
+`dbb313d36018cad0a7cc2df0079434b7d1a91e6dc3012c36b665adb61e5f3058`.
+On native Windows Python 3.12.0 both documented invocations
+(`python -I -B check_role_source_identity.py` and the `-O` variant) passed:
+8 expected outcomes per run, symlink not-run-windows, baseline mutant detected,
+all source/path comparisons and optimization guards held. This is bounded
+synthetic re-verification, not a new native exporter run or production claim.
