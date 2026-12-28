@@ -21,8 +21,8 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github/workflows/scancode-license-receipt.yml"
 CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
-RUNNER_SHA = "3ed63a542d6690522f759a8c5f4a240a244da6f9"
-RUNNER_BLOB = "4c33555cb8f431cffdfe7a215ad79fc556430c65"
+RUNNER_SHA = "37162b00c425261c62000aae24c06e09e8f5e149"
+RUNNER_BLOB = "abaf72e400c070408762cadac2d33c926f54c30f"
 IMAGE = "ghcr.io/aboutcode-org/scancode.io@sha256:dd342bf85034c1c273ab3796de7504121ac4e6ab050059b13ef38433ab1ed024"
 MANIFEST = "sha256:3713bfe86a7f0ca6c6d4d26475b30c4abe259e08cc3ea607a485126e1a6210a3"
 ID = "sha256:543f82a6970dcf42dc054df5048fe4234f107e14285b3f797e680bedbc10f27a"
@@ -88,6 +88,8 @@ def verify_wiring(text):
         'rev-parse HEAD 2>/dev/null)" == "$GITHUB_SHA"',
         'rev-parse HEAD 2>/dev/null)" == '+RUNNER_SHA,
         'hash-object --no-filters "$runner" 2>/dev/null)" == '+RUNNER_BLOB,
+        'hash-object --no-filters "$runner_checkout/verification/scancode-license/oci/index.json" 2>/dev/null)" == f01bfe36e8249c95b3cca463101006009c5b42d0',
+        'hash-object --no-filters "$runner_checkout/verification/scancode-license/oci/amd64-manifest.json" 2>/dev/null)" == 558578e51bca341a0afa0075f192e8dab258d099',
         'python3 -I -B "$runner" --repository "$GITHUB_REPOSITORY"',
         '> "$scratch/preview.json" 2>"$scratch/preview.stderr" || preview_rc=$?',
         'python3 -I -B "$scratch/project.py" preview',
@@ -169,7 +171,9 @@ def fixtures(review=False):
             "image":IMAGE,"platform_manifest":MANIFEST,"origin_matches_declaration":True,
             "remote_ownership_authenticated":False,**{k:False for k in FALSE}}
     before={**common,"status":"PREVIEW_ONLY","mode":"preview","scanner_invocations":0}
-    after={**common,"mode":"manual-local","local_image_id":ID,"source_manifest_sha256":hashes["source-manifest.json"],
+    after={**common,"mode":"manual-local","local_image_id":ID,
+           "image_identity_mode":"legacy-config-id","pinned_config_digest":ID,
+           "config_digest_observation":"inspect_id","source_manifest_sha256":hashes["source-manifest.json"],
            "license_expression_classification":"opaque_marker_heuristic","purl_structure_scope":"conservative_versioned_subset",
            "verified_files":4,"declared_packages":1,"sbom_components":1,"unknown_file_licenses":1 if review else 0,
            "unknown_package_licenses":0,"unknown_sbom_licenses":0,"license_alerts":0,
@@ -473,6 +477,129 @@ def diagnostic_checks(proj, project_code, project_file, root):
     }
 
 
+# Independent literal contract: two observations, never interchangeable.
+IDENTITY_KEYS = (
+    "image_identity_mode", "local_image_id", "pinned_config_digest",
+    "config_digest_observation",
+)
+IDENTITY_ROWS = (
+    ("legacy-config-id",
+     "sha256:543f82a6970dcf42dc054df5048fe4234f107e14285b3f797e680bedbc10f27a",
+     "sha256:543f82a6970dcf42dc054df5048fe4234f107e14285b3f797e680bedbc10f27a",
+     "inspect_id"),
+    ("containerd-platform-manifest",
+     "sha256:3713bfe86a7f0ca6c6d4d26475b30c4abe259e08cc3ea607a485126e1a6210a3",
+     "sha256:543f82a6970dcf42dc054df5048fe4234f107e14285b3f797e680bedbc10f27a",
+     "pinned_manifest_binding"),
+)
+
+
+def identity_checks(proj, project_code, project_file, root):
+    missing = object()
+    invalid = ("unknown", None, False, 1, [], missing)
+    axes = (
+        (IDENTITY_ROWS[0][0], IDENTITY_ROWS[1][0], *invalid),
+        (IDENTITY_ROWS[0][1], IDENTITY_ROWS[1][1], *invalid),
+        (IDENTITY_ROWS[0][2], IDENTITY_ROWS[1][1], *invalid),
+        (IDENTITY_ROWS[0][3], IDENTITY_ROWS[1][3], *invalid),
+    )
+
+    def apply(data, values):
+        for key, value in zip(IDENTITY_KEYS, values):
+            if value is missing:
+                data.pop(key, None)
+            else:
+                data[key] = value
+
+    worlds = admitted = fp = fn = 0
+    for review in (False, True):
+        for values in product(*axes):
+            before, after, rc, hashes, _ = fixtures(review)
+            check(not any(key in before for key in IDENTITY_KEYS))
+            apply(after, values)
+            expected = values in IDENTITY_ROWS
+            seen = reason(lambda: proj.project(before, after, REPO, SHA, rc, hashes, "e"*64))
+            admitted += int(seen == "PASS")
+            fp += int(seen == "PASS" and not expected)
+            fn += int(seen != "PASS" and expected)
+            worlds += 1
+            check(seen == ("PASS" if expected else "scan_identity"), "exact identity")
+    check((worlds, admitted, fp, fn) == (8192, 4, 0, 0))
+
+    # Each semantic tuple component matters on the relevant observation branch.
+    mutants = [
+        ('pinned == IMAGE_ID', 0, 2, IDENTITY_ROWS[1][1]),
+        ('mode == "legacy-config-id"', 0, 0, "unknown"),
+        ('observed == IMAGE_ID', 0, 1, IDENTITY_ROWS[1][1]),
+        ('observation == "inspect_id"', 0, 3, IDENTITY_ROWS[1][3]),
+        ('mode == "containerd-platform-manifest"', 1, 0, "unknown"),
+        ('observed == MANIFEST', 1, 1, IDENTITY_ROWS[0][1]),
+        ('observation == "pinned_manifest_binding"', 1, 3, IDENTITY_ROWS[0][3]),
+    ]
+    for guard, row, index, changed in mutants:
+        before, after, rc, hashes, _ = fixtures()
+        values = list(IDENTITY_ROWS[row])
+        values[index] = changed
+        apply(after, values)
+        check(reason(lambda: proj.project(before, after, REPO, SHA, rc, hashes, "e"*64))
+              == "scan_identity", guard)
+        weak = mutated(project_code, guard, "True")
+        check(reason(lambda: weak.project(before, after, REPO, SHA, rc, hashes, "e"*64))
+              == "PASS", guard)
+
+    # Exercise both valid statuses and both modes through the real inline CLI
+    # with synthetic files, matching malformed envelopes, and stdout-only drift.
+    work = root / "identity-cli"
+    work.mkdir()
+    pre, stdout, output = work/"preview.json", work/"stdout.json", work/"output"
+    output.mkdir()
+    positives = negatives = 0
+    for review, row in product((False, True), range(len(IDENTITY_ROWS))):
+        before, after, rc, _, artifacts = fixtures(review)
+        apply(after, IDENTITY_ROWS[row])
+        pre.write_text(json.dumps(before), encoding="utf-8")
+        for name, content in artifacts.items():
+            (output/name).write_bytes(content)
+        argv = ["final", REPO, SHA, str(rc), str(pre), str(stdout), str(output)]
+
+        def run(receipt, envelope):
+            (output/"receipt.json").write_text(json.dumps(receipt), encoding="utf-8")
+            stdout.write_text(json.dumps(envelope), encoding="utf-8")
+            return cli_result(project_file, argv)
+
+        result = run(after, after)
+        check(result.returncode == 0 and not result.stderr)
+        published = json.loads(result.stdout)
+        check(tuple(published[key] for key in IDENTITY_KEYS) == IDENTITY_ROWS[row])
+        check(published["status"] == after["status"] and all(published[key] is False for key in FALSE))
+        check(b"DO_NOT_PUBLISH_SYNTHETIC" not in result.stdout)
+        positives += 1
+        for idx, value in (
+            (0, "unknown"), (1, IDENTITY_ROWS[1-row][1]),
+            (2, IDENTITY_ROWS[1][1]), (3, IDENTITY_ROWS[1-row][3]),
+            (0, missing), (1, None), (2, False), (3, []),
+        ):
+            bad = dict(after)
+            values = list(IDENTITY_ROWS[row])
+            values[idx] = value
+            apply(bad, values)
+            result = run(bad, bad)
+            check(result.returncode == 2 and not result.stdout and result.stderr.strip() ==
+                  b"ScanCode HOLD diagnostic (projection:scan_identity).")
+            negatives += 1
+        other = dict(after)
+        apply(other, IDENTITY_ROWS[1-row])
+        result = run(after, other)
+        check(result.returncode == 2 and not result.stdout and result.stderr.strip() ==
+              b"ScanCode HOLD diagnostic (projection:stdout_receipt_mismatch).")
+        negatives += 1
+    check((positives, negatives) == (4, 36))
+    return {"image_identity_worlds": worlds, "image_identity_admitted": admitted,
+            "image_identity_fp": fp, "image_identity_fn": fn,
+            "image_identity_mutants": len(mutants), "image_identity_cli_positive": positives,
+            "image_identity_cli_negative": negatives}
+
+
 def main():
     raw=WORKFLOW.read_text(encoding="utf-8")
     gate_code,project_code,gate_shell,scan_shell=verify_wiring(raw)
@@ -592,6 +719,10 @@ def main():
     wiring_mutants=[
         ("  workflow_call:","  push:"),
         ('ref: ${{ github.sha }}','ref: main'),
+        ('ref: '+RUNNER_SHA,'ref: main'),
+        (RUNNER_BLOB,"0"*40),
+        ("f01bfe36e8249c95b3cca463101006009c5b42d0","0"*40),
+        ("558578e51bca341a0afa0075f192e8dab258d099","0"*40),
         ('  contents: read','  contents: write'),
         ('"$preview_rc" "$scratch/preview.json" || hold preview',
          '"$preview_rc" "$scratch/preview.json" || true'),
@@ -648,7 +779,8 @@ def main():
                                   "source_bytes","files","verified_files","declared_packages","sbom_components",
                                   "unknown_file_licenses","unknown_package_licenses","unknown_sbom_licenses",
                                   "license_alerts","license_json_sha256","cyclonedx_json_sha256","receipt_sha256",
-                                  "image","platform_manifest","license_expression_classification",
+                                  "image","platform_manifest","image_identity_mode","local_image_id",
+                                  "pinned_config_digest","config_digest_observation","license_expression_classification",
                                   "purl_structure_scope",*FALSE})
             actual_projection.append(r.returncode)
             # independently changed raw bytes, wrong stdout, unexpected output file
@@ -676,12 +808,13 @@ def main():
         check(typed_alias_controls==6 and typed_alias_mutant_exits==[0,0])
         killed+=1
         diagnostics = diagnostic_checks(proj, project_code, project_file, root)
+        identities = identity_checks(proj, project_code, project_file, root)
         bash=shutil.which("bash") if sys.platform!="win32" else None
         if bash is not None:
             for script in (gate_shell,scan_shell):
                 r=subprocess.run([bash,"-n"],input=script.encode(),capture_output=True,check=False)
                 check(r.returncode==0,r.stderr)
-    print(json.dumps({**diagnostics,"gate_worlds":gate_worlds,"gate_admitted":gate_positive,"gate_fp":gate_fp,"gate_fn":gate_fn,
+    print(json.dumps({**diagnostics,**identities,"gate_worlds":gate_worlds,"gate_admitted":gate_positive,"gate_fp":gate_fp,"gate_fn":gate_fn,
                       "projection_worlds":proj_worlds,"projection_admitted":proj_positive,"projection_fp":proj_fp,
                       "projection_fn":proj_fn,"gate_reason_controls":gate_controls,
                       "projection_reason_controls":projection_controls,"mutants":killed,
