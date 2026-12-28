@@ -78,6 +78,39 @@
   use production data, secrets, paid APIs, or trigger deployments without
   explicit authorization. This policy grants no new execution or write rights.
 
+## Visible UI changes and screenshot evidence
+
+- Every PR with a visible UI change MUST include a paired BEFORE and AFTER
+  screenshot for each representative affected scenario. BEFORE is captured
+  from the actual current reviewed base revision; AFTER from the final PR
+  HEAD. Show the visible difference, using the same representative viewport,
+  browser, theme, synthetic application state and locale where applicable.
+  Record both full revision SHAs, scenario, browser and viewport, and the
+  theme, state and locale needed to interpret or reproduce the comparison.
+  Attach the pair in the PR or link to immutable, reviewable evidence.
+  A changed HEAD, base or relevant capture assumption requires reassessment;
+  do not present stale or mismatched captures as current evidence.
+- Use isolated synthetic data only. Never expose real or private user data,
+  private screenshots, credentials or secrets in visual evidence. Do not use
+  paid APIs, access production or trigger a live deployment to collect it.
+  This requirement grants no new execution, capture or disclosure rights.
+- The only screenshot exception for a UI change is a purely non-visible
+  accessibility change. Record an explicit justification that no visual
+  behavior changes and provide actual scoped accessibility/behavior tests.
+  A mixed patch with any visible change still needs BEFORE and AFTER pairs;
+  an accessibility label alone is not an exception. A change with no UI
+  impact may be recorded as not applicable with a reason.
+- When classification is unclear, capture is unavailable, required evidence
+  is incomplete or no exception applies, keep merge on HOLD; request an
+  explicit owner exception where permitted by the governing policy. Record
+  its scope and rationale; never report missing evidence as PASS or override
+  mandatory protections, privacy, cost or production constraints.
+- Screenshot evidence supplements, never replaces, applicable tests, formal
+  verification or independent review. Mana (or the responsible agent) and the
+  independent reviewer MUST check the relevant paired evidence or documented
+  non-visible accessibility exception, exact revisions, conditions, visible
+  change and limitations before recommending merge.
+
 ## Verification evidence reuse and deduplication
 
 - Verification methods are complementary and may overlap across scope, purpose,
