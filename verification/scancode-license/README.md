@@ -62,3 +62,33 @@ Exact native source SHA-256:
 - pytest wrapper `5194a2da75c596bcc4f3308188afa57b2a299442d56e8366e66a252e51f1d66d`
 
 Review remains per exact HEAD, not security certification. The manual real-repository scan and any upload or hosted service require separate owner authorization.
+
+## Docker image identity portability (L3 scoped runner follow-up)
+
+Actual second ForkLens hosted [run 52319231596 / job 161809377911](https://github.com/altsun/forklens/actions/runs/52319231596/job/161809377911), source `3455c8ea344660c5cb8fc8a4faf83eb3a0df52ef`, failed closed with `ScanCode HOLD diagnostic (image:image_identity).` and exit 2. No raw pull/inspect/report metadata retained. Actual failed field and hosted daemon storage backend are **unknown**. The runner log names Ubuntu 26.04 image `ubuntu26/20261214.36`; its [official included software](https://github.com/actions/runner-images/blob/ubuntu26/20261214.36/images/ubuntu/Ubuntu2604-Readme.md) lists Docker client/server 29.4.2. Docker [containerd store policy](https://docs.docker.com/engine/storage/containerd/) describes the default for new Docker Engine 29 installations, but actual runner backend was not observed.
+
+The old predicate required inspect `Id` equal the config digest universally. The exact official [Moby docker-v29.4.2 containerd inspect implementation](https://github.com/moby/moby/blob/d3298094ac5111e5d67517a252d291d27543e408/daemon/containerd/image_inspect.go) (source blob `9a6f3da7b10e58a1a5cc4fb661b492669cb90172`) sets target to the image index unless an explicit platform is requested, then replaces target with the selected manifest; inspect Id and Descriptor are that target, while RepoDigests come from the originally resolved index and OS/architecture/config from the selected config. The [inspect CLI](https://docs.docker.com/reference/cli/docker/image/inspect/) supports explicit platform selection. The [legacy API type](https://github.com/moby/moby/blob/d3298094ac5111e5d67517a252d291d27543e408/api/types/image/image_inspect.go) documents config-hash Id and manifest RepoDigests. This proves a portability gap, not the precise cause of the observed hosted failure.
+
+### Public OCI digest linkage, no image layers
+
+Separately authorized read-only anonymous official GHCR metadata retrieval verified SHA-256 of exact pinned index bytes (1,630), exact unique linux/amd64 child manifest bytes (2,781), and child config blob bytes (10,592). The index descriptor digest/size/media type identifies that child; the child config descriptor digest/size/media type matches the prior pinned config hash. Raw config SHA-256, linux/amd64 and User=app independently matched on that metadata read. Only the two public descriptor documents are versioned in `oci/`; the full public config history was not copied into Git. Existing repository LF attributes preserve exact bytes. The verifier rehashes and independently binds the exact public index/child descriptor bytes offline; the config descriptor is a pinned digest relation, not a claim that containerd inspect exposes a local config ID.
+
+- Index `sha256:dd342bf85034c1c273ab3796de7504121ac4e6ab050059b13ef38433ab1ed024`
+- linux/amd64 manifest `sha256:3713bfe86a7f0ca6c6d4d26475b30c4abe259e08cc3ea607a485126e1a6210a3`
+- Config `sha256:543f82a6970dcf42dc054df5048fe4234f107e14285b3f797e680bedbc10f27a`
+
+### Fail-closed identity modes and receipt
+
+Legacy: require the exact config Id, exact index RepoDigest, no multi-platform Descriptor, observed linux/amd64 and Config.User=app. Containerd: require the exact index Id and Descriptor digest/media type/size, same exact index RepoDigest and observed platform/User; verify exact immutable index?unique child?config-descriptor bytes locally; then explicitly inspect linux/amd64 of that same pinned index, require exact selected child Id and Descriptor digest/media type/size, same index RepoDigest and observed linux/amd64/User=app. Unknown or conflicting shapes, any other Id, digest, platform, user, descriptor, missing binding, or unsuccessful inspect HOLD. No generic alternate acceptance. Actual container boot still uses the unchanged exact index, explicit linux/amd64, --pull never and existing offline/readonly isolation. No new acquisition or daemon setting.
+
+New typed receipt separates `image_identity_mode` (`legacy-config-id` or `containerd-platform-manifest`), actual observed `local_image_id` (config digest or child manifest digest respectively), `pinned_config_digest`, and `config_digest_observation` (`inspect_id` or `pinned_manifest_binding`). The latter is not local config-byte inspection on containerd. All authority flags, source/report validation and previous historical receipts remain unchanged.
+
+**No hosted activation in this PR:** the central reusable workflow at prior verified main `bb830280b037faf31b94c54a2b8bad62ab4daed9` still pins the old runner and receives old schema. A separate independently reviewed central immutable repin and typed projection update is required after this runner merges with CI. No auto scan is gained by merging this runner. Other caller rollout HOLD.
+
+### Offline receipt
+
+Native Windows Python 3.12.0 normal/-O exit0; WSL Ubuntu Python 3.10.12 normal/-O exit0. Existing manual and hosted verifiers pass both modes/platforms; WSL hosted Bash syntax tested. Native targeted tests/test_scancode_license.py and tests/test_scancode_hosted.py both passed (2), wrapper Ruff exit0. Existing manual 256 worlds, 29/12 controls, 10 mutants and two fake legacy scans preserved; additional 2,112 image identity worlds/2 admits, 15 descriptor, 12 inspect, 4 typed receipt controls, 11 image mutants, two fake containerd scans. Public descriptor raw tamper negatives keep lengths/relationship valid to exercise digest guards. No actual Docker inspect/container/image pull, source scan, hosted run, scanner, raw hosted report, production or deploy. Direct GHCR metadata reads only, no image layers. Actual hosted Docker backend behavior remains NOT RUN and may still HOLD. No UI change.
+
+```json
+{"actual_preview_cli_exits": [0, 0, 2], "admitted": 1, "containerd_fake_scans": 2, "fake_scans": 2, "fn": 0, "fp": 0, "image_admitted": 2, "image_descriptor_controls": 15, "image_fn": 0, "image_fp": 0, "image_inspect_controls": 12, "image_mutants": 11, "image_real_inspects": 0, "image_receipt_controls": 4, "image_worlds": 2112, "mutants": 10, "prior_synthetic_pilot_replayed": false, "real_docker_invocations": 0, "report_reason_controls": 29, "source_reason_controls": 12, "worlds": 256}
+```

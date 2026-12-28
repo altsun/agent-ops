@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 2,
+  "mediaType": "application/vnd.oci.image.manifest.v1+json",
+  "config": {
+    "mediaType": "application/vnd.oci.image.config.v1+json",
+    "digest": "sha256:543f82a6970dcf42dc054df5048fe4234f107e14285b3f797e680bedbc10f27a",
+    "size": 10592
+  },
+  "layers": [
+    {
+      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+      "digest": "sha256:95e67d9a68c49a4851abf3fb57c4ce47e2062edebb16dd0a4bd711b40f37a13b",
+      "size": 29929815
+    },
+    {
+      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+      "digest": "sha256:0106d3b891e0cf24fec4bf632efbf60767fbb9b17e0335ddc3b8f066e4a8a95f",
+      "size": 1249887
+    },
+    {
+      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+      "digest": "sha256:a3b198952726727f2a9c0b4d26ea0e998f09278af440c1f94ae6c778cb8594a7",
+      "size": 12627351
+    },
+    {
+      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+      "digest": "sha256:8641cd5e69a8dd3cc3022279e6cb03004c2e020a823a2838c0bfa2f4b17a1f38",
+      "size": 249
+    },
+    {
+      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+      "digest": "sha256:ebf8fdaa4896ad97e12c7f287a3e4d15e3f13c21a013f35b13bec1b6c9e6d46d",
+      "size": 42588057
+    },
+    {
+      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+      "digest": "sha256:83b4dc43da39d497f2a51b108af72d0fad733fad1cf2cf3e18edd4eee201f7f0",
+      "size": 3249
+    },
+    {
+      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+      "digest": "sha256:4f4fb700ef54461cfa02571ae0db9a0dc1e0cdb5577484a6d75e68dc38e8acc1",
+      "size": 32
+    },
+    {
+      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+      "digest": "sha256:89fe3da13013f0aa5f730952df4438bd7c116f3b977aa00e40946652dcffe65b",
+      "size": 167
+    },
+    {
+      "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+      "digest": "sha256:015518439822797cc53f66b3c7572f3b94168b7b132364c015a18d04d189c985",
+      "size": 266633929
+    }
+  ],
+  "annotations": {
+    "org.opencontainers.image.created": "2026-12-22T06:03:29.848Z",
+    "org.opencontainers.image.description": "ScanCode.io is a server to script and automate software composition analysis with pipelines. This project is sponsored by the European Commission, NLnet NGI0, the Google Summer of Code, nexB and others generous sponsors!",
+    "org.opencontainers.image.licenses": "Apache-2.0",
+    "org.opencontainers.image.revision": "d388aac674c05f44ddc96b4c70c40b5e15fc0f73",
+    "org.opencontainers.image.source": "https://github.com/aboutcode-org/scancode.io",
+    "org.opencontainers.image.title": "scancode.io",
+    "org.opencontainers.image.url": "https://github.com/aboutcode-org/scancode.io",
+    "org.opencontainers.image.version": "v38.6.2"
+  }
+}

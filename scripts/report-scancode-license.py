@@ -18,6 +18,13 @@ from urllib.parse import unquote_to_bytes
 IMAGE = "ghcr.io/aboutcode-org/scancode.io@sha256:dd342bf85034c1c273ab3796de7504121ac4e6ab050059b13ef38433ab1ed024"
 MANIFEST = "sha256:3713bfe86a7f0ca6c6d4d26475b30c4abe259e08cc3ea607a485126e1a6210a3"
 IMAGE_ID = "sha256:543f82a6970dcf42dc054df5048fe4234f107e14285b3f797e680bedbc10f27a"
+INDEX_DIGEST = "sha256:dd342bf85034c1c273ab3796de7504121ac4e6ab050059b13ef38433ab1ed024"
+INDEX_MEDIA = "application/vnd.oci.image.index.v1+json"
+MANIFEST_MEDIA = "application/vnd.oci.image.manifest.v1+json"
+CONFIG_MEDIA = "application/vnd.oci.image.config.v1+json"
+INDEX_SIZE = 1630
+MANIFEST_SIZE = 2781
+CONFIG_SIZE = 10592
 VERSION = "38.6.2"
 DOCKER = ["docker", "--host", "unix:///var/run/docker.sock"]
 MAX_FILES = 2000
@@ -382,18 +389,113 @@ def docker_environment():
             "DOCKER_CONFIG":"/nonexistent","LANG":"C.UTF-8"}
 
 
+def manifest_relationship(index, child):
+    # Exact immutable public OCI metadata, not a digest alias or registry tag.
+    require(type(index) is dict and type(index.get("schemaVersion")) is int
+            and index["schemaVersion"] == 2 and index.get("mediaType") == INDEX_MEDIA
+            and type(index.get("manifests")) is list, "image_identity")
+    require(all(type(row) is dict for row in index["manifests"]), "image_identity")
+    selected = [row for row in index["manifests"]
+                if type(row.get("platform")) is dict
+                and row["platform"].get("os") == "linux"
+                and row["platform"].get("architecture") == "amd64"]
+    require(len(selected) == 1 and selected[0].get("platform") ==
+            {"architecture": "amd64", "os": "linux"}
+            and selected[0].get("digest") == MANIFEST
+            and selected[0].get("mediaType") == MANIFEST_MEDIA
+            and type(selected[0].get("size")) is int
+            and selected[0]["size"] == MANIFEST_SIZE, "image_identity")
+    require(type(child) is dict and type(child.get("schemaVersion")) is int
+            and child["schemaVersion"] == 2 and child.get("mediaType") == MANIFEST_MEDIA
+            and type(child.get("config")) is dict, "image_identity")
+    config = child["config"]
+    require(config.get("digest") == IMAGE_ID and config.get("mediaType") == CONFIG_MEDIA
+            and type(config.get("size")) is int and config["size"] == CONFIG_SIZE,
+            "image_identity")
+
+
+def verify_manifest_binding(index_raw, child_raw):
+    require(type(index_raw) is bytes and len(index_raw) == INDEX_SIZE
+            and "sha256:" + digest(index_raw) == INDEX_DIGEST, "image_identity")
+    require(type(child_raw) is bytes and len(child_raw) == MANIFEST_SIZE
+            and "sha256:" + digest(child_raw) == MANIFEST, "image_identity")
+    try:
+        index = json.loads(index_raw, object_pairs_hook=unique_pairs, parse_constant=no_constant)
+        child = json.loads(child_raw, object_pairs_hook=unique_pairs, parse_constant=no_constant)
+    except (ValueError, TypeError, RecursionError):
+        raise Hold("image_identity") from None
+    manifest_relationship(index, child)
+
+
+def local_manifest_binding():
+    directory = Path(__file__).resolve().parents[1] / "verification/scancode-license/oci"
+    with (directory / "index.json").open("rb") as stream:
+        index_raw = stream.read(INDEX_SIZE + 1)
+    with (directory / "amd64-manifest.json").open("rb") as stream:
+        child_raw = stream.read(MANIFEST_SIZE + 1)
+    verify_manifest_binding(index_raw, child_raw)
+
+
+def inspect_common(rows):
+    require(type(rows) is list and len(rows) == 1 and type(rows[0]) is dict,
+            "image_identity")
+    row = rows[0]
+    require(type(row.get("RepoDigests")) is list
+            and all(type(ref) is str for ref in row["RepoDigests"])
+            and IMAGE in row["RepoDigests"], "image_identity")
+    require(row.get("Os") == "linux" and row.get("Architecture") == "amd64"
+            and type(row.get("Config")) is dict and row["Config"].get("User") == "app",
+            "image_identity")
+    return row
+
+
+def exact_descriptor(row, media, oid, size):
+    descriptor = row.get("Descriptor")
+    return (type(descriptor) is dict and descriptor.get("digest") == oid
+            and descriptor.get("mediaType") == media
+            and type(descriptor.get("size")) is int and descriptor["size"] == size)
+
+
+def verify_image_identity(read_image, binding_check):
+    # Legacy and containerd expose different, documented Id meanings.
+    # No generic alternative Id, label, tag, alternate digest or platform.
+    index = inspect_common(read_image(False))
+    if index.get("Id") == IMAGE_ID:
+        require(index.get("Descriptor") is None, "image_identity")
+        return "legacy-config-id", IMAGE_ID
+    require(index.get("Id") == INDEX_DIGEST
+            and exact_descriptor(index, INDEX_MEDIA, INDEX_DIGEST, INDEX_SIZE),
+            "image_identity")
+    binding_check()
+    selected = inspect_common(read_image(True))
+    require(selected.get("Id") == MANIFEST
+            and exact_descriptor(selected, MANIFEST_MEDIA, MANIFEST, MANIFEST_SIZE),
+            "image_identity")
+    # The explicit target is the exact platform manifest, not the config Id.
+    return "containerd-platform-manifest", MANIFEST
+
+
+def inspect_args(platform):
+    return [*DOCKER, "image", "inspect",
+            *(["--platform", "linux/amd64"] if platform else []), IMAGE]
+
+
 def inspect_image():
     require(sys.platform=="linux" and stat.S_ISSOCK(Path("/var/run/docker.sock").stat().st_mode),
             "local_linux_docker_required")
-    res=subprocess.run([*DOCKER,"image","inspect",IMAGE],env=docker_environment(),
-                       capture_output=True,check=False,timeout=15)
-    require(res.returncode==0,"pinned_image_unavailable")
-    rows=json.loads(res.stdout)
-    require(type(rows) is list and len(rows)==1 and type(rows[0]) is dict,"image_identity")
-    r=rows[0]
-    require(r.get("Id")==IMAGE_ID and r.get("Os")=="linux" and r.get("Architecture")=="amd64"
-            and type(r.get("RepoDigests")) is list and IMAGE in r["RepoDigests"]
-            and type(r.get("Config")) is dict and r["Config"].get("User")=="app","image_identity")
+
+    def read_image(platform):
+        res = subprocess.run(inspect_args(platform), env=docker_environment(),
+                             capture_output=True, check=False, timeout=15)
+        require(res.returncode == 0, "pinned_image_unavailable")
+        require(0 < len(res.stdout) <= 1024 * 1024, "image_identity")
+        try:
+            return json.loads(res.stdout, object_pairs_hook=unique_pairs,
+                              parse_constant=no_constant)
+        except (ValueError, TypeError, RecursionError):
+            raise Hold("image_identity") from None
+
+    return verify_image_identity(read_image, local_manifest_binding)
 
 
 def docker_args(snapshot,name,sbom):
@@ -439,6 +541,16 @@ def scan_local(snapshot,sbom):
                         "container_cleanup_unverified")
 
 
+def image_receipt(mode, observed_id):
+    require((mode, observed_id) in (("legacy-config-id", IMAGE_ID),
+                                   ("containerd-platform-manifest", MANIFEST)),
+            "image_identity")
+    return {"image_identity_mode": mode, "local_image_id": observed_id,
+            "pinned_config_digest": IMAGE_ID,
+            "config_digest_observation": ("inspect_id" if mode == "legacy-config-id"
+                                          else "pinned_manifest_binding")}
+
+
 def authority(info):
     return {**info,"security_pass":False,"legal_compliance_pass":False,
             "dependency_completeness_verified":False,"vulnerabilities_scanned":False,"spdx_syntax_verified":False,
@@ -451,7 +563,7 @@ def run(prepared, output, *, scanner=scan_local, image_check=inspect_image, temp
     require(output.is_absolute() and output.parent.is_dir()
             and output.parent.resolve()==output.parent.absolute() and not output.exists()
             and not output.is_symlink(), "output_destination")
-    image_check()
+    identity = image_receipt(*image_check())
     with tempfile.TemporaryDirectory(prefix="manual-license-",dir=temp_parent) as tmp:
         snapshot=Path(tmp)/"source"
         write_snapshot(snapshot,files)
@@ -462,7 +574,7 @@ def run(prepared, output, *, scanner=scan_local, image_check=inspect_image, temp
         snapshot_unchanged(snapshot,manifest)
         result=authority({**summary,**validate_reports(license_raw,bom_raw,manifest),
                           "image":IMAGE,"platform_manifest":MANIFEST,
-                          "local_image_id":IMAGE_ID,"mode":"manual-local",
+                          **identity,"mode":"manual-local",
                           "source_manifest_sha256":digest(json_bytes(manifest))})
         # Only validated raw reports and bounded sanitized summary, in a new
         # private directory. No overwrite, no remote path, no telemetry.
