@@ -1863,6 +1863,68 @@ def test_cyclic_partial_ignores_unrelated_session_markers_without_a_permitted_li
         assert result["quarantined_authoritative_sessions"] == []
 
 
+def test_cyclic_partial_conflicting_linked_sessions_still_fail_closed():
+    def payload(cycle):
+        data = native_trace(attempt=None, provider=None)
+        spans = data["resourceSpans"][0]["scopeSpans"][0]["spans"]
+        usage = spans[0]
+        usage["attributes"] = [
+            attribute for attribute in usage["attributes"]
+            if attribute["key"] != "gen_ai.usage.output_tokens"
+        ]
+        usage["attributes"].append(attr("conversation.id", "other-session"))
+        if cycle:
+            for item in spans:
+                if item.get("name") == "run_sampling_request":
+                    item["parentSpanId"] = item["spanId"]
+        return data
+
+    for cycle in (False, True):
+        with pytest.raises(ValueError, match="ambiguous_span_identity"):
+            reconcile([], payload(cycle), authority={
+                "other": SessionAuthority("otlp", "openai"),
+            })
+        plain = reconcile([hook(attempt="a1")], payload(cycle))
+        assert [(item.source, item.key) for item in plain["observations"]] == [
+            ("hook", ("session", "turn", "a1")),
+        ]
+        assert plain["excluded_without_proven_identity"] == 1
+
+
+def test_ambiguous_parent_only_fails_closed_when_role_could_fit_native_path():
+    def payload(parent_name):
+        usage = {
+            "name": "handle_responses", "traceId": "ambiguous-parent-trace",
+            "spanId": "usage", "parentSpanId": "conflict-parent",
+            "attributes": [
+                attr("gen_ai.usage.input_tokens", 100),
+                attr("gen_ai.usage.cache_read.input_tokens", 10),
+                attr("gen_ai.usage.cache_write.input_tokens", 0),
+                attr("codex.usage.reasoning_output_tokens", 3),
+            ],
+        }
+        parents = []
+        for provider in ("openai", "deepseek"):
+            parents.append({
+                "name": parent_name, "traceId": "ambiguous-parent-trace",
+                "spanId": "conflict-parent",
+                "attributes": [attr("gen_ai.provider.name", provider)],
+            })
+        return otlp(usage, *parents)
+
+    valid_other_hook = hook(attempt="a1")
+    valid_other_hook["native_session_id"] = "other"
+    declared = {"session": SessionAuthority("otlp", "openai")}
+    irrelevant = reconcile([valid_other_hook], payload("unrelated_parent"), authority=declared)
+    assert [(item.source, item.key) for item in irrelevant["observations"]] == [
+        ("hook", ("other", "turn", "a1")),
+    ]
+    assert irrelevant["excluded_without_proven_identity"] == 1
+
+    with pytest.raises(ValueError, match="ambiguous_otlp_span_identity"):
+        reconcile([valid_other_hook], payload("receiving_stream"), authority=declared)
+
+
 def test_unrelated_authority_does_not_abort_undeclared_partial_turn_ambiguity():
     def ambiguous_turn_payload():
         payload = native_trace()

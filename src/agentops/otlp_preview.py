@@ -471,7 +471,7 @@ def _native_counts(span: _Span) -> dict[str, object]:
 def _cycle_tolerant_span_chain(
     span: _Span,
     parents: dict[tuple[str, str], _Span | None],
-) -> tuple[list[_Span], bool]:
+) -> tuple[list[_Span], tuple[str, str] | None]:
     """Follow parents for declaration membership without raising on cycles."""
     chain = [span]
     known: set[tuple[str, str]] = set()
@@ -488,12 +488,12 @@ def _cycle_tolerant_span_chain(
             break
         parent = parents[key]
         if parent is None:
-            return chain, True
+            return chain, key
         chain.append(parent)
         if len(chain) >= MAX_SPAN_DEPTH:
             break
         current = parent
-    return chain, False
+    return chain, None
 
 
 def _declared_attribution_candidates(
@@ -501,42 +501,92 @@ def _declared_attribution_candidates(
     parents: dict[tuple[str, str], _Span | None],
     children: dict[tuple[str, str], list[_Span]],
     declared_sessions: set[str],
-) -> set[int]:
+) -> dict[int, str | None]:
     """Identify partial candidates whose permitted chain names a declared session."""
     if not declared_sessions:
-        return set()
-    result: set[int] = set()
+        return {}
+
+    def has_declared_session(
+        related: list[tuple[_Span, frozenset[str]]],
+    ) -> bool:
+        return any(
+            alias in allowed
+            and isinstance(source.attrs.get(alias), str)
+            and source.attrs.get(alias) in declared_sessions
+            for source, allowed in related
+            for alias in IDENTITY_ALIASES["session"]
+        )
+
+    result: dict[int, str | None] = {}
     for record in records:
         if not ((set(record.attrs) | set(record.ambiguous)) & _USAGE_ATTRIBUTES):
+            continue
+        if all(key in record.attrs for key in TOTAL_ATTRIBUTES):
+            continue
+        candidate_scope = _candidate_scope(record)
+        if any(
+            alias in candidate_scope
+            and isinstance(record.attrs.get(alias), str)
+            and record.attrs.get(alias) in declared_sessions
+            for alias in IDENTITY_ALIASES["session"]
+        ):
+            result[id(record)] = None
             continue
         try:
             if _complete_legacy_identity(record):
                 chain: list[_Span] = [record]
+                needs_native_identity = False
+                ambiguous_parent = None
             else:
-                chain, unresolved = _cycle_tolerant_span_chain(record, parents)
-                if unresolved:
-                    result.add(id(record))
-                    continue
                 anchored_legacy = record.name == "model-request" and any(
                     _optional_string(record.attrs.get(key)) is not None
                     for key in ("codex.session.id", "codex.turn.id")
                 )
                 needs_native_identity = not (
                     anchored_legacy or _complete_legacy_identity(record))
+                chain, ambiguous_parent = _cycle_tolerant_span_chain(
+                    record, parents)
+            if ambiguous_parent is not None:
+                prefix_chain = (
+                    _native_correlation_chain(chain)
+                    if needs_native_identity else chain)
+                related_prefix = _attribution_spans(
+                    record, prefix_chain, children, parents)
+                _field(related_prefix, IDENTITY_ALIASES["session"])
+                if has_declared_session(related_prefix):
+                    result[id(record)] = None
+                    continue
+                conflicting_copies = [
+                    other for other in records
+                    if (other.trace_id, other.span_id) == ambiguous_parent
+                ]
                 if needs_native_identity:
-                    chain = _native_correlation_chain(chain)
+                    end = len(_NATIVE_REQUIRED_PATH)
+                    names = tuple(span.name for span in chain)
+                    prefix_length = min(len(chain), end)
+                    if names[:prefix_length] != _NATIVE_REQUIRED_PATH[:prefix_length]:
+                        continue
+                    if len(chain) < end:
+                        expected = _NATIVE_REQUIRED_PATH[len(chain)]
+                        if any(other.name == expected for other in conflicting_copies):
+                            result[id(record)] = None
+                    elif len(chain) == end:
+                        if any(other.name == "run_turn"
+                               for other in conflicting_copies):
+                            result[id(record)] = None
+                elif any(other.name in _OBSERVED_INHERITED_ATTRIBUTES
+                         for other in conflicting_copies):
+                    result[id(record)] = None
+                continue
+            if needs_native_identity:
+                chain = _native_correlation_chain(chain)
             related = _attribution_spans(record, chain, children, parents)
-        except ValueError:
-            result.add(id(record))
+            _field(related, IDENTITY_ALIASES["session"])
+        except ValueError as error:
+            result[id(record)] = str(error)
             continue
-        if any(
-            alias in allowed
-            and isinstance(source.attrs.get(alias), str)
-            and source.attrs.get(alias) in declared_sessions
-            for source, allowed in related
-            for alias in IDENTITY_ALIASES["session"]
-        ):
-            result.add(id(record))
+        if has_declared_session(related):
+            result[id(record)] = None
     return result
 
 
@@ -781,6 +831,9 @@ def _collect_otlp(
                          or hook_authority is not None)):
                 raise
             if id(span) in declared_candidates:
+                candidate_diagnostic = declared_candidates[id(span)]
+                if candidate_diagnostic is not None:
+                    raise ValueError(candidate_diagnostic) from None
                 raise
             skipped += 1
             continue

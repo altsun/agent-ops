@@ -225,8 +225,11 @@ sessions ignore unrelated declarations. Conflicting linked ownership that
 prevents resolution fails closed with any active declaration and never uses a
 local session value as a fallback proof. Traversal failures check declarations
 only through permitted roles and links, so session-like values on unrelated or
-unlinked spans do not block the exclusion. Chains used for attribution still
-fail closed. Unused partial index
+unlinked spans do not block the exclusion. Parent ownership ambiguity is
+fail-closed only when the conflicting role could still satisfy the permitted
+attribution path; conflicting permitted session aliases still raise
+`ambiguous_span_identity` under an active declaration, including across cyclic
+parentage. Chains used for attribution still fail closed. Unused partial index
 ownership conflicts are contained, and partial-only OTLP conflicts keep an
 otherwise eligible default-contract hook or another valid record's OTLP
 observation while still reporting the bucket-level conflict; a conflict on a

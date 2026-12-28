@@ -1024,6 +1024,26 @@ def validate_identity_kind_cases(run_reconcile: Callable[..., dict[str, Any]],
         excluded_identity=1, input_tokens=100, output_tokens=20))
     checked += 1
 
+    ambiguous_parent = native_spans(0)
+    ambiguous_parent[0]["attributes"] = [
+        attribute for attribute in ambiguous_parent[0]["attributes"]
+        if attribute["key"] != "gen_ai.usage.output_tokens"
+    ]
+    ambiguous_parent[0]["parentSpanId"] = "conflict-parent"
+    for provider in ("openai", "deepseek"):
+        ambiguous_parent.append({
+            "traceId": "trace", "spanId": "conflict-parent",
+            "name": "unrelated_parent",
+            "attributes": [attr("gen_ai.provider.name", provider)],
+        })
+    ambiguous_parent_result = run_reconcile(
+        [hook(0)], payload(ambiguous_parent),
+        authority={SESSION: SessionAuthority("hook")})
+    validate_result(ambiguous_parent_result, Expected(
+        entries=(("hook", "attempt", "a0"),),
+        excluded_identity=1, input_tokens=100, output_tokens=20))
+    checked += 1
+
     for use_unrelated_authority in (False, True):
         ambiguous_turn = native_spans(0)
         ambiguous_turn[0]["attributes"] = [

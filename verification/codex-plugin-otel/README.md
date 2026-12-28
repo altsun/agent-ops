@@ -320,8 +320,12 @@ session:
   span-local session value is not used as a fallback proof. When traversal
   fails, a declaration is treated as potentially applicable only through a
   permitted attribution role and link; session-like values on unrelated or
-  unlinked spans in the same trace do not block the exclusion. Partial spans
-  never become eligible for attribution.
+  unlinked spans in the same trace do not block the exclusion. Parent ownership
+  ambiguity is fail-closed only when the conflicting role could still satisfy
+  the permitted attribution path. Conflicting permitted session aliases found
+  during the traversal fallback still raise `ambiguous_span_identity` whenever
+  a declaration is active, including with cyclic parentage. Partial spans never
+  become eligible for attribution.
 - Precedence: a present-but-overlong attempt or turn identity excludes only
   that span (in `excluded_without_proven_identity`) even when the same span
   also has a counter error or provider contradiction. For a declared OTLP
@@ -385,7 +389,7 @@ session:
 The independent truth table enumerates three attempts with six source states
 (6^3 = 216) under no declaration, hook authority, or OTLP authority (648
 checks) and derives expected sources, identity kinds, exclusion counts and
-totals only from the label contract, not from preview output. Sixty-five additional
+totals only from the label contract, not from preview output. Sixty-six additional
 oracle cases cover equal-text identities from different kinds, repeated
 explicit attempts, repeated fallback records, and divergent usage within each
 kind, plus unchanged undeclared-session and non-authoritative exclusion
