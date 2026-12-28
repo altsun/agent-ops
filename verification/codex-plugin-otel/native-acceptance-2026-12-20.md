@@ -216,7 +216,9 @@ before discard and is never admitted: hook authority excludes it, declared
 OTLP quarantines provider contradiction or counter errors and validates
 present counter values/range, while a missing total alone does not quarantine.
 Undeclared partial counter ambiguities and invalid scalars are ignored, and
-valid partial copies still contribute same-record claims. A
+ambiguous ownership attributes on an undeclared partial span are ignored with
+it while declared ownership checks still apply; valid partial copies still
+contribute same-record claims. A
 `model.request.finished` hook for an OTLP-authoritative
 session is excluded as non-authoritative before its usage is validated. The
 other source is reported as

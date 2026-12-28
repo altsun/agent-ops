@@ -305,8 +305,11 @@ session:
   aliases, unsupported/parse-invalid values, or an invalid reported scalar)
   quarantines the session, while a missing total alone does not (including in
   chainless local resolution). Undeclared partial counter ambiguities and
-  invalid scalars are ignored instead of aborting the batch. Partial spans
-  never become eligible for attribution.
+  invalid scalars are ignored instead of aborting the batch. An ambiguous
+  ownership attribute on an undeclared partial span is ignored with it;
+  ownership checks still apply when that span is attributable under a declared
+  OTLP or hook-authoritative session. Partial spans never become eligible for
+  attribution.
 - Precedence: a present-but-overlong attempt or turn identity excludes only
   that span (in `excluded_without_proven_identity`) even when the same span
   also has a counter error or provider contradiction. For a declared OTLP
@@ -361,7 +364,7 @@ session:
 The independent truth table enumerates three attempts with six source states
 (6^3 = 216) under no declaration, hook authority, or OTLP authority (648
 checks) and derives expected sources, identity kinds, exclusion counts and
-totals only from the label contract, not from preview output. Fifty-two additional
+totals only from the label contract, not from preview output. Fifty-three additional
 oracle cases cover equal-text identities from different kinds, repeated
 explicit attempts, repeated fallback records, and divergent usage within each
 kind, plus unchanged undeclared-session and non-authoritative exclusion
@@ -374,7 +377,7 @@ quarantine. Six source mutants
 are rejected (ignoring hook authority,
 counting hooks under OTLP authority, requiring an attempt ID for authorized
 native OTLP, dropping known attempt identity, and removing the structural
-identity-kind discriminator, and zeroing the reasoning breakdown). Every one of the nine falsified results goes
+identity-kind discriminator, and zeroing the reasoning breakdown). Every one of the ten falsified results goes
 through the same validator as the real cases and is rejected for its intended
 diagnostic. Source mutants count only `AssertionError` from the shared
 validator; other exceptions surface as harness failures. All earlier bounded

@@ -191,8 +191,11 @@ caller-declared source of record for a session instead:
   aliases, unsupported/parse-invalid values, or an invalid reported scalar)
   quarantines the session, while a missing total alone does not (including in
   chainless local resolution). Undeclared partial counter ambiguities and
-  invalid scalars are ignored instead of aborting the batch. Partial spans
-  never become eligible for attribution.
+  invalid scalars are ignored instead of aborting the batch. An ambiguous
+  ownership attribute on an undeclared partial span is ignored with it;
+  ownership checks still apply when that span is attributable under a declared
+  OTLP or hook-authoritative session. Partial spans never become eligible for
+  attribution.
 - Precedence: a present-but-overlong attempt or turn identity excludes only
   that span (in `excluded_without_proven_identity`) even when the same span
   also has a counter error or provider contradiction. For a declared OTLP
@@ -244,7 +247,7 @@ caller-declared source of record for a session instead:
   IDs. Complete counts and the explicit breakdown requirement are unchanged.
 
 The bounded check in `verification/codex-plugin-otel/check_authoritative_source.py`
-exhausts 648 labeled states, fifty-two oracle cases, six policy mutants
-and nine falsified-result controls. This addresses the attempt-level join
+exhausts 648 labeled states, fifty-three oracle cases, six policy mutants
+and ten falsified-result controls. This addresses the attempt-level join
 question by not attempting a cross-source join; native OTLP logs remain
 unconsumed because they have no per-attempt identity.

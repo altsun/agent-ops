@@ -14,7 +14,7 @@ from __future__ import annotations
 import copy
 import sys
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import product
 from pathlib import Path
 from types import ModuleType
@@ -133,6 +133,7 @@ class Expected:
     input_tokens: int = 0
     output_tokens: int = 0
     breakdowns: tuple[tuple[int, int, int], ...] = ()
+    token_counts: tuple[tuple[int, int], ...] = ()
 
 
 def expected(state: tuple[int, ...], authority: str | None) -> Expected:
@@ -168,6 +169,7 @@ def expected(state: tuple[int, ...], authority: str | None) -> Expected:
         excluded_authority=excluded_authority,
         input_tokens=100 * len(entries), output_tokens=20 * len(entries),
         breakdowns=tuple((10, 0, 3) for _ in entries),
+        token_counts=tuple((100, 20) for _ in entries),
     )
 
 
@@ -185,18 +187,23 @@ def validate_result(result: dict, spec: Expected) -> None:
     )
     if len(expected_breakdowns) != len(spec.entries):
         failure("observation breakdown count")
+    expected_tokens = spec.token_counts or ((100, 20),) * len(spec.entries)
+    if len(expected_tokens) != len(spec.entries):
+        failure("observation token count")
     expected_rows = sorted(
-        (entry[0], entry[1], entry[2], *breakdown)
-        for entry, breakdown in zip(spec.entries, expected_breakdowns, strict=True)
+        (entry[0], entry[1], entry[2], *tokens, *breakdown)
+        for entry, tokens, breakdown in zip(
+            spec.entries, expected_tokens, expected_breakdowns, strict=True)
     )
     actual_rows = sorted(
         (o.source, o.identity_kind, o.key[2],
+         o.input_tokens, o.output_tokens,
          o.cached_input_tokens, o.cache_write_input_tokens,
          o.reasoning_output_tokens)
         for o in observations
     )
     if actual_rows != expected_rows:
-        failure("observation identities and breakdowns")
+        failure("observation identities, tokens and breakdowns")
     if tuple(result["conflicts"]) != spec.conflicts:
         failure("conflicts")
     if tuple(result["conflict_identity_kinds"]) != spec.conflict_kinds:
@@ -903,6 +910,25 @@ def validate_identity_kind_cases(run_reconcile: Callable[..., dict[str, Any]],
     validate_result(linked_invalid_result, Expected(
         excluded_quarantined=2, quarantined_sessions=(SESSION,)))
     checked += 1
+
+    ambiguous_owner = explicit_span(
+        "a1", span_id="undeclared-partial-ambiguous-owner",
+        trace_id="undeclared-partial-ambiguous-owner-trace")
+    ambiguous_owner["attributes"] = [
+        attribute for attribute in ambiguous_owner["attributes"]
+        if attribute["key"] != "gen_ai.usage.output_tokens"
+    ]
+    ambiguous_provider = next(
+        attribute for attribute in ambiguous_owner["attributes"]
+        if attribute["key"] == "gen_ai.provider.name"
+    )
+    ambiguous_owner["attributes"].append(copy.deepcopy(ambiguous_provider))
+    ambiguous_owner_result = run_reconcile(
+        [hook(0)], payload([ambiguous_owner]))
+    validate_result(ambiguous_owner_result, Expected(
+        entries=(("hook", "attempt", "a0"),),
+        input_tokens=100, output_tokens=20))
+    checked += 1
     return checked
 
 
@@ -1017,8 +1043,31 @@ def main() -> None:
                 raise
         else:
             raise AssertionError(f"falsified result accepted: {label}")
+    two_observation_result = reconcile(
+        [], payload([
+            explicit_span("a1", span_id="shift-a", trace_id="shift-a-trace"),
+            explicit_span("b1", span_id="shift-b", trace_id="shift-b-trace"),
+        ]),
+        authority={SESSION: SessionAuthority("otlp", "openai")})
+    expected_two = Expected(
+        entries=(("otlp", "attempt", "a1"), ("otlp", "attempt", "b1")),
+        input_tokens=200, output_tokens=40)
+    validate_result(two_observation_result, expected_two)
+    shifted = copy.deepcopy(two_observation_result)
+    first, second = shifted["observations"]
+    shifted["observations"] = [
+        replace(first, input_tokens=first.input_tokens + 10),
+        replace(second, input_tokens=second.input_tokens - 10),
+    ]
+    try:
+        validate_result(shifted, expected_two)
+    except AssertionError as caught:
+        if not str(caught).startswith("observation identities, tokens and breakdowns"):
+            raise
+    else:
+        raise AssertionError("falsified result accepted: shifted per-observation input")
     print(f"AUTHORITATIVE_SOURCE_PASS 648 bounded states; {identity_cases} oracle cases; "
-          f"6 source mutants; {len(mutations)} falsified-result controls; native=false")
+          f"6 source mutants; {len(mutations) + 1} falsified-result controls; native=false")
 
 
 if __name__ == "__main__":

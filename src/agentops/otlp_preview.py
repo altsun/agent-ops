@@ -540,6 +540,18 @@ def _collect_otlp(
         # Only keys used from this candidate (legacy or native contract) matter.
         candidate_attributes = _candidate_scope(span)
         if span.ambiguous & (candidate_attributes - _USAGE_ATTRIBUTES):
+            if missing_totals:
+                try:
+                    ambiguous_session = _field(
+                        [(span, candidate_attributes)],
+                        IDENTITY_ALIASES["session"])
+                except ValueError:
+                    ambiguous_session = None
+                declared_here = isinstance(ambiguous_session, str) and (
+                    (otlp_authority is not None and ambiguous_session in otlp_authority)
+                    or (hook_authority is not None and ambiguous_session in hook_authority))
+                if not declared_here:
+                    continue
             raise ValueError("ambiguous_otlp_attribute")
         counter_error: str | None = None
         counter_error_soft = False

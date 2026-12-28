@@ -1627,6 +1627,36 @@ def test_partial_declared_invalid_scalar_quarantines_session():
     assert result["excluded_with_quarantined_session"] == 2
 
 
+def test_undeclared_partial_ambiguous_ownership_attribute_is_ignored():
+    partial = without_attribute(span(attempt="a1"), "gen_ai.usage.output_tokens")
+    provider_attribute = next(
+        attribute for attribute in partial["attributes"]
+        if attribute["key"] == "gen_ai.provider.name"
+    )
+    partial["attributes"].append(copy.deepcopy(provider_attribute))
+    result = reconcile([hook(attempt="b1")], otlp(partial))
+    assert [(item.source, item.key) for item in result["observations"]] == [
+        ("hook", ("session", "turn", "b1")),
+    ]
+    assert result["conflicts"] == []
+    assert result["excluded_without_proven_identity"] == 0
+    assert result["quarantined_authoritative_sessions"] == []
+
+    unrelated_authority = {"other": SessionAuthority("otlp", "openai")}
+    unrelated_result = reconcile(
+        [hook(attempt="b1")], otlp(copy.deepcopy(partial)),
+        authority=unrelated_authority)
+    assert [(item.source, item.key) for item in unrelated_result["observations"]] == [
+        ("hook", ("session", "turn", "b1")),
+    ]
+    assert unrelated_result["quarantined_authoritative_sessions"] == []
+
+    with pytest.raises(ValueError, match="ambiguous_otlp_attribute"):
+        reconcile([], otlp(copy.deepcopy(partial)), authority={
+            "session": SessionAuthority("otlp", "openai"),
+        })
+
+
 def test_authority_requires_an_explicit_valid_declaration():
     for args in (("other",), ("otlp",), ("hook", "openai"), ("otlp", "alien")):
         with pytest.raises(ValueError):
