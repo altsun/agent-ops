@@ -1925,6 +1925,39 @@ def test_ambiguous_parent_only_fails_closed_when_role_could_fit_native_path():
         reconcile([valid_other_hook], payload("receiving_stream"), authority=declared)
 
 
+def test_turn_conflict_on_duplicate_run_turn_does_not_block_other_session():
+    def payload(conflicting_session=False):
+        data = native_trace(attempt=None, provider=None)
+        spans = data["resourceSpans"][0]["scopeSpans"][0]["spans"]
+        usage = spans[0]
+        usage["attributes"] = [
+            attribute for attribute in usage["attributes"]
+            if attribute["key"] != "gen_ai.usage.output_tokens"
+        ]
+        original = next(item for item in spans if item.get("name") == "run_turn")
+        duplicate = copy.deepcopy(original)
+        for attribute in duplicate["attributes"]:
+            if attribute["key"] == "turn.id":
+                attribute["value"] = {"stringValue": "other-turn"}
+            if conflicting_session and attribute["key"] == "conversation.id":
+                attribute["value"] = {"stringValue": "other-session"}
+        spans.append(duplicate)
+        return data
+
+    declared_hook = hook(attempt="a1")
+    declared_hook["native_session_id"] = "declared-other"
+    declared = {"declared-other": SessionAuthority("hook")}
+    result = reconcile([declared_hook], payload(), authority=declared)
+    assert [(item.source, item.key) for item in result["observations"]] == [
+        ("hook", ("declared-other", "turn", "a1")),
+    ]
+    assert result["excluded_without_proven_identity"] == 1
+    assert result["quarantined_authoritative_sessions"] == []
+
+    with pytest.raises(ValueError, match="ambiguous_span_identity"):
+        reconcile([declared_hook], payload(conflicting_session=True), authority=declared)
+
+
 def test_unrelated_authority_does_not_abort_undeclared_partial_turn_ambiguity():
     def ambiguous_turn_payload():
         payload = native_trace()

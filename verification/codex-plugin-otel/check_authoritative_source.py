@@ -1044,6 +1044,34 @@ def validate_identity_kind_cases(run_reconcile: Callable[..., dict[str, Any]],
         excluded_identity=1, input_tokens=100, output_tokens=20))
     checked += 1
 
+    conflicting_run_turn = native_spans(0)
+    conflicting_run_turn[0]["attributes"] = [
+        attribute for attribute in conflicting_run_turn[0]["attributes"]
+        if attribute["key"] != "gen_ai.usage.output_tokens"
+    ]
+    for item in list(conflicting_run_turn):
+        if item["name"] == "run_sampling_request":
+            item["parentSpanId"] = "turn"
+        if item["name"] == "codex.sampling":
+            for attribute in item["attributes"]:
+                if attribute["key"] == "conversation.id":
+                    attribute["value"] = {"stringValue": "session-a"}
+    for turn_value in (TURN, "other-turn"):
+        conflicting_run_turn.append({
+            "traceId": "trace", "spanId": "turn", "name": "run_turn",
+            "attributes": [
+                attr("conversation.id", "session-a"),
+                attr("turn.id", turn_value),
+            ],
+        })
+    conflicting_run_turn_result = run_reconcile(
+        [hook(0)], payload(conflicting_run_turn),
+        authority={SESSION: SessionAuthority("hook")})
+    validate_result(conflicting_run_turn_result, Expected(
+        entries=(("hook", "attempt", "a0"),),
+        excluded_identity=1, input_tokens=100, output_tokens=20))
+    checked += 1
+
     for use_unrelated_authority in (False, True):
         ambiguous_turn = native_spans(0)
         ambiguous_turn[0]["attributes"] = [

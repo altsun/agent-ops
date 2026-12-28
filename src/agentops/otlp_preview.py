@@ -558,12 +558,14 @@ def _declared_attribution_candidates(
                     if needs_native_identity else chain)
                 related_prefix = _attribution_spans(
                     record, prefix_chain, children, parents)
-                _field(related_prefix, IDENTITY_ALIASES["session"])
+                prefix_session = _field(
+                    related_prefix, IDENTITY_ALIASES["session"])
                 if has_declared_session(related_prefix):
                     result[id(record)] = None
                     continue
                 conflicting_copies = records_by_identity.get(
                     ambiguous_parent, [])
+                permitted_copies: list[_Span] = []
                 if needs_native_identity:
                     end = len(_NATIVE_REQUIRED_PATH)
                     names = tuple(span.name for span in chain)
@@ -574,12 +576,37 @@ def _declared_attribution_candidates(
                         expected = _NATIVE_REQUIRED_PATH[len(chain)]
                         if any(other.name == expected for other in conflicting_copies):
                             result[id(record)] = None
+                        continue
                     elif len(chain) == end:
-                        if any(other.name == "run_turn"
-                               for other in conflicting_copies):
-                            result[id(record)] = None
-                elif any(other.name in _OBSERVED_INHERITED_ATTRIBUTES
-                         for other in conflicting_copies):
+                        permitted_copies = [
+                            other for other in conflicting_copies
+                            if other.name == "run_turn"
+                        ]
+                    else:
+                        continue
+                else:
+                    permitted_copies = [
+                        other for other in conflicting_copies
+                        if other.name in _OBSERVED_INHERITED_ATTRIBUTES
+                    ]
+                if not permitted_copies:
+                    continue
+                if prefix_session is None:
+                    result[id(record)] = None
+                    continue
+                possible_related = list(related_prefix)
+                for other in permitted_copies:
+                    allowed = _OBSERVED_INHERITED_ATTRIBUTES.get(
+                        other.name or "", frozenset())
+                    possible_related.append((other, allowed))
+                try:
+                    possible_session = _field(
+                        possible_related, IDENTITY_ALIASES["session"])
+                except ValueError as error:
+                    result[id(record)] = str(error)
+                    continue
+                if (possible_session is not None
+                        and possible_session in declared_sessions):
                     result[id(record)] = None
                 continue
             if needs_native_identity:
