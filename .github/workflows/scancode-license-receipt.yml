@@ -130,7 +130,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: altsun/agent-ops
-          ref: 3ed63a542d6690522f759a8c5f4a240a244da6f9
+          ref: 37162b00c425261c62000aae24c06e09e8f5e149
           path: trusted-scancode-runner
           fetch-depth: 1
           persist-credentials: false
@@ -157,8 +157,10 @@ jobs:
           runner_checkout="$workspace/trusted-scancode-runner"
           runner="$runner_checkout/scripts/report-scancode-license.py"
           [[ "$(git -C "$source_checkout" rev-parse HEAD 2>/dev/null)" == "$GITHUB_SHA" ]] || hold source_checkout
-          [[ "$(git -C "$runner_checkout" rev-parse HEAD 2>/dev/null)" == 3ed63a542d6690522f759a8c5f4a240a244da6f9 ]] || hold runner_checkout
-          [[ "$(git -C "$runner_checkout" hash-object --no-filters "$runner" 2>/dev/null)" == 4c33555cb8f431cffdfe7a215ad79fc556430c65 ]] || hold runner_blob
+          [[ "$(git -C "$runner_checkout" rev-parse HEAD 2>/dev/null)" == 37162b00c425261c62000aae24c06e09e8f5e149 ]] || hold runner_checkout
+          [[ "$(git -C "$runner_checkout" hash-object --no-filters "$runner" 2>/dev/null)" == abaf72e400c070408762cadac2d33c926f54c30f ]] || hold runner_blob
+          [[ "$(git -C "$runner_checkout" hash-object --no-filters "$runner_checkout/verification/scancode-license/oci/index.json" 2>/dev/null)" == f01bfe36e8249c95b3cca463101006009c5b42d0 ]] || hold runner_blob
+          [[ "$(git -C "$runner_checkout" hash-object --no-filters "$runner_checkout/verification/scancode-license/oci/amd64-manifest.json" 2>/dev/null)" == 558578e51bca341a0afa0075f192e8dab258d099 ]] || hold runner_blob
 
           cat > "$scratch/project.py" <<'PY'
           # BEGIN_RECEIPT_PROJECTION
@@ -403,11 +405,26 @@ jobs:
               return True
 
 
+          def scan_image_identity(data):
+              mode = data.get("image_identity_mode")
+              observed = data.get("local_image_id")
+              pinned = data.get("pinned_config_digest")
+              observation = data.get("config_digest_observation")
+              require(all(type(value) is str for value in (mode, observed, pinned, observation))
+                      and pinned == IMAGE_ID
+                      and ((mode == "legacy-config-id" and observed == IMAGE_ID
+                            and observation == "inspect_id")
+                           or (mode == "containerd-platform-manifest" and observed == MANIFEST
+                               and observation == "pinned_manifest_binding")), "scan_identity")
+              return {"image_identity_mode": mode, "local_image_id": observed,
+                      "pinned_config_digest": pinned, "config_digest_observation": observation}
+
+
           def project(before, after, repo, sha, rc, artifacts, receipt_sha):
               preview(before, repo, sha, 0)
               common(after, repo, sha)
-              require(after.get("mode") == "manual-local" and after.get("local_image_id") == IMAGE_ID,
-                      "scan_identity")
+              require(after.get("mode") == "manual-local", "scan_identity")
+              identity = scan_image_identity(after)
               require(all(before[key] == after[key] for key in
                           ("source_tree", "source_snapshot_sha256", "files", "source_bytes")),
                       "preview_source_mismatch")
@@ -448,6 +465,7 @@ jobs:
                   "cyclonedx_json_sha256": expected["cyclonedx.json"],
                   "receipt_sha256": receipt_sha,
                   "image": IMAGE, "platform_manifest": MANIFEST,
+                  **identity,
                   "license_expression_classification": "opaque_marker_heuristic",
                   "purl_structure_scope": "conservative_versioned_subset",
                   **{key: False for key in FALSE_FLAGS},
