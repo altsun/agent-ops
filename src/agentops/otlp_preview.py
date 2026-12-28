@@ -528,7 +528,8 @@ def _collect_otlp(
                 if error != "invalid_otlp_value_type"
             ]
             if (not hard_errors
-                    and not any(key in span.attrs for key in TOTAL_ATTRIBUTES)):
+                    and not (set(span.attrs) & _USAGE_ATTRIBUTES)
+                    and not (span.ambiguous & _USAGE_ATTRIBUTES)):
                 continue
             # Partial usage candidates fall through identity and authority
             # handling so they can contribute claims, quarantine or exclude
@@ -539,19 +540,8 @@ def _collect_otlp(
                 raise ValueError("ambiguous_otlp_span_identity")
         # Only keys used from this candidate (legacy or native contract) matter.
         candidate_attributes = _candidate_scope(span)
-        if span.ambiguous & (candidate_attributes - _USAGE_ATTRIBUTES):
-            if missing_totals:
-                try:
-                    ambiguous_session = _field(
-                        [(span, candidate_attributes)],
-                        IDENTITY_ALIASES["session"])
-                except ValueError:
-                    ambiguous_session = None
-                declared_here = isinstance(ambiguous_session, str) and (
-                    (otlp_authority is not None and ambiguous_session in otlp_authority)
-                    or (hook_authority is not None and ambiguous_session in hook_authority))
-                if not declared_here:
-                    continue
+        if (not missing_totals
+                and span.ambiguous & (candidate_attributes - _USAGE_ATTRIBUTES)):
             raise ValueError("ambiguous_otlp_attribute")
         counter_error: str | None = None
         counter_error_soft = False
@@ -579,94 +569,127 @@ def _collect_otlp(
         complete = False
         needs_native_identity = False
         linked_incomplete = False
-        # Only the complete canonical legacy triple keeps the merge-base
-        # span-local shortcut. Native attribution always validates its links.
-        if _complete_legacy_identity(span):
-            own: list[tuple[_Span, frozenset[str]]] = [(span, candidate_attributes)]
-            values = {name: _field(own, aliases)
-                      for name, aliases in IDENTITY_ALIASES.items()}
-            provider = _field(own, PROVIDER_ATTRIBUTES)
-            model = _field(own, MODEL_ATTRIBUTES)
-            complete = (not any(value is None for value in values.values())
-                        and provider is not None and model is not None)
-        if not complete:
-            chain = _span_chain(span, parents)
-            anchored_legacy = span.name == "model-request" and any(
-                _optional_string(span.attrs.get(key)) is not None
-                for key in ("codex.session.id", "codex.turn.id")
-            )
-            needs_native_identity = not (anchored_legacy or _complete_legacy_identity(span))
-            if needs_native_identity:
-                chain = _native_correlation_chain(chain)
-                if not chain:
-                    local_session: str | None = None
-                    if otlp_authority is not None or hook_authority is not None:
-                        try:
-                            local_session = _field(
-                                [(span, candidate_attributes)],
-                                IDENTITY_ALIASES["session"])
-                        except ValueError:
-                            local_session = None
-                    if isinstance(local_session, str):
-                        if (hook_authority is not None
-                                and local_session in hook_authority):
-                            excluded_hook_authority += 1
-                            continue
-                        declared_local = (
-                            otlp_authority.get(local_session)
-                            if otlp_authority is not None else None
-                        )
-                        if declared_local is not None:
-                            if _has_overlong_identity(span):
-                                skipped += 1
+        try:
+            # Only the complete canonical legacy triple keeps the merge-base
+            # span-local shortcut. Native attribution always validates its links.
+            if _complete_legacy_identity(span):
+                own: list[tuple[_Span, frozenset[str]]] = [(span, candidate_attributes)]
+                values = {name: _field(own, aliases)
+                          for name, aliases in IDENTITY_ALIASES.items()}
+                provider = _field(own, PROVIDER_ATTRIBUTES)
+                model = _field(own, MODEL_ATTRIBUTES)
+                complete = (not any(value is None for value in values.values())
+                            and provider is not None and model is not None)
+            if not complete:
+                chain = _span_chain(span, parents)
+                anchored_legacy = span.name == "model-request" and any(
+                    _optional_string(span.attrs.get(key)) is not None
+                    for key in ("codex.session.id", "codex.turn.id")
+                )
+                needs_native_identity = not (anchored_legacy or _complete_legacy_identity(span))
+                if needs_native_identity:
+                    chain = _native_correlation_chain(chain)
+                    if not chain:
+                        local_session: str | None = None
+                        if otlp_authority is not None or hook_authority is not None:
+                            try:
+                                local_session = _field(
+                                    [(span, candidate_attributes)],
+                                    IDENTITY_ALIASES["session"])
+                            except ValueError:
+                                local_session = None
+                        if isinstance(local_session, str):
+                            if (hook_authority is not None
+                                    and local_session in hook_authority):
+                                excluded_hook_authority += 1
                                 continue
-                            local_provider = _field(
-                                [(span, candidate_attributes)], PROVIDER_ATTRIBUTES)
-                            if (local_provider is not None
-                                    and local_provider != declared_local):
-                                quarantined_sessions.add(local_session)
-                                quarantined_excluded += 1
-                                continue
-                            if counter_error is not None:
-                                quarantined_sessions.add(local_session)
-                                quarantined_excluded += 1
-                                continue
-                            if missing_totals:
+                            declared_local = (
+                                otlp_authority.get(local_session)
+                                if otlp_authority is not None else None
+                            )
+                            if declared_local is not None:
+                                if _has_overlong_identity(span):
+                                    skipped += 1
+                                    continue
+                                local_provider = _field(
+                                    [(span, candidate_attributes)], PROVIDER_ATTRIBUTES)
+                                if (local_provider is not None
+                                        and local_provider != declared_local):
+                                    quarantined_sessions.add(local_session)
+                                    quarantined_excluded += 1
+                                    continue
+                                if counter_error is not None:
+                                    quarantined_sessions.add(local_session)
+                                    quarantined_excluded += 1
+                                    continue
+                                if missing_totals:
+                                    try:
+                                        _validate_reported_usage(counts)
+                                    except ValueError:
+                                        quarantined_sessions.add(local_session)
+                                        quarantined_excluded += 1
+                                        continue
+                                    continue
                                 try:
-                                    _validate_reported_usage(counts)
+                                    _validated_usage(counts)
+                                except _IncompleteBreakdown:
+                                    pass
                                 except ValueError:
                                     quarantined_sessions.add(local_session)
                                     quarantined_excluded += 1
                                     continue
+                                skipped += 1
                                 continue
-                            try:
-                                _validated_usage(counts)
-                            except _IncompleteBreakdown:
-                                pass
-                            except ValueError:
-                                quarantined_sessions.add(local_session)
-                                quarantined_excluded += 1
+                        if counter_error is not None and not counter_error_soft:
+                            if missing_totals and counter_error_from_counts:
                                 continue
-                            skipped += 1
-                            continue
-                    if counter_error is not None and not counter_error_soft:
-                        if missing_totals and counter_error_from_counts:
-                            continue
-                        raise ValueError(counter_error)
-                    skipped += 1
-                    continue
-            related = _attribution_spans(span, chain, children, parents)
-            values = {name: _field(related, aliases)
-                      for name, aliases in IDENTITY_ALIASES.items()}
-            provider = _field(related, PROVIDER_ATTRIBUTES)
-            model = _field(related, MODEL_ATTRIBUTES)
-            if needs_native_identity:
-                linked = related[1:]
-                linked_incomplete = (
-                    any(_field(linked, IDENTITY_ALIASES[field]) is None
-                        for field in ("session", "turn"))
-                    or _field(linked, MODEL_ATTRIBUTES) is None
-                )
+                            raise ValueError(counter_error)
+                        skipped += 1
+                        continue
+                related = _attribution_spans(span, chain, children, parents)
+                values = {name: _field(related, aliases)
+                          for name, aliases in IDENTITY_ALIASES.items()}
+                provider = _field(related, PROVIDER_ATTRIBUTES)
+                model = _field(related, MODEL_ATTRIBUTES)
+                if needs_native_identity:
+                    linked = related[1:]
+                    linked_incomplete = (
+                        any(_field(linked, IDENTITY_ALIASES[field]) is None
+                            for field in ("session", "turn"))
+                        or _field(linked, MODEL_ATTRIBUTES) is None
+                    )
+        except ValueError:
+            if not missing_totals:
+                raise
+            partial_hard_errors = [
+                error for error in span.counter_errors
+                if error != "invalid_otlp_value_type"
+            ]
+            known_session = values.get("session")
+            if not isinstance(known_session, str):
+                try:
+                    known_session = _field(
+                        [(span, candidate_attributes)],
+                        IDENTITY_ALIASES["session"])
+                except ValueError:
+                    known_session = None
+            if isinstance(known_session, str):
+                declared_here = (
+                    (otlp_authority is not None and known_session in otlp_authority)
+                    or (hook_authority is not None
+                        and known_session in hook_authority))
+                if declared_here:
+                    raise
+                if partial_hard_errors:
+                    raise ValueError(partial_hard_errors[0]) from None
+                skipped += 1
+                continue
+            if partial_hard_errors:
+                raise ValueError(partial_hard_errors[0]) from None
+            if otlp_authority is not None or hook_authority is not None:
+                raise
+            skipped += 1
+            continue
         session_value = values["session"]
         declared_provider = (
             otlp_authority.get(session_value)

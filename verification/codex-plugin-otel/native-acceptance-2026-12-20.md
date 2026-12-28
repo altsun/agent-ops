@@ -218,7 +218,9 @@ present counter values/range, while a missing total alone does not quarantine.
 Undeclared partial counter ambiguities and invalid scalars are ignored, and
 ambiguous ownership attributes on an undeclared partial span are ignored with
 it while declared ownership checks still apply; valid partial copies still
-contribute same-record claims. A
+contribute same-record claims, including breakdown-only copies. Attribution
+ambiguity or cyclic parentage on otherwise unused undeclared partials excludes
+only that span; chains used for attribution still fail closed. A
 `model.request.finished` hook for an OTLP-authoritative
 session is excluded as non-authoritative before its usage is validated. The
 other source is reported as

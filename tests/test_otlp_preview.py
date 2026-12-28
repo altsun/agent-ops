@@ -1639,7 +1639,7 @@ def test_undeclared_partial_ambiguous_ownership_attribute_is_ignored():
         ("hook", ("session", "turn", "b1")),
     ]
     assert result["conflicts"] == []
-    assert result["excluded_without_proven_identity"] == 0
+    assert result["excluded_without_proven_identity"] == 1
     assert result["quarantined_authoritative_sessions"] == []
 
     unrelated_authority = {"other": SessionAuthority("otlp", "openai")}
@@ -1653,6 +1653,154 @@ def test_undeclared_partial_ambiguous_ownership_attribute_is_ignored():
 
     with pytest.raises(ValueError, match="ambiguous_otlp_attribute"):
         reconcile([], otlp(copy.deepcopy(partial)), authority={
+            "session": SessionAuthority("otlp", "openai"),
+        })
+
+
+def test_inherited_session_still_enforces_partial_ownership_ambiguity():
+    payload = native_trace()
+    spans = payload["resourceSpans"][0]["scopeSpans"][0]["spans"]
+    usage = spans[0]
+    usage["attributes"] = [
+        attribute for attribute in usage["attributes"]
+        if attribute["key"] != "gen_ai.usage.output_tokens"
+    ]
+    provider_attribute = next(
+        attribute for attribute in usage["attributes"]
+        if attribute["key"] == "gen_ai.provider.name"
+    )
+    usage["attributes"].append(copy.deepcopy(provider_attribute))
+    spans.append(span(attempt="b1"))
+    with pytest.raises(ValueError, match="ambiguous_otlp_attribute"):
+        reconcile([], payload, authority={
+            "session": SessionAuthority("otlp", "openai"),
+        })
+
+    undeclared = native_trace()
+    undeclared_usage = undeclared["resourceSpans"][0]["scopeSpans"][0]["spans"][0]
+    undeclared_usage["attributes"] = [
+        attribute for attribute in undeclared_usage["attributes"]
+        if attribute["key"] != "gen_ai.usage.output_tokens"
+    ]
+    inherited_provider = next(
+        attribute for attribute in undeclared_usage["attributes"]
+        if attribute["key"] == "gen_ai.provider.name"
+    )
+    undeclared_usage["attributes"].append(copy.deepcopy(inherited_provider))
+    result = reconcile([hook(attempt="b1")], undeclared)
+    assert [item.source for item in result["observations"]] == ["hook"]
+    assert result["excluded_without_proven_identity"] == 1
+    assert result["quarantined_authoritative_sessions"] == []
+
+
+def test_ambiguous_partial_owner_keeps_hard_parser_error_for_undeclared():
+    partial = without_attribute(span(attempt="a1"), "gen_ai.usage.output_tokens")
+    provider_attribute = next(
+        attribute for attribute in partial["attributes"]
+        if attribute["key"] == "gen_ai.provider.name"
+    )
+    partial["attributes"].append(copy.deepcopy(provider_attribute))
+    for attribute in partial["attributes"]:
+        if attribute["key"] == "gen_ai.usage.output_tokens.reasoning":
+            attribute["value"] = {"intValue": "bad"}
+    with pytest.raises(ValueError, match="invalid_otlp_int"):
+        reconcile([hook(attempt="b1")], otlp(partial))
+
+
+def test_breakdown_only_duplicate_conflicts_with_complete_copy():
+    payload = native_trace(attempt=None, provider=None)
+    spans = payload["resourceSpans"][0]["scopeSpans"][0]["spans"]
+    breakdown_only = copy.deepcopy(spans[0])
+    breakdown_only["attributes"] = [
+        attribute for attribute in breakdown_only["attributes"]
+        if attribute["key"] not in {
+            "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens",
+        }
+    ]
+    for attribute in breakdown_only["attributes"]:
+        if attribute["key"] == "gen_ai.usage.cache_read.input_tokens":
+            attribute["value"] = {"intValue": "9"}
+    spans.append(breakdown_only)
+    result = reconcile([], payload, authority={
+        "session": SessionAuthority("otlp", "openai"),
+    })
+    assert result["observations"] == []
+    assert result["conflicts"] == [("session", "turn", "otlp-record:12:native-trace:usage")]
+    assert result["conflict_identity_kinds"] == ["otlp-record"]
+    assert result["excluded_without_proven_identity"] == 0
+    assert result["eligible_total_input_tokens"] == 0
+
+    attempt_payload = native_trace()
+    attempt_spans = attempt_payload["resourceSpans"][0]["scopeSpans"][0]["spans"]
+    attempt_breakdown = copy.deepcopy(attempt_spans[0])
+    attempt_breakdown["attributes"] = [
+        attribute for attribute in attempt_breakdown["attributes"]
+        if attribute["key"] not in {
+            "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens",
+        }
+    ]
+    for attribute in attempt_breakdown["attributes"]:
+        if attribute["key"] == "gen_ai.usage.cache_read.input_tokens":
+            attribute["value"] = {"intValue": "9"}
+    attempt_spans.append(attempt_breakdown)
+    attempt_result = reconcile([], attempt_payload)
+    assert attempt_result["observations"] == []
+    assert attempt_result["conflicts"] == [("session", "turn", "a1")]
+    assert attempt_result["conflict_identity_kinds"] == ["attempt"]
+    assert attempt_result["excluded_without_proven_identity"] == 0
+    assert attempt_result["eligible_total_input_tokens"] == 0
+
+
+def test_breakdown_only_undeclared_attribution_ambiguity_counts_as_excluded():
+    def ambiguous_payload():
+        payload = native_trace(attempt=None, provider=None)
+        usage = payload["resourceSpans"][0]["scopeSpans"][0]["spans"][0]
+        usage["attributes"] = [
+            attribute for attribute in usage["attributes"]
+            if attribute["key"] not in {
+                "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens",
+            }
+        ]
+        usage["attributes"].append(attr("conversation.id", "other-session"))
+        return payload
+
+    result = reconcile([hook(attempt="a1")], ambiguous_payload())
+    assert [(item.source, item.key) for item in result["observations"]] == [
+        ("hook", ("session", "turn", "a1")),
+    ]
+    assert result["conflicts"] == []
+    assert result["excluded_without_proven_identity"] == 1
+    assert result["quarantined_authoritative_sessions"] == []
+
+    unrelated = reconcile(
+        [hook(attempt="a1")], ambiguous_payload(),
+        authority={"other": SessionAuthority("otlp", "openai")})
+    assert [(item.source, item.key) for item in unrelated["observations"]] == [
+        ("hook", ("session", "turn", "a1")),
+    ]
+    assert unrelated["excluded_without_proven_identity"] == 1
+
+
+def test_undeclared_partial_cyclic_parentage_does_not_abort_hooks():
+    def cyclic_payload():
+        payload = native_trace(attempt=None, provider=None)
+        usage = payload["resourceSpans"][0]["scopeSpans"][0]["spans"][0]
+        usage["attributes"] = [
+            attribute for attribute in usage["attributes"]
+            if attribute["key"] != "gen_ai.usage.output_tokens"
+        ]
+        usage["parentSpanId"] = usage["spanId"]
+        return payload
+
+    result = reconcile([hook(attempt="a1")], cyclic_payload())
+    assert [(item.source, item.key) for item in result["observations"]] == [
+        ("hook", ("session", "turn", "a1")),
+    ]
+    assert result["excluded_without_proven_identity"] == 1
+    assert result["quarantined_authoritative_sessions"] == []
+
+    with pytest.raises(ValueError, match="cyclic_otlp_parentage"):
+        reconcile([], cyclic_payload(), authority={
             "session": SessionAuthority("otlp", "openai"),
         })
 

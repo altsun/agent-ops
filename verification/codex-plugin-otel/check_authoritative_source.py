@@ -927,7 +927,71 @@ def validate_identity_kind_cases(run_reconcile: Callable[..., dict[str, Any]],
         [hook(0)], payload([ambiguous_owner]))
     validate_result(ambiguous_owner_result, Expected(
         entries=(("hook", "attempt", "a0"),),
-        input_tokens=100, output_tokens=20))
+        excluded_identity=1, input_tokens=100, output_tokens=20))
+    checked += 1
+
+    breakdown_only_record = native_spans(0)
+    breakdown_only_copy = copy.deepcopy(breakdown_only_record[0])
+    breakdown_only_copy["attributes"] = [
+        attribute for attribute in breakdown_only_copy["attributes"]
+        if attribute["key"] not in {
+            "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens",
+        }
+    ]
+    for attribute in breakdown_only_copy["attributes"]:
+        if attribute["key"] == "gen_ai.usage.cache_read.input_tokens":
+            attribute["value"] = {"intValue": "9"}
+    breakdown_only_record.append(breakdown_only_copy)
+    breakdown_only_record_result = run_reconcile(
+        [], payload(breakdown_only_record), authority=otlp_authority)
+    validate_result(breakdown_only_record_result, Expected(
+        conflicts=((SESSION, TURN, text),), conflict_kinds=("otlp-record",)))
+    checked += 1
+
+    breakdown_only_attempt = explicit_span(
+        "a1", span_id="breakdown-attempt", trace_id="breakdown-attempt-trace")
+    breakdown_attempt_copy = copy.deepcopy(breakdown_only_attempt)
+    breakdown_attempt_copy["attributes"] = [
+        attribute for attribute in breakdown_attempt_copy["attributes"]
+        if attribute["key"] not in {
+            "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens",
+        }
+    ]
+    for attribute in breakdown_attempt_copy["attributes"]:
+        if attribute["key"] == "gen_ai.usage.input_tokens.cache_read":
+            attribute["value"] = {"intValue": "9"}
+    breakdown_attempt_result = run_reconcile(
+        [], payload([breakdown_only_attempt, breakdown_attempt_copy]))
+    validate_result(breakdown_attempt_result, Expected(
+        conflicts=((SESSION, TURN, "a1"),), conflict_kinds=("attempt",)))
+    checked += 1
+
+    ambiguous_attribution = native_spans(0)
+    ambiguous_attribution[0]["attributes"] = [
+        attribute for attribute in ambiguous_attribution[0]["attributes"]
+        if attribute["key"] not in {
+            "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens",
+        }
+    ]
+    ambiguous_attribution[0]["attributes"].append(
+        attr("conversation.id", "other-session"))
+    ambiguous_attribution_result = run_reconcile(
+        [hook(0)], payload(ambiguous_attribution))
+    validate_result(ambiguous_attribution_result, Expected(
+        entries=(("hook", "attempt", "a0"),),
+        excluded_identity=1, input_tokens=100, output_tokens=20))
+    checked += 1
+
+    cyclic_partial = native_spans(0)
+    cyclic_partial[0]["attributes"] = [
+        attribute for attribute in cyclic_partial[0]["attributes"]
+        if attribute["key"] != "gen_ai.usage.output_tokens"
+    ]
+    cyclic_partial[0]["parentSpanId"] = cyclic_partial[0]["spanId"]
+    cyclic_partial_result = run_reconcile([hook(0)], payload(cyclic_partial))
+    validate_result(cyclic_partial_result, Expected(
+        entries=(("hook", "attempt", "a0"),),
+        excluded_identity=1, input_tokens=100, output_tokens=20))
     checked += 1
     return checked
 

@@ -307,8 +307,13 @@ session:
   chainless local resolution). Undeclared partial counter ambiguities and
   invalid scalars are ignored instead of aborting the batch. An ambiguous
   ownership attribute on an undeclared partial span is ignored with it;
-  ownership checks still apply when that span is attributable under a declared
-  OTLP or hook-authoritative session. Partial spans never become eligible for
+  the permitted native chain is resolved before deciding that an ownership
+  error is undeclared, and ownership checks still apply when the span is
+  attributable under a declared OTLP or hook-authoritative session. Attribution
+  ambiguity or cyclic parentage on an otherwise unused undeclared partial span
+  excludes just that span in `excluded_without_proven_identity`; a chain used
+  for declared or hook attribution still fails closed, and recorded hard
+  parser errors still raise. Partial spans never become eligible for
   attribution.
 - Precedence: a present-but-overlong attempt or turn identity excludes only
   that span (in `excluded_without_proven_identity`) even when the same span
@@ -341,9 +346,9 @@ session:
   contribute no record-level claims (complete observations still conflict in
   an attempt bucket when their values disagree). Distinct explicit-attempt
   records with different span identities keep the attempt-keyed behavior
-  (complete accepted, incomplete excluded). Partial copies omitting a required
-  total but still reporting a shared counter contribute that claim for
-  same-record comparison without becoming eligible. Conflicts are reported
+  (complete accepted, incomplete excluded). Partial copies reporting any usage
+  counter (even with both totals missing) contribute that claim for same-record
+  comparison without becoming eligible. Conflicts are reported
   even when every copy is partial. Incomplete-only conflict buckets are still
   reported in `conflicts`; `otlp_observations` adds observations removed by
   conflict filtering to its exclusion count.
@@ -364,7 +369,7 @@ session:
 The independent truth table enumerates three attempts with six source states
 (6^3 = 216) under no declaration, hook authority, or OTLP authority (648
 checks) and derives expected sources, identity kinds, exclusion counts and
-totals only from the label contract, not from preview output. Fifty-three additional
+totals only from the label contract, not from preview output. Fifty-seven additional
 oracle cases cover equal-text identities from different kinds, repeated
 explicit attempts, repeated fallback records, and divergent usage within each
 kind, plus unchanged undeclared-session and non-authoritative exclusion

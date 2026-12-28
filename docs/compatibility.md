@@ -193,8 +193,13 @@ caller-declared source of record for a session instead:
   chainless local resolution). Undeclared partial counter ambiguities and
   invalid scalars are ignored instead of aborting the batch. An ambiguous
   ownership attribute on an undeclared partial span is ignored with it;
-  ownership checks still apply when that span is attributable under a declared
-  OTLP or hook-authoritative session. Partial spans never become eligible for
+  the permitted native chain is resolved before deciding that an ownership
+  error is undeclared, and ownership checks still apply when the span is
+  attributable under a declared OTLP or hook-authoritative session. Attribution
+  ambiguity or cyclic parentage on an otherwise unused undeclared partial span
+  excludes just that span in `excluded_without_proven_identity`; a chain used
+  for declared or hook attribution still fails closed, and recorded hard
+  parser errors still raise. Partial spans never become eligible for
   attribution.
 - Precedence: a present-but-overlong attempt or turn identity excludes only
   that span (in `excluded_without_proven_identity`) even when the same span
@@ -224,7 +229,7 @@ caller-declared source of record for a session instead:
   it and a complete copy report different values for a counter they both carry,
   the shared bucket conflicts before the incomplete copy is dropped. Missing
   values are never treated as zero or as agreement on an unreported counter.
-  Partial copies that omit a required total but still report a shared counter
+  Partial copies reporting any usage counter (even with both totals missing)
   also contribute that claim for same-record comparison; they remain ineligible
   for attribution but can make the shared bucket conflict. Conflicts are
   reported even when every copy of the record is partial.
@@ -247,7 +252,7 @@ caller-declared source of record for a session instead:
   IDs. Complete counts and the explicit breakdown requirement are unchanged.
 
 The bounded check in `verification/codex-plugin-otel/check_authoritative_source.py`
-exhausts 648 labeled states, fifty-three oracle cases, six policy mutants
+exhausts 648 labeled states, fifty-seven oracle cases, six policy mutants
 and ten falsified-result controls. This addresses the attempt-level join
 question by not attempting a cross-source join; native OTLP logs remain
 unconsumed because they have no per-attempt identity.
