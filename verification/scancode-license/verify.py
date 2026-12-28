@@ -2,7 +2,7 @@
 """Independent bounded synthetic checks; no image invocation, fetch, or external scanner."""
 import argparse
 from copy import deepcopy
-from hashlib import sha256
+from hashlib import sha1, sha256
 import importlib.util
 from itertools import product
 import json
@@ -480,7 +480,8 @@ def zero_component_checks(m, source, manifest, prepared, tmp):
     check(result(weak, rr, bb, manifest) == "PASS")
     killed += 1
     rr, bb = fixture(("zero", "omitted", "valid", "exact"))
-    weak = mutant(source, "or alerts or not packages else", "or alerts else")
+    weak = mutant(source, "or alerts or not packages or unversioned_purl is not None",
+                  "or alerts or unversioned_purl is not None")
     check(weak.validate_reports(bytes_(rr), bytes_(bb), manifest)["status"] == "SCOPED_RECEIPT_VALIDATED")
     killed += 1
     # Full local wrapper, using only a mocked scanner and image observation.
@@ -540,10 +541,298 @@ def replay_zero_pilot(m, path):
     return outcomes
 
 
+def unversioned_root_checks(m,source,tmp):
+    name = "synthetic-license"
+    bare = "pkg:npm/synthetic-license"
+    missing = object()
+    known = ("nolock","lock")
+    source_states = (*known,"absent","tamper","mode","public","versioned",
+                     "lock-name","lock-root-version","lock-missing")
+    version_states = ("empty","missing","null","false","space","numeric")
+    purl_states = ("bare","wrong-name","qualified","versioned")
+    sbom_states = ("empty","missing","null","versioned")
+    path_states = ("root","nested","multi")
+    graph_states = ("root-edge","no-edge")
+    expected_rows = {(state,"empty","bare","empty","root","root-edge") for state in known}
+
+    def provenance(state):
+        declaration={"name":name,"private":True}
+        lock={"name":name,"lockfileVersion":3,"packages":{"":{"name":name}}}
+        if state=="public": declaration["private"]=False
+        if state=="versioned": declaration["version"]="0.1.0"
+        if state=="lock-name": lock["name"]="other"
+        if state=="lock-root-version": lock["packages"][""]["version"]="0.1.0"
+        rows={"package.json":bytes_(declaration)+b"\n",
+              "nested/package.json":b'{"name":"nested","private":true}\n',
+              "sample.js":b"// SPDX-License-Identifier: MIT\n"}
+        if state in ("lock","lock-name","lock-root-version","lock-missing"):
+            rows["package-lock.json"]=bytes_(lock)+b"\n"
+        files={}
+        manifest=[]
+        for path,raw in sorted(rows.items()):
+            mode="100755" if state=="mode" and path=="package.json" else "100644"
+            oid=sha1(f"blob {len(raw)}\0".encode()+raw,usedforsecurity=False).hexdigest()
+            files[path]=(mode,oid,raw)
+            manifest.append({"path":path,"git_mode":mode,"git_blob":oid,"size":len(raw),"sha256":h(raw)})
+        if state=="tamper":
+            mode,oid,raw=files["package.json"]
+            files["package.json"]=(mode,oid,raw+b" ")
+        if state=="lock-missing": files.pop("package-lock.json")
+        return manifest,None if state=="absent" else files
+
+    def fixture(world):
+        state,rv,pv,cv,path_state,graph=world
+        manifest,files=provenance(state)
+        rr,bb=reports(manifest)
+        row=rr["packages"][0]
+        row["datafile_paths"]={"root":["package.json"],"nested":["nested/package.json"],
+                               "multi":["package.json","nested/package.json"]}[path_state]
+        purl={"bare":bare,"wrong-name":"pkg:npm/other","qualified":bare+"?x=y",
+              "versioned":bare+"@1.0.0"}[pv]
+        row["purl"]=bb["components"][0]["purl"]=purl
+        values={"empty":"","missing":missing,"null":None,"false":False,"space":" ",
+                "numeric":0,"versioned":"1.0.0"}
+        for obj,val in ((row,values[rv]),(bb["components"][0],values[cv])):
+            if val is missing:
+                obj.pop("version")
+            else:
+                obj["version"]=val
+        if graph=="no-edge":
+            bb["dependencies"][0]["dependsOn"]=[]
+        return rr,bb,manifest,files
+
+    def validate(rr,bb,manifest,files,subject=m):
+        return subject.validate_reports(bytes_(rr),bytes_(bb),manifest,source_files=files)
+
+    worlds=admitted=fp=fn=0
+    for world in product(source_states,version_states,purl_states,sbom_states,path_states,graph_states):
+        rr,bb,manifest,files=fixture(world)
+        want=world in expected_rows
+        actual=exc_reason(lambda:validate(rr,bb,manifest,files))=="PASS"
+        worlds+=1;admitted+=int(actual)
+        fp+=int(actual and not want);fn+=int(want and not actual)
+        if actual:
+            result=validate(rr,bb,manifest,files)
+            check(result["status"]=="REVIEW_REQUIRED"
+                  and result["unversioned_first_party_roots"]==1
+                  and result["declared_packages"]==result["sbom_components"]==1
+                  and result["purl_structure_scope"]=="conservative_versioned_subset_plus_unversioned_private_root")
+    check((worlds,admitted,fp,fn)==(5760,2,0,0))
+
+    base=("lock","empty","bare","empty","root","root-edge")
+    controls=[]
+    for state in source_states:
+        if state not in known:
+            controls.append(((state,*base[1:]),"package_identity"))
+    for mode in ("missing","null","false","numeric"):
+        controls.append(((base[0],mode,*base[2:]),"package_identity"))
+    controls.append(((base[0],"space",*base[2:]),"package_purl"))
+    for purl in ("wrong-name","qualified","versioned"):
+        controls.append(((base[0],base[1],purl,*base[3:]),"package_identity"))
+    for state in ("missing","null","versioned"):
+        controls.append(((*base[:3],state,*base[4:]),"sbom_identity"))
+    for path_state in ("nested","multi"):
+        controls.append(((*base[:4],path_state,base[5]),"package_identity"))
+    controls.append(((*base[:5],"no-edge"),"sbom_dependency_ref"))
+    for world,why in controls:
+        rr,bb,manifest,files=fixture(world)
+        check(exc_reason(lambda:validate(rr,bb,manifest,files))==why,(world,why))
+
+    # Additional direct source-binding negatives, using internally consistent
+    # synthetic receipts where possible; no actual Git/registry identity inference.
+    def replace_source(rr,manifest,files,path,raw):
+        mode,_,_=files[path]
+        oid=sha1(f"blob {len(raw)}\0".encode()+raw,usedforsecurity=False).hexdigest()
+        files[path]=(mode,oid,raw)
+        row=next(x for x in manifest if x["path"]==path)
+        row.update(git_blob=oid,size=len(raw),sha256=h(raw))
+        rr_file=next(x for x in rr["files"] if x["path"]==path)
+        rr_file.update(size=len(raw),sha256=h(raw))
+
+    extra_controls=0
+    for raw,path in [
+        (b'{"name":"synthetic-license","private":true,"private":false}',"package.json"),
+        (b'{"name":"synthetic-license","private":1}',"package.json"),
+        (b'{"name":"other","private":true}',"package.json"),
+        (b'{"name":"synthetic-license","private":true,"version":null}',"package.json"),
+        (b'{"name":"synthetic-license","lockfileVersion":3,"version":"","packages":{"":{"name":"synthetic-license"}}}',"package-lock.json"),
+        (b'{"name":"synthetic-license","lockfileVersion":2,"packages":{"":{"name":"synthetic-license"}}}',"package-lock.json"),
+        (b'{"name":"synthetic-license","lockfileVersion":3,"packages":{"":{"name":"other"}}}',"package-lock.json"),
+        (b'{"name":"synthetic-license","lockfileVersion":3,"packages":{"":{"name":"synthetic-license","version":null}}}',"package-lock.json"),
+    ]:
+        rr,bb,manifest,files=fixture(base)
+        replace_source(rr,manifest,files,path,raw)
+        check(exc_reason(lambda:validate(rr,bb,manifest,files))=="package_identity")
+        extra_controls+=1
+    rr,bb,manifest,files=fixture(base)
+    mode,_,raw=files["package.json"]
+    fake_oid="1"*40
+    files["package.json"]=(mode,fake_oid,raw)
+    next(x for x in manifest if x["path"]=="package.json")["git_blob"]=fake_oid
+    check(exc_reason(lambda:validate(rr,bb,manifest,files))=="package_identity")
+    extra_controls+=1
+    fake_oid_case=(rr,bb,manifest,files)
+    rr,bb,manifest,files=fixture(base)
+    root_row=next(x for x in manifest if x["path"]=="package.json")
+    root_row["sha256"]="f"*64
+    next(x for x in rr["files"] if x["path"]=="package.json")["sha256"]="f"*64
+    check(exc_reason(lambda:validate(rr,bb,manifest,files))=="package_identity")
+    extra_controls+=1
+    fake_sha_case=(rr,bb,manifest,files)
+    rr,bb,manifest,files=fixture(base)
+    manifest.append(deepcopy(next(x for x in manifest if x["path"]=="package.json")))
+    check(exc_reason(lambda:validate(rr,bb,manifest,files))=="package_identity")
+    extra_controls+=1
+    rr,bb,manifest,files=fixture(base)
+    files["npm-shrinkwrap.json"]=files["package-lock.json"]
+    check(exc_reason(lambda:validate(rr,bb,manifest,files))=="package_identity")
+    extra_controls+=1
+    rr,bb,manifest,files=fixture(base)
+    rr["packages"].append(deepcopy(rr["packages"][0]))
+    check(exc_reason(lambda:validate(rr,bb,manifest,files))=="package_identity")
+    extra_controls+=1
+
+    # Preserve strict versioned dependency identity alongside the single root.
+    rr,bb,manifest,files=fixture(base)
+    child=deepcopy(rr["packages"][0])
+    child.update(purl="pkg:npm/child@1.2.3",name="child",version="1.2.3",
+                 datafile_paths=["package-lock.json"])
+    rr["packages"].append(child)
+    c=deepcopy(bb["components"][0])
+    c.update(purl=child["purl"],name=child["name"],version=child["version"])
+    c["bom-ref"]="child"
+    bb["components"].append(c)
+    bb["dependencies"].append({"ref":"child","dependsOn":[]})
+    bb["dependencies"][1]["dependsOn"]=["child"]
+    both=validate(rr,bb,manifest,files)
+    check(both["declared_packages"]==both["sbom_components"]==2 and
+          both["unversioned_first_party_roots"]==1 and both["status"]=="REVIEW_REQUIRED")
+    child["version"]=""
+    c["version"]=""
+    check(exc_reason(lambda:validate(rr,bb,manifest,files))=="package_identity")
+    extra_controls+=1
+
+    # Actual source mutants: source identity, declaration, paths, direct root
+    # binding and status. Max-one guard is a reason-specific redundant defense.
+    cases=[
+        ('declaration.get("private") is True',"True",("public",*base[1:])),
+        ('"version" not in declaration',"True",("versioned",*base[1:])),
+        ('"version" not in root',"True",("lock-root-version",*base[1:])),
+        ('purl == "pkg:npm/" + name',"True",(*base[:2],"wrong-name",*base[3:])),
+        ('paths == ["package.json"]',"True",(*base[:4],"nested",base[5])),
+        ('components[unversioned_purl] in root_edges',"True",(*base[:5],"no-edge")),
+    ]
+    killed=0
+    for old,new,world in cases:
+        rr,bb,manifest,files=fixture(world)
+        check(exc_reason(lambda:validate(rr,bb,manifest,files))!="PASS",old)
+        weak=mutant(source,old,new)
+        check(exc_reason(lambda:validate(rr,bb,manifest,files,weak))=="PASS",old)
+        killed+=1
+    for old,case in (('object_id("blob",raw) == oid',fake_oid_case),
+                     ('digest(raw) == row.get("sha256")',fake_sha_case)):
+        weak=mutant(source,old,"True")
+        check(exc_reason(lambda:validate(*case,weak))=="PASS",old)
+        killed+=1
+    rr,bb,manifest,files=fixture(base)
+    weak=mutant(source,"or alerts or not packages or unversioned_purl is not None",
+                "or alerts or not packages")
+    check(validate(rr,bb,manifest,files,weak)["status"]=="SCOPED_RECEIPT_VALIDATED")
+    killed+=1
+    rr,bb,manifest,files=fixture(base)
+    rr["packages"].append(deepcopy(rr["packages"][0]))
+    weak=mutant(source,'require(unversioned_purl is None,"package_identity")','pass')
+    check(exc_reason(lambda:validate(rr,bb,manifest,files,weak))=="package_purl")
+    reason_mutants=1
+
+    # Actual local wrapper using only synthetic source files and fake scanner;
+    # independent source producer is a disposable Git repository.
+    rr,bb,manifest,files=fixture(base)
+    repo=tmp/"unversioned-repo"; repo.mkdir()
+    git(repo,"init","-q")
+    for key,val in (("user.name","synthetic"),("user.email","synthetic@example.invalid"),
+                    ("commit.gpgSign","false"),("core.autocrlf","false"),
+                    ("remote.origin.url","https://github.com/altsun/synthetic-license.git")):
+        git(repo,"config",key,val)
+    for path,(_,_,raw) in files.items():
+        target=repo/path;target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(raw)
+    git(repo,"add","--",*files)
+    git(repo,"commit","-q","-m","synthetic unversioned")
+    commit=git(repo,"rev-parse","HEAD").decode().strip()
+    prepared=m.prepare(repo,"altsun/synthetic-license",commit)
+    check(prepared[1]==manifest and prepared[2]==files)
+    calls=[]
+    def fake(snapshot,sbom):
+        check({x.relative_to(snapshot).as_posix():x.read_bytes()
+               for x in snapshot.rglob("*") if x.is_file()}=={k:v[2] for k,v in files.items()})
+        calls.append(sbom)
+        return bytes_(bb if sbom else rr)
+    out=tmp/"new-unversioned"
+    receipt=m.run(prepared,out,scanner=fake,
+                  image_check=lambda:("containerd-platform-manifest",m.MANIFEST),temp_parent=tmp)
+    access_flags(receipt)
+    check(calls==[False,True] and receipt["status"]=="REVIEW_REQUIRED"
+          and receipt["unversioned_first_party_roots"]==1
+          and receipt["declared_packages"]==receipt["sbom_components"]==1)
+    check(json.loads((out/"receipt.json").read_bytes())==receipt)
+    return {"unversioned_worlds":worlds,"unversioned_admitted":admitted,"unversioned_fp":fp,
+            "unversioned_fn":fn,"unversioned_reason_controls":len(controls)+extra_controls,
+            "unversioned_mutants":killed,"unversioned_reason_mutants":reason_mutants,
+            "unversioned_fake_scans":len(calls)}
+
+
+def replay_unversioned_pilot(m,path):
+    common=("sample.js",52,"4be3e984a3b84007ff5e7c54070c77b4b775ae2963ad7638ff4099531acde7ea")
+    fixtures=(
+        ("unversioned",(14812,"568c5ce217c39ff82f5d4e0c1956576d4d7f74fdecc507bfafd213f609de21f4"),
+         (1996,"5e1f7d9b5e0d9b048e031e3835cdebe67ff5fce5a2343ceec164676dea342338"),
+         [("package-lock.json",305,"7b41134f02e26347094530c36e65ca8639a804a3bed915df766f1ef8da610ba8"),
+          ("package.json",95,"857754e450c6753abef05e9a611f63d296b2cd84dd68d486ba0aeb5bd5ce1895"),common]),
+        ("versioned",(15102,"84de4c4aa4fd4ce7258072b59501b60390a370ad79b3077ed4aba5d775c40038"),
+         (2200,"4849b2708ecfc2af895200c7c438584030798401acb770ce44d796eabc198849"),
+         [("package-lock.json",345,"005d919519b45dc8ad3fe07bac344e368afac11348f99ce5911f55b9f6787d11"),
+          ("package.json",115,"b611883a003a324ff449bb42876a3a967802bd6e7341da582502993480364636"),common]),
+    )
+    outputs=[]
+    for name,li,bi,rows in fixtures:
+        raw,bom=[(path/name/file).read_bytes() for file in ("json.json","cyclonedx.json")]
+        check((len(raw),h(raw))==li and (len(bom),h(bom))==bi)
+        manifest=[];files={}
+        for p,size,sha in rows:
+            source=(path/name/"input"/p).read_bytes()
+            check((len(source),h(source))==(size,sha))
+            oid=sha1(f"blob {size}\0".encode()+source,usedforsecurity=False).hexdigest()
+            files[p]=("100644",oid,source)
+            manifest.append({"path":p,"size":size,"sha256":sha,"git_mode":"100644","git_blob":oid})
+        declaration=json.loads(files["package.json"][2]); lock=json.loads(files["package-lock.json"][2])
+        version="" if name=="unversioned" else "0.1.0"
+        check(("version" not in declaration)==(name=="unversioned"))
+        check(("version" not in lock and "version" not in lock["packages"][""])==(name=="unversioned"))
+        rr,bb=json.loads(raw),json.loads(bom)
+        purl="pkg:npm/synthetic-private-app"+("@0.1.0" if version else "")
+        check(len(rr["packages"])==len(bb["components"])==1)
+        check((rr["packages"][0]["name"],rr["packages"][0]["version"],rr["packages"][0]["purl"],
+               rr["packages"][0]["datafile_paths"])==("synthetic-private-app",version,purl,["package.json"]))
+        check((bb["components"][0]["name"],bb["components"][0]["version"],
+               bb["components"][0]["purl"])==("synthetic-private-app",version,purl))
+        root=bb["metadata"]["component"]["bom-ref"]; child=bb["components"][0]["bom-ref"]
+        deps={row["ref"]:row.get("dependsOn",[]) for row in bb["dependencies"]}
+        check(deps=={root:[child],child:[]} and len(rr["dependencies"])==2)
+        result=m.validate_reports(raw,bom,manifest,source_files=files)
+        check(result["verified_files"]==3 and result["declared_packages"]==result["sbom_components"]==1)
+        check(result["unversioned_first_party_roots"]==int(name=="unversioned"))
+        if name=="unversioned": check(result["status"]=="REVIEW_REQUIRED")
+        outputs.append({"fixture":name,"verified_files":3,"packages":1,
+                        "unversioned_first_party_roots":result["unversioned_first_party_roots"],
+                        "status":result["status"],"unknown_file_licenses":result["unknown_file_licenses"]})
+    return outputs
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pilot-dir",type=Path,help="Optional exact previously produced synthetic outputs")
     parser.add_argument("--zero-pilot-dir",type=Path,help="Optional exact previously produced zero-discovered synthetic outputs")
+    parser.add_argument("--unversioned-pilot-dir",type=Path,help="Optional exact prior synthetic npm root outputs")
     options=parser.parse_args()
     m=load()
     with tempfile.TemporaryDirectory(prefix="synthetic-license-test-") as d:
@@ -771,7 +1060,11 @@ def main():
         image_results=image_identity_checks(m,source)
         zero_results=zero_component_checks(m,source,manifest,prepared,tmp)
         zero_pilot = replay_zero_pilot(m,options.zero_pilot_dir) if options.zero_pilot_dir else []
-        print(json.dumps({**image_results,**zero_results,"zero_pilot_replayed":zero_pilot,"worlds":worlds,"admitted":admitted,"fp":fp,"fn":fn,
+        unversioned_results=unversioned_root_checks(m,source,tmp)
+        unversioned_pilot=replay_unversioned_pilot(m,options.unversioned_pilot_dir) if options.unversioned_pilot_dir else []
+        print(json.dumps({**image_results,**zero_results,**unversioned_results,
+                          "unversioned_pilot_replayed":unversioned_pilot,
+                          "zero_pilot_replayed":zero_pilot,"worlds":worlds,"admitted":admitted,"fp":fp,"fn":fn,
                           "report_reason_controls":len(reasons)+len(more)+2+len(malformed_purls),
                           "source_reason_controls":source_controls,"mutants":killed,
                           "fake_scans":len(calls),"containerd_fake_scans":len(containerd_calls),"real_docker_invocations":0,

@@ -269,7 +269,55 @@ def license_unknown(expression):
         r"(?i)(?:unknown|LicenseRef-|NOASSERTION|NONE)",expression))
 
 
-def validate_reports(license_raw,bom_raw,manifest):
+def bound_root_json(path, manifest, source_files):
+    # Only the immutable source collection from prepare() is eligible. Bind
+    # its ordinary root blob bytes independently to the exact manifest row.
+    require(type(source_files) is dict, "package_identity")
+    matches = [row for row in manifest if row.get("path") == path]
+    item = source_files.get(path)
+    require(len(matches) == 1 and type(item) is tuple and len(item) == 3,
+            "package_identity")
+    mode, oid, raw = item
+    row = matches[0]
+    require(mode == "100644" and row.get("git_mode") == mode
+            and type(oid) is str and OID.fullmatch(oid) is not None
+            and row.get("git_blob") == oid and type(raw) is bytes
+            and 0 < len(raw) <= MAX_FILE and type(row.get("size")) is int
+            and len(raw) == row["size"] and digest(raw) == row.get("sha256")
+            and object_id("blob",raw) == oid, "package_identity")
+    try:
+        return decode(raw)
+    except (ValueError, TypeError, UnicodeError, RecursionError):
+        raise Hold("package_identity") from None
+
+
+def validate_unversioned_root(name, purl, paths, manifest, source_files):
+    # Unpublished, unscoped private npm root only. Never infer a registry
+    # version or normalize an arbitrary incomplete package identity.
+    require(re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,213}",name,re.ASCII) is not None
+            and purl == "pkg:npm/" + name and paths == ["package.json"],
+            "package_identity")
+    declaration = bound_root_json("package.json",manifest,source_files)
+    require(declaration.get("name") == name and declaration.get("private") is True
+            and "version" not in declaration, "package_identity")
+    # A shrinkwrap overrides an npm package-lock; its authority is not part
+    # of this narrow observed representation, so refuse rather than infer.
+    require("npm-shrinkwrap.json" not in source_files
+            and all(row.get("path") != "npm-shrinkwrap.json" for row in manifest),
+            "package_identity")
+    lock_present = any(row.get("path") == "package-lock.json" for row in manifest)
+    require(lock_present == ("package-lock.json" in source_files), "package_identity")
+    if lock_present:
+        lock = bound_root_json("package-lock.json",manifest,source_files)
+        require(lock.get("name") == name and "version" not in lock
+                and type(lock.get("lockfileVersion")) is int and lock["lockfileVersion"] == 3
+                and type(lock.get("packages")) is dict, "package_identity")
+        root = lock["packages"].get("")
+        require(type(root) is dict and root.get("name") == name
+                and "version" not in root, "package_identity")
+
+
+def validate_reports(license_raw,bom_raw,manifest,*,source_files=None):
     report,bom = decode(license_raw),decode(bom_raw)
     headers = list_field(report,"headers","license_headers")
     require(len(headers)==1 and type(headers[0]) is dict,"license_headers")
@@ -312,15 +360,25 @@ def validate_reports(license_raw,bom_raw,manifest):
     list_field(report,"dependencies","license_dependencies")
     list_field(report,"relations","license_relations")
     packages = {}
+    unversioned_purl = None
     unknown_packages = 0
     for row in list_field(report,"packages","license_packages"):
         require(type(row) is dict,"license_packages")
         purl = text_field(row,"purl","package_purl")
-        name,version = text_field(row,"name","package_identity"),text_field(row,"version","package_identity")
-        require(conservative_purl(purl,version) and purl not in packages,"package_purl")
+        name = text_field(row,"name","package_identity")
+        version = row.get("version")
+        if type(version) is str and version == "":
+            require(unversioned_purl is None,"package_identity")
+        else:
+            version = text_field(row,"version","package_identity")
+            require(conservative_purl(purl,version),"package_purl")
+        require(purl not in packages,"package_purl")
         paths = list_field(row,"datafile_paths","package_paths")
         require(bool(paths) and all(type(p) is str and p in expected for p in paths)
                 and row.get("missing_resources")==[] and row.get("modified_resources")==[],"package_paths")
+        if version == "":
+            validate_unversioned_root(name,purl,paths,manifest,source_files)
+            unversioned_purl = purl
         expression = row.get("declared_license_expression_spdx")
         unknown_packages += int(license_unknown(expression))
         alert = row.get("compliance_alert")
@@ -334,7 +392,8 @@ def validate_reports(license_raw,bom_raw,manifest):
             "sbom_tool")
     root_component = meta.get("component")
     require(type(root_component) is dict,"sbom_root")
-    refs = {text_field(root_component,"bom-ref","sbom_ref")}
+    root_ref = text_field(root_component,"bom-ref","sbom_ref")
+    refs = {root_ref}
     components = {}
     sbom_unknown = 0
     # This pinned exporter omits the component array when no package was
@@ -370,6 +429,7 @@ def validate_reports(license_raw,bom_raw,manifest):
     require(set(components)==set(packages),"sbom_package_coverage")
     dependency_rows = list_field(bom,"dependencies","sbom_dependencies")
     dep_refs=set()
+    root_edges = []
     for row in dependency_rows:
         require(type(row) is dict,"sbom_dependencies")
         ref=text_field(row,"ref","sbom_ref")
@@ -381,15 +441,24 @@ def validate_reports(license_raw,bom_raw,manifest):
                 and all(type(r) is str and r in refs for r in edges)
                 and len(edges)==len(set(edges)),"sbom_dependency_ref")
         dep_refs.add(ref)
+        if ref == root_ref:
+            root_edges = edges
     require(dep_refs==refs,"sbom_dependency_coverage")
+    # This exact first-party observation must also be a direct root edge.
+    require(unversioned_purl is None or components[unversioned_purl] in root_edges,
+            "sbom_dependency_ref")
     return {"verified_files":len(seen),"declared_packages":len(packages),
+            "unversioned_first_party_roots":int(unversioned_purl is not None),
             "sbom_components":len(components),"unknown_file_licenses":unknown_files,
             "unknown_package_licenses":unknown_packages,"unknown_sbom_licenses":sbom_unknown,
             "license_alerts":alerts,"license_expression_classification":"opaque_marker_heuristic",
-            "purl_structure_scope":"conservative_versioned_subset","license_json_sha256":digest(license_raw),
+            "purl_structure_scope":("conservative_versioned_subset_plus_unversioned_private_root"
+                                    if unversioned_purl is not None else "conservative_versioned_subset"),
+            "license_json_sha256":digest(license_raw),
             "cyclonedx_json_sha256":digest(bom_raw),
             "status":"REVIEW_REQUIRED" if unknown_files or unknown_packages or sbom_unknown
-                     or alerts or not packages else "SCOPED_RECEIPT_VALIDATED"}
+                     or alerts or not packages or unversioned_purl is not None
+                     else "SCOPED_RECEIPT_VALIDATED"}
 
 
 def docker_environment():
@@ -581,7 +650,7 @@ def run(prepared, output, *, scanner=scan_local, image_check=inspect_image, temp
         snapshot_unchanged(snapshot,manifest)
         bom_raw=scanner(snapshot,True)
         snapshot_unchanged(snapshot,manifest)
-        result=authority({**summary,**validate_reports(license_raw,bom_raw,manifest),
+        result=authority({**summary,**validate_reports(license_raw,bom_raw,manifest,source_files=files),
                           "image":IMAGE,"platform_manifest":MANIFEST,
                           **identity,"mode":"manual-local",
                           "source_manifest_sha256":digest(json_bytes(manifest))})
