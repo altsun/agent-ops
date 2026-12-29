@@ -828,6 +828,163 @@ def replay_unversioned_pilot(m,path):
     return outputs
 
 
+def empty_file_checks(m,source,tmp):
+    # Independent known-answer table: status observations are ordinary scanned
+    # or explicit ignored-empty-file for the mathematical empty byte string
+    # with the exact null/blank exporter sentinel.
+    # The expected digest is literal, independent of runner digest().
+    empty_sha="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    check(h(b"")==empty_sha)
+    fixture={**FIXTURE,"docs/.nojekyll":b""}
+    root=tmp/"empty-repo"
+    old=make_repo(root)
+    check(len(old)==40)
+    (root/"docs").mkdir()
+    (root/"docs/.nojekyll").write_bytes(b"")
+    git(root,"add","--","docs/.nojekyll")
+    git(root,"commit","-q","-m","synthetic empty file")
+    commit=git(root,"rev-parse","HEAD").decode().strip()
+    expected=oracle_manifest(root,commit,fixture)
+    prepared=m.prepare(root,"altsun/synthetic-license",commit)
+    check(prepared[1]==expected)
+    report,bom=reports(expected)
+    path="docs/.nojekyll"
+    def find(r):
+        return next(row for row in r["files"] if row["path"]==path)
+    # Each axis uses a fixed known-answer set, not the runner status set.
+    # "missing" is represented by omission, not a JSON string.
+    absent=object()
+    statuses=["scanned","application-package","ignored-empty-file","ignored",None,absent]
+    expressions=["MIT","",None]
+    world_count=admitted=review=fp=fn=0
+    for is_empty,status,size,sha,archive,errors,expression in product(
+            (True,False), statuses,(0,1,None,False,absent),
+            (empty_sha,h(b"x"),"","f"*64,None,absent),
+            (False,True,None,absent), (None,["synthetic"]), expressions):
+        # The source consists of either zero bytes or the single byte x.
+        rows=deepcopy(expected)
+        source_row=next(row for row in rows if row["path"]==path)
+        source_row.update(size=0 if is_empty else 1,sha256=empty_sha if is_empty else h(b"x"))
+        r=deepcopy(report)
+        row=find(r)
+        for key,value in (("status",status),("size",size),("sha256",sha),
+                          ("is_archive",archive),("scan_errors",errors),
+                          ("detected_license_expression_spdx",expression)):
+            if value is absent: row.pop(key,None)
+            else: row[key]=value
+        # Explicit known-answer status table keyed by fixture byte identity;
+        # integer shape is a separate typed field, bool is not numeric.
+        allowed=(("scanned","application-package","ignored-empty-file")
+                 if is_empty else ("scanned","application-package"))
+        exact_pair=((0,empty_sha) if is_empty else (1,h(b"x")))
+        reported=(size is None and sha=="") if status=="ignored-empty-file" else (
+                  type(size) is int and (size,sha)==exact_pair)
+        want=(status in allowed and reported and archive is False
+              and errors is None and expression in ("MIT",""))
+        try:
+            receipt=m.validate_reports(bytes_(r),bytes_(bom),rows)
+        except m.Hold:
+            actual=False
+        else:
+            actual=True
+            if want:
+                skipped=int(status=="ignored-empty-file")
+                unknown=int(skipped or expression=="")
+                check((receipt["verified_files"],receipt["report_digest_verified_files"],
+                       receipt["source_only_ignored_empty_files"],receipt["unknown_file_licenses"],
+                       receipt["status"])==
+                      (3,3-skipped,skipped,unknown,
+                       "REVIEW_REQUIRED" if unknown else "SCOPED_RECEIPT_VALIDATED"))
+                review+=int(receipt["status"]=="REVIEW_REQUIRED")
+        world_count+=1; admitted+=int(actual)
+        fp+=int(actual and not want); fn+=int(want and not actual)
+    check((world_count,admitted,review,fp,fn)==(8640,10,6,0,0))
+
+    valid=deepcopy(report)
+    find(valid).update(status="ignored-empty-file",size=None,sha256="",
+                       detected_license_expression_spdx="")
+    check(m.validate_reports(bytes_(valid),bytes_(bom),expected)["status"]=="REVIEW_REQUIRED")
+    controls=[
+        ("license_incomplete",lambda r:find(r).update(status="ignored")),
+        ("license_incomplete",lambda r:find(r).pop("status")),
+        ("license_incomplete",lambda r:find(r).update(status=None)),
+        ("license_incomplete",lambda r:find(r).update(is_archive=None)),
+        ("license_incomplete",lambda r:find(r).pop("is_archive")),
+        ("license_file_error",lambda r:find(r).update(is_archive=True)),
+        ("license_file_error",lambda r:find(r).update(scan_errors=["synthetic"])),
+        ("license_file_digest",lambda r:find(r).update(size=0)),
+        ("license_file_digest",lambda r:find(r).update(size=0,sha256=empty_sha)),
+        ("license_file_digest",lambda r:find(r).pop("size")),
+        ("license_file_digest",lambda r:find(r).update(size=False)),
+        ("license_file_digest",lambda r:find(r).update(size=1)),
+        ("license_file_digest",lambda r:find(r).update(sha256=None)),
+        ("license_file_digest",lambda r:find(r).update(sha256=empty_sha)),
+        ("license_file_digest",lambda r:find(r).pop("sha256")),
+        ("license_file_digest",lambda r:find(r).update(sha256="f"*64)),
+        ("license_path",lambda r:find(r).update(path="docs/wrong")),
+        ("license_path",lambda r:r["files"].append(deepcopy(find(r)))),
+        ("license_file_coverage",lambda r:r["files"].remove(find(r))),
+        ("license_shape",lambda r:find(r).update(detected_license_expression_spdx=None)),
+    ]
+    for reason,alter in controls:
+        r=deepcopy(valid); alter(r)
+        check(result(m,r,bom,expected)==reason,reason)
+    nonempty=deepcopy(expected)
+    next(row for row in nonempty if row["path"]==path).update(size=1,sha256=h(b"x"))
+    r=deepcopy(valid)  # exact sentinel cannot establish identity of a nonempty file
+    check(result(m,r,bom,nonempty)=="license_incomplete")
+    # Status-only and identity-only acceptances are both forbidden. Mutants
+    # exercise the actual validator with one reason-specific witness each.
+    cases=[
+        ('expected[path] == (0, digest(b""))',"True",r,nonempty,"license_incomplete"),
+        ('row.get("status") == "ignored-empty-file"','row.get("status") in ("ignored-empty-file","ignored")',
+         deepcopy(valid),expected,"license_incomplete"),
+        ('"size" in row and row["size"] is None','row.get("size") is None',
+         deepcopy(valid),expected,"license_file_digest"),
+        ('row["size"] is None','True',deepcopy(valid),expected,"license_file_digest"),
+        ('row["sha256"] == ""','True',deepcopy(valid),expected,"license_file_digest"),
+    ]
+    find(cases[1][2]).update(status="ignored")
+    find(cases[2][2]).pop("size")
+    find(cases[3][2]).update(size=0)
+    find(cases[4][2]).update(sha256="f"*64)
+    for before,after,r,rows,reason in cases:
+        check(result(m,r,bom,rows)==reason)
+        check(result(mutant(source,before,after),r,bom,rows)=="PASS",before)
+    known=deepcopy(valid);find(known).update(detected_license_expression_spdx="MIT")
+    correct=m.validate_reports(bytes_(known),bytes_(bom),expected)
+    check(correct["unknown_file_licenses"]==correct["source_only_ignored_empty_files"]==1
+          and correct["report_digest_verified_files"]==2
+          and correct["status"]=="REVIEW_REQUIRED")
+    wrong=mutant(source,"unknown_expression or ignored_empty","unknown_expression")
+    wrong_receipt=wrong.validate_reports(bytes_(known),bytes_(bom),expected)
+    check(wrong_receipt["status"]=="SCOPED_RECEIPT_VALIDATED")
+    wrong=mutant(source,"source_only_ignored_empty_files += int(ignored_empty)",
+                 "source_only_ignored_empty_files += 0")
+    wrong_receipt=wrong.validate_reports(bytes_(known),bytes_(bom),expected)
+    check(wrong_receipt["source_only_ignored_empty_files"]==0)
+    wrong=mutant(source,"len(seen)-source_only_ignored_empty_files","len(seen)")
+    wrong_receipt=wrong.validate_reports(bytes_(known),bytes_(bom),expected)
+    check(wrong_receipt["report_digest_verified_files"]==3)
+    fake_calls=[]
+    def fake(snapshot,sbom):
+        check({f.relative_to(snapshot).as_posix():f.read_bytes()
+               for f in snapshot.rglob("*") if f.is_file()}==fixture)
+        fake_calls.append(sbom)
+        return bytes_(bom if sbom else valid)
+    receipt=m.run(prepared,tmp/"empty-receipt",scanner=fake,
+                  image_check=lambda:("legacy-config-id",m.IMAGE_ID),temp_parent=tmp)
+    access_flags(receipt)
+    check(fake_calls==[False,True] and receipt["verified_files"]==3
+          and receipt["source_only_ignored_empty_files"]==receipt["unknown_file_licenses"]==1
+          and receipt["report_digest_verified_files"]==2
+          and receipt["status"]=="REVIEW_REQUIRED")
+    return {"empty_file_worlds":world_count,"empty_file_admitted":admitted,
+            "empty_file_review_required":review,"empty_file_fp":fp,"empty_file_fn":fn,
+            "empty_file_reason_controls":len(controls)+1,"empty_file_mutants":8,
+            "empty_file_fake_scans":len(fake_calls)}
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pilot-dir",type=Path,help="Optional exact previously produced synthetic outputs")
@@ -1062,7 +1219,8 @@ def main():
         zero_pilot = replay_zero_pilot(m,options.zero_pilot_dir) if options.zero_pilot_dir else []
         unversioned_results=unversioned_root_checks(m,source,tmp)
         unversioned_pilot=replay_unversioned_pilot(m,options.unversioned_pilot_dir) if options.unversioned_pilot_dir else []
-        print(json.dumps({**image_results,**zero_results,**unversioned_results,
+        empty_results=empty_file_checks(m,source,tmp)
+        print(json.dumps({**image_results,**zero_results,**unversioned_results,**empty_results,
                           "unversioned_pilot_replayed":unversioned_pilot,
                           "zero_pilot_replayed":zero_pilot,"worlds":worlds,"admitted":admitted,"fp":fp,"fn":fn,
                           "report_reason_controls":len(reasons)+len(more)+2+len(malformed_purls),
