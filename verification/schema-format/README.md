@@ -36,3 +36,62 @@ Then run targeted existing contract tests:
 - Built Agent Ops wheel SHA256 4fbc147024c4e01d4c5485af75c7567f96579ddd39f5d58b03b994cbe5921e73; contract.py and 16 packaged schemas matched candidate source bytes. Linux Python 3.12.16, isolated network-none container: 1,711 oracle cases, 16 model states (1 accept, 15 reject), 4 URI guard controls, normal and -O PASS. Both targeted mutations rejected. Fresh wheel installs lacking URI or RFC3339 dependencies reject as intended under normal and -O.
 - Native Windows Python 3.12.0, uv 0.13.7: installed exact candidate lock + actual built wheel, uv pip check 60 packages compatible; normal and -O checker PASS. Existing contract capture 79 tests and new formal pytest entrypoint passed (80 total), pricing contract 43 tests passed (8 deliberately deselected). No PostgreSQL or production access.
 - This is scoped verification only: the declared jsonschema >=4.23,<5 range was not exhaustively exercised; exact lock 4.26.0 was exercised. No whole-repository SAST/SCA license compliance or merge gate judgment, no native DB integration or live deployment. No blanket proof of every RFC input.
+
+## Repository Size Budget registration follow-up (2026-12-29)
+
+Original Dec 25 receipt above remains historical and unchanged. PR #182
+HEAD 973bbc7a6dcddbaee4ff741bd33676b21f6aeca0 added a seventeenth schema,
+repository-size-budget.v1.schema.json, with two expiry date format positions.
+The actual Ubuntu client run 52534949280 job 162537709798 failed the existing
+inventory guard (857 passed, 1 failed, 3 deselected; Windows matrix cancelled).
+Native exact-source replay of tests/test_schema_format_verification.py at that
+HEAD reproduced ValueError: schema inventory (exit 1).
+
+The corrected checker binds an explicit set of 17 schema names and expands
+coverage from 40 positions / 1,711 cases to 42 positions / 2,427 cases:
+19 UUID, 14 date-time, 3 URI, 6 date. Each added date position exercises
+the unchanged independent 358-case calendar oracle. The existing 16-state
+registration model (1 accepted, 15 rejected) and 4 URI guard controls remain
+unchanged. No schema contract, dependency, runtime or workflow altered.
+
+Two full new-schema positive witnesses (leap-date override plus Git
+exception, repository-only exception), and five negatives (invalid leap
+date separately in override and exception, missing Git head, forbidden
+repository-only Git scope, missing date checker). The invalid date inputs
+match the lexical date pattern but fail specifically at each actual
+expires_on format path. Three targeted in-memory schema mutants remove the
+override date format, exception date format, and conditional Git scope;
+each admits its corresponding known-invalid witness, demonstrating the
+guard contribution. No source schema bytes were edited by the mutants.
+These controls establish declaration-format/scope semantics only, not
+that an approval, clock, actual repository state or exception is authentic.
+
+Native Windows Python 3.12.0 with existing installed dependencies
+(jsonschema 4.26.0 matches the unchanged uv.lock) and explicit isolated
+checkout source; no dependency sync or new wheel build:
+- python -m pytest tests/test_schema_format_verification.py tests/test_contract_capture.py -q
+  exit 0, 80 passed.
+- The normal and optimized checker (python -I -B -c and python -I -B -O -c,
+  explicit candidate src on sys.path, runpy.run_path with __main__)
+  both exit 0; 2,427 cases, 42 positions, existing 16 registration states,
+  4 URI controls, 2 new positive/5 negative and 3/3 new mutants demonstrated.
+  From repository root, equivalent source-tree replay commands are:
+
+      python -I -B -c "import sys,runpy; sys.path.insert(0,'src'); runpy.run_path('verification/schema-format/check.py',run_name='__main__')"
+      python -I -B -O -c "import sys,runpy; sys.path.insert(0,'src'); runpy.run_path('verification/schema-format/check.py',run_name='__main__')"
+
+- Full native ordinary non-e2e suite, python -m pytest -m "not e2e" -q
+  against exact checkout source, with database/provider environment variables
+  absent: exit 0, 837 passed, 21 skipped, 3 deselected, 72 subtests passed,
+  one existing PytestRemovedIn10Warning (test_coderabbit_distribution.py),
+  250.59 seconds. This native Windows receipt does not replace hosted
+  Linux/Windows CI.
+- ruff check verification/schema-format/check.py exit 0.
+- WSL schema-format replay NOT RUN: existing isolated Python 3.15.3
+  environment lacks jsonschema (import exit 1); no dependency installation.
+  Prior separate P0 native Git reporter Windows/WSL normal/optimized
+  receipts and baseline aggregate are unchanged.
+
+All evidence concerns local synthetic data; no actual consumer, provider,
+production, scanner, deploy, or manual CI dispatch. Narrow corrective proof
+only, independent exact review and ordinary CI remain separate.

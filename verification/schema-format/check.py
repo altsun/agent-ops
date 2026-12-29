@@ -2,6 +2,7 @@
 Run with the Agent Ops wheel installed in an isolated environment.
 """
 import collections
+import copy
 import datetime
 import itertools
 import json
@@ -14,7 +15,15 @@ from jsonschema import FormatChecker
 from agentops import contract
 
 REQUIRED = {"uuid", "date", "date-time", "uri"}
-COUNTS = {"uuid": 19, "date-time": 14, "uri": 3, "date": 4}
+COUNTS = {"uuid": 19, "date-time": 14, "uri": 3, "date": 6}
+SCHEMAS = {
+    "budget-import", "dashboard-response", "dashboard-snapshot",
+    "deepseek-billing-attestation", "deepseek-billing-mode-declaration",
+    "deepseek-price-activation", "deepseek-pricing-storage-import",
+    "deepseek-scheduled-pricing-import", "expense-import", "ingest-request",
+    "ingest-response", "pricing-attestation", "pricing-import", "project-manifest",
+    "repository-size-budget", "reprice-request", "telemetry-event",
+}
 
 
 def require(condition, message):
@@ -88,6 +97,77 @@ def walk(value):
             yield from walk(child)
 
 
+def repository_budget_controls():
+    # Full-schema independent witnesses, not merely evolved format fragments.
+    name = "repository-size-budget"
+    validator = contract.validator(name)
+    require(list(walk(validator.schema)) == ["date", "date"], "budget format inventory")
+    authority = {
+        "repository_id": 123456, "reason": "synthetic", "approved_by": "synthetic",
+        "expires_on": "2024-02-29",
+    }
+    override = authority | {"limits": {"blob_warning_bytes": 10485760}}
+    exception = authority | {
+        "metric": "new_blob", "ceiling": 10485760,
+        "base": "a" * 40, "head": "b" * 40,
+    }
+    config = {"schema_version": 1, "overrides": [override], "exceptions": [exception]}
+    repository_exception = authority | {"metric": "repository_size", "ceiling": 500000}
+    require(validator.is_valid(config), "valid leap-date budget declaration")
+    require(validator.is_valid(config | {"exceptions": [repository_exception]}),
+            "valid repository-only scope")
+    bad_override = config | {"overrides": [override | {"expires_on": "2023-02-29"}]}
+    bad_exception = config | {"exceptions": [exception | {"expires_on": "2023-02-29"}]}
+    missing_head = config | {"exceptions": [{k: v for k, v in exception.items() if k != "head"}]}
+    wrong_scope = config | {"exceptions": [repository_exception | {"base": "a" * 40}]}
+    for payload, collection in ((bad_override, "overrides"), (bad_exception, "exceptions")):
+        errors = list(validator.iter_errors(payload))
+        require(
+            len(errors) == 1 and errors[0].validator == "format"
+            and list(errors[0].absolute_path) == [collection, 0, "expires_on"],
+            f"budget {collection} invalid date exact format guard",
+        )
+    require(not validator.is_valid(missing_head), "Git exception missing head")
+    require(not validator.is_valid(wrong_scope), "repository exception unexpected Git scope")
+
+    # The existing full registration model stays unchanged. The new schema
+    # must also refuse a registry missing the newly exercised date checker.
+    registry = {k: v for k, v in FormatChecker.checkers.items() if k != "date"}
+    contract.validator.cache_clear()
+    with patch.object(FormatChecker, "checkers", registry):
+        try:
+            contract.validator(name)
+        except RuntimeError as exc:
+            require(str(exc) == "missing_format_checkers: date", "budget missing date guard")
+        else:
+            raise ValueError("budget accepted missing date checker")
+    contract.validator.cache_clear()
+
+    # Targeted in-memory schema mutants: actual contract.validator must admit
+    # precisely the known-invalid witness when its corresponding guard is removed.
+    original = contract.schema(name)
+    mutants = []
+    for collection, invalid in (("overrides", bad_override), ("exceptions", bad_exception)):
+        changed = copy.deepcopy(original)
+        changed["properties"][collection]["items"]["properties"]["expires_on"].pop("format")
+        with patch.object(contract, "schema", return_value=changed):
+            contract.validator.cache_clear()
+            require(contract.validator(name).is_valid(invalid),
+                    f"budget {collection} date mutant not demonstrated")
+        contract.validator.cache_clear()
+        mutants.append(collection + "_date_format")
+    changed = copy.deepcopy(original)
+    changed["properties"]["exceptions"]["items"].pop("allOf")
+    with patch.object(contract, "schema", return_value=changed):
+        contract.validator.cache_clear()
+        require(contract.validator(name).is_valid(missing_head)
+                and contract.validator(name).is_valid(wrong_scope),
+                "budget Git scope mutant not demonstrated")
+    contract.validator.cache_clear()
+    mutants.append("conditional_git_scope")
+    return {"positive": 2, "negative": 5, "mutants": mutants}
+
+
 def main():
     cases = fixtures()
     require(ord(cases["uri"][8][0][-1]) == 233, "Unicode fixture transport")
@@ -95,7 +175,8 @@ def main():
     if not root.exists():
         root = pathlib.Path(contract.__file__).parents[2] / "schemas"
     paths = sorted(root.glob("*.v1.schema.json"))
-    require(len(paths) == 16, "schema inventory")
+    require({p.name.removesuffix(".v1.schema.json") for p in paths} == SCHEMAS,
+            "schema inventory")
     counts = collections.Counter()
     tested = 0
     for path in paths:
@@ -107,7 +188,8 @@ def main():
                 actual = v.evolve(schema={"type": "string", "format": fmt}).is_valid(sample)
                 require(actual == expected, f"oracle disagreement {name}/{fmt}/{i}")
                 tested += 1
-    require(counts == COUNTS and tested == 1711, "format coverage")
+    require(counts == COUNTS and tested == 2427, "format coverage")
+    budget = repository_budget_controls()
     # Model: all four required names are present iff the configuration is
     # admissible. Exercise actual contract.validator against the entire state
     # space via a fresh checker registry; do not edit library files.
@@ -170,6 +252,7 @@ def main():
     print(json.dumps({"python": sys.version.split()[0], "format_positions": sum(counts.values()),
                       "oracle_cases": tested, "registration_states": states,
                       "accepted": accepted, "rejected": states - accepted, "uri_guard_controls": 4,
+                      "repository_budget_controls": budget,
                       "implementation": implementation,
                       "result": "PASS"}, sort_keys=True))
 
