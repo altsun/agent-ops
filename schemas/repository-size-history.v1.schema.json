@@ -1,0 +1,153 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "P1 synthetic-only paginated repository-size history observation",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "mode",
+    "pages"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "mode": {
+      "const": "SYNTHETIC_FIXTURE"
+    },
+    "pages": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "page",
+          "next_page",
+          "total_count",
+          "source",
+          "owner_id",
+          "scope",
+          "unit",
+          "observed_at",
+          "repositories"
+        ],
+        "properties": {
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          },
+          "next_page": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "integer",
+                "minimum": 2,
+                "maximum": 20
+              }
+            ]
+          },
+          "total_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2000
+          },
+          "source": {
+            "type": "string",
+            "pattern": "^synthetic:[a-z0-9-]{1,40}$"
+          },
+          "owner_id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "scope": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "visibility",
+              "archived"
+            ],
+            "properties": {
+              "visibility": {
+                "enum": [
+                  "public",
+                  "private",
+                  "internal",
+                  "all"
+                ]
+              },
+              "archived": {
+                "enum": [
+                  "all",
+                  "active",
+                  "archived"
+                ]
+              }
+            }
+          },
+          "unit": {
+            "const": "github_reported_kb_decimal"
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+          },
+          "repositories": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "owner_id",
+                "size_kb",
+                "archived",
+                "visibility",
+                "name"
+              ],
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "owner_id": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "size_kb": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "archived": {
+                  "type": "boolean"
+                },
+                "visibility": {
+                  "enum": [
+                    "public",
+                    "private",
+                    "internal"
+                  ]
+                },
+                "name": {
+                  "type": "string",
+                  "pattern": "^synthetic-repo-[a-z0-9-]{1,48}$"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
