@@ -379,3 +379,27 @@ def test_distribution_probe_report_comparison(catalog_origin):
     assert not compare(first, changed)["observed"]
     with pytest.raises(ValueError, match="full_catalog_commit_required"):
         probe["make_report"](catalog_origin, "HEAD", str(UUID(int=1)), "lf")
+
+def test_repository_size_rule_opt_in_sync(catalog):
+    source, project = catalog
+    exact = (source / "catalog/rules/core/repository-size.md").read_text(encoding="utf-8").strip()
+    default = resolve(source, project)
+    assert exact not in default["files"]["AGENTS.md"]
+    manifest = project / ".agentops.yaml"
+    manifest.write_text(
+        manifest.read_text(encoding="utf-8") + "\nrules:\n  include: [core/repository-size]\n",
+        encoding="utf-8",
+    )
+    manual = "Synthetic manual instructions.\n"
+    agents = project / "AGENTS.md"
+    agents.write_text(manual, encoding="utf-8")
+    selected = resolve(source, project)
+    assert selected["config_revision"] != default["config_revision"]
+    assert selected["files"]["AGENTS.md"].count(exact) == 1
+    before = agents.read_bytes()
+    distribute(project, selected, dry_run=True)
+    assert agents.read_bytes() == before
+    distribute(project, selected, dry_run=False, adopt=True)
+    assert config_status(project)["status"] == "synced"
+    assert agents.read_text(encoding="utf-8").startswith(manual)
+    assert agents.read_text(encoding="utf-8").count(exact) == 1
