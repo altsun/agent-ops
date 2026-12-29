@@ -212,7 +212,26 @@ def test_profiles_exclusion_snapshot_and_revision(catalog):
     distribute(project, second, dry_run=False)
     assert not (project / ".agents/skills/fix-bug/SKILL.md").exists()
     snapshot = project / ".agentops/snapshots" / (first["config_revision"][7:] + ".json")
-    distribute(project, json.loads(snapshot.read_text()), dry_run=False)
+    # Snapshots are canonical UTF-8, independently of checkout EOL and OS locale.
+    raw = snapshot.read_bytes()
+    restored = json.loads(snapshot.read_text(encoding="utf-8"))
+    assert restored == first == json.loads(raw)
+
+    # A total single-byte decoder permits JSON parsing but corrupts Unicode.
+    # Exercise the actual content-hash guard without relying on the host locale.
+    misdecoded = json.loads(raw.decode("latin-1"))
+    assert misdecoded != restored  # Non-vacuous for the current Unicode catalog.
+    assert misdecoded["config_revision"] == first["config_revision"]
+    before_rejection = {
+        path: path.read_bytes()
+        for path in (project / "AGENTS.md", project / ".agentops.lock.json", snapshot)
+    }
+    with pytest.raises(ValueError, match="^snapshot_content_hash_mismatch$"):
+        distribute(project, misdecoded, dry_run=False)
+    assert all(path.read_bytes() == value for path, value in before_rejection.items())
+    assert not (project / ".agents/skills/fix-bug/SKILL.md").exists()
+
+    distribute(project, restored, dry_run=False)
     assert (project / ".agents/skills/fix-bug/SKILL.md").is_file()
     assert json.loads((project / ".agentops.lock.json").read_text())["config_revision"] == (
         first["config_revision"])
