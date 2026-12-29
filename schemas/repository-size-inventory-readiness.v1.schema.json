@@ -1,0 +1,354 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "P1B synthetic-only repository inventory readiness inputs",
+  "definitions": {
+    "utc": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    }
+  },
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "mode",
+        "kind",
+        "approval_ref",
+        "approved",
+        "owner_id",
+        "owner_type",
+        "scope",
+        "approved_at",
+        "expires_at",
+        "expected_count",
+        "expected_private_count",
+        "expected_repositories",
+        "source",
+        "query"
+      ],
+      "properties": {
+        "schema_version": {
+          "type": "integer",
+          "const": 1
+        },
+        "mode": {
+          "const": "SYNTHETIC_INVENTORY_READINESS"
+        },
+        "kind": {
+          "const": "synthetic_expected_scope"
+        },
+        "approval_ref": {
+          "type": "string",
+          "pattern": "^synthetic:[a-z0-9-]{1,40}$"
+        },
+        "approved": {
+          "const": true
+        },
+        "owner_id": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "owner_type": {
+          "const": "User"
+        },
+        "scope": {
+          "const": "OWNER_AFFILIATION_ALL_PUBLIC_PRIVATE_INCLUDING_ARCHIVED"
+        },
+        "approved_at": {
+          "$ref": "#/definitions/utc"
+        },
+        "expires_at": {
+          "$ref": "#/definitions/utc"
+        },
+        "expected_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2000
+        },
+        "expected_private_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2000
+        },
+        "expected_repositories": {
+          "type": "array",
+          "maxItems": 2000,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "visibility"
+            ],
+            "properties": {
+              "id": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "visibility": {
+                "enum": [
+                  "public",
+                  "private"
+                ]
+              }
+            }
+          }
+        },
+        "source": {
+          "const": {
+            "kind": "github_rest_user_repos",
+            "endpoint": "/user/repos",
+            "auth_source": "synthetic_authenticated_owner_connector",
+            "unit": "github_reported_kb_decimal",
+            "scope": "OWNER_AFFILIATION_ALL_PUBLIC_PRIVATE_INCLUDING_ARCHIVED"
+          }
+        },
+        "query": {
+          "const": {
+            "endpoint": "/user/repos",
+            "affiliation": "owner",
+            "visibility": "all",
+            "per_page": 100
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "mode",
+        "kind",
+        "approval_sha256",
+        "source",
+        "principal",
+        "started_at",
+        "completed_at",
+        "anchor_request",
+        "pages"
+      ],
+      "properties": {
+        "schema_version": {
+          "type": "integer",
+          "const": 1
+        },
+        "mode": {
+          "const": "SYNTHETIC_INVENTORY_READINESS"
+        },
+        "kind": {
+          "const": "synthetic_connector_capture"
+        },
+        "approval_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "source": {
+          "const": {
+            "kind": "github_rest_user_repos",
+            "endpoint": "/user/repos",
+            "auth_source": "synthetic_authenticated_owner_connector",
+            "unit": "github_reported_kb_decimal",
+            "scope": "OWNER_AFFILIATION_ALL_PUBLIC_PRIVATE_INCLUDING_ARCHIVED"
+          }
+        },
+        "principal": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "type",
+            "auth_state",
+            "observed_at"
+          ],
+          "properties": {
+            "id": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "type": {
+              "const": "User"
+            },
+            "auth_state": {
+              "const": "SYNTHETIC_OWNER_AUTHENTICATED"
+            },
+            "observed_at": {
+              "$ref": "#/definitions/utc"
+            }
+          }
+        },
+        "started_at": {
+          "$ref": "#/definitions/utc"
+        },
+        "completed_at": {
+          "$ref": "#/definitions/utc"
+        },
+        "anchor_request": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "comparison_at",
+                "window_days"
+              ],
+              "properties": {
+                "comparison_at": {
+                  "$ref": "#/definitions/utc"
+                },
+                "window_days": {
+                  "type": "integer",
+                  "enum": [
+                    7,
+                    30
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "pages": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "page",
+              "http_status",
+              "query",
+              "principal_id",
+              "received_at",
+              "link_next",
+              "repositories"
+            ],
+            "properties": {
+              "page": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20
+              },
+              "http_status": {
+                "type": "integer",
+                "const": 200
+              },
+              "query": {
+                "const": {
+                  "endpoint": "/user/repos",
+                  "affiliation": "owner",
+                  "visibility": "all",
+                  "per_page": 100
+                }
+              },
+              "principal_id": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "received_at": {
+                "$ref": "#/definitions/utc"
+              },
+              "link_next": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "observed",
+                  "next_page"
+                ],
+                "properties": {
+                  "observed": {
+                    "const": true
+                  },
+                  "next_page": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "integer",
+                        "minimum": 2,
+                        "maximum": 20
+                      }
+                    ]
+                  }
+                }
+              },
+              "repositories": {
+                "type": "array",
+                "maxItems": 100,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "owner",
+                    "size",
+                    "visibility",
+                    "private",
+                    "archived",
+                    "fork"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "owner": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "id",
+                        "type"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        },
+                        "type": {
+                          "const": "User"
+                        }
+                      }
+                    },
+                    "size": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "visibility": {
+                      "enum": [
+                        "public",
+                        "private"
+                      ]
+                    },
+                    "private": {
+                      "type": "boolean"
+                    },
+                    "archived": {
+                      "type": "boolean"
+                    },
+                    "fork": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

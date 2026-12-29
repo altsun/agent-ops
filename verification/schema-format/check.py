@@ -15,14 +15,15 @@ from jsonschema import FormatChecker
 from agentops import contract
 
 REQUIRED = {"uuid", "date", "date-time", "uri"}
-COUNTS = {"uuid": 19, "date-time": 15, "uri": 3, "date": 6}
+COUNTS = {"uuid": 19, "date-time": 16, "uri": 3, "date": 6}
 SCHEMAS = {
     "budget-import", "dashboard-response", "dashboard-snapshot",
     "deepseek-billing-attestation", "deepseek-billing-mode-declaration",
     "deepseek-price-activation", "deepseek-pricing-storage-import",
     "deepseek-scheduled-pricing-import", "expense-import", "ingest-request",
     "ingest-response", "pricing-attestation", "pricing-import", "project-manifest",
-    "repository-size-budget", "repository-size-history", "reprice-request", "telemetry-event",
+    "repository-size-budget", "repository-size-history", "repository-size-inventory-readiness",
+    "reprice-request", "telemetry-event",
 }
 
 
@@ -199,6 +200,61 @@ def repository_history_controls():
     return {"positive": 1, "negative": 5, "mutants": ["observed_at_date_time_format"]}
 
 
+def repository_inventory_controls():
+    name = "repository-size-inventory-readiness"
+    v = contract.validator(name)
+    require(list(walk(v.schema)) == ["date-time"], "inventory format inventory")
+    mode = "SYNTHETIC_INVENTORY_READINESS"
+    scope = "OWNER_AFFILIATION_ALL_PUBLIC_PRIVATE_INCLUDING_ARCHIVED"
+    common = {"schema_version": 1, "mode": mode}
+    approval = common | {
+        "kind": "synthetic_expected_scope", "approval_ref": "synthetic:fixture",
+        "approved": True, "owner_id": 123, "owner_type": "User", "scope": scope,
+        "approved_at": "2024-02-29T00:00:00Z", "expires_at": "2024-03-01T00:00:00Z",
+        "expected_count": 0, "expected_private_count": 0, "expected_repositories": [],
+    }
+    source = {
+        "kind": "github_rest_user_repos", "endpoint": "/user/repos",
+        "auth_source": "synthetic_authenticated_owner_connector",
+        "unit": "github_reported_kb_decimal", "scope": scope,
+    }
+    query = {"endpoint": "/user/repos", "affiliation": "owner",
+             "visibility": "all", "per_page": 100}
+    approval = approval | {"source": source, "query": query}
+    capture = common | {
+        "kind": "synthetic_connector_capture", "approval_sha256": "a" * 64,
+        "source": source, "principal": {
+            "id": 123, "type": "User", "auth_state": "SYNTHETIC_OWNER_AUTHENTICATED",
+            "observed_at": "2024-02-29T00:00:01Z",
+        },
+        "started_at": "2024-02-29T00:00:00Z", "completed_at": "2024-02-29T00:00:02Z",
+        "anchor_request": None, "pages": [{
+            "page": 1, "http_status": 200, "query": query, "principal_id": 123,
+            "received_at": "2024-02-29T00:00:02Z", "repositories": [],
+            "link_next": {"observed": True, "next_page": None},
+        }],
+    }
+    require(v.is_valid(approval) and v.is_valid(capture), "inventory full declaration witnesses")
+    invalid = approval | {"approved_at": "2023-02-29T00:00:00Z"}
+    require(not v.is_valid(invalid), "inventory invalid leap timestamp")
+    require(not v.is_valid(capture | {"completed_at": "2024-02-29"}),
+            "inventory date-only capture")
+    require(not v.is_valid(capture | {"source": source | {"auth_source": "github_actions_token"}}),
+            "inventory source class")
+    page = capture["pages"][0]
+    require(not v.is_valid(capture | {"pages": [page | {"query": query | {
+        "affiliation": "collaborator"}}]}), "inventory owner query")
+    require(not v.is_valid(capture | {"pages": [page | {"link_next": {
+        "observed": False, "next_page": None}}]}), "inventory unknown terminal metadata")
+    changed = copy.deepcopy(contract.schema(name))
+    changed["definitions"]["utc"].pop("format")
+    contract.validator.cache_clear()
+    with patch.object(contract, "schema", return_value=changed):
+        require(contract.validator(name).is_valid(invalid), "inventory timestamp mutant")
+    contract.validator.cache_clear()
+    return {"positive": 2, "negative": 5, "mutants": ["utc_date_time_format"]}
+
+
 def main():
     cases = fixtures()
     require(ord(cases["uri"][8][0][-1]) == 233, "Unicode fixture transport")
@@ -219,9 +275,10 @@ def main():
                 actual = v.evolve(schema={"type": "string", "format": fmt}).is_valid(sample)
                 require(actual == expected, f"oracle disagreement {name}/{fmt}/{i}")
                 tested += 1
-    require(counts == COUNTS and tested == 2434, "format coverage")
+    require(counts == COUNTS and tested == 2441, "format coverage")
     budget = repository_budget_controls()
     history = repository_history_controls()
+    inventory = repository_inventory_controls()
     # Model: all four required names are present iff the configuration is
     # admissible. Exercise actual contract.validator against the entire state
     # space via a fresh checker registry; do not edit library files.
@@ -285,6 +342,7 @@ def main():
                       "oracle_cases": tested, "registration_states": states,
                       "accepted": accepted, "rejected": states - accepted, "uri_guard_controls": 4,
                       "repository_budget_controls": budget, "repository_history_controls": history,
+                      "repository_inventory_controls": inventory,
                       "implementation": implementation,
                       "result": "PASS"}, sort_keys=True))
 

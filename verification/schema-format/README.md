@@ -121,3 +121,28 @@ jsonschema, no install. Separate native Windows/WSL P1 CLI evidence
 (standard library) in verification/repository-size-history/. No network,
 production, real account, scanner, enforcement, CI dispatch or consumer
 mutation.
+
+## P1B synthetic inventory readiness registration (2026-12-29)
+
+At verified base 18c89ee62df2e487f2f8b06f24b65abab37528d9, register
+repository-size-inventory-readiness.v1.schema.json. Prior P0 and P1
+historical receipts above remain unchanged. Explicit set now 19 schemas,
+44 format positions (UUID19, date-time16, date6, URI3), 2,441 concrete
+format cases (one new shared UTC date-time declaration). Preserve
+existing 16-state registration model, four URI controls, P0 2+/5-/3
+mutants and P1 1+/5-/1 mutant. New full approval/capture positive
+witnesses, five negatives (invalid leap timestamp, date-only capture,
+wrong auth class, collaborator query, unobserved Link metadata) and
+one in-memory shared UTC format removal mutation demonstrating the
+actual contract guard. Schema can't establish external owner/auth/
+scope approval; see actual semantic checks and limits in
+verification/repository-size-inventory/README.md.
+
+Existing native Windows Python3.12/jsonschema4.26.0 source replay:
+normal/-O both exit0, 2,441 cases/44 positions and all retained/new
+controls. Existing targeted schema and contract_capture 80 passed,
+Draft-07 meta validation and Ruff lint exit0. WSL schema proof NOT RUN
+because installed isolated Python lacks jsonschema, no dependency
+installation. P1B native standard-library CLI proofs ran Windows/WSL
+separately. No runtime loader/dependency, actual inventory, live auth,
+scheduler, consumer, CI workflow or production changes.
