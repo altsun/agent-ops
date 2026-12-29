@@ -148,3 +148,78 @@ The final projection now requires `unversioned_first_party_roots` as an exact JS
 The independent literal labelled oracle traverses both image identity observations, both file-license conditions, 0/1/2 package observations, 12 distinct typed root count labels (exact 0/1/2, negative, bools, floats, strings, null, missing), six scope labels, both statuses and exit codes. Exactly 20/3456 bounded observations admitted, FP/FN 0; 8 with a root count of one, all REVIEW_REQUIRED/2, and 12 with root count zero. Reason partitions: 2976 `scan_counts`, 400 `receipt_scope`, 60 `scan_status`, and 20 valid. Five actual source mutants demonstrate non-vacuity of typed count, domain, bound, scope iff and status. Actual extracted inline CLI on synthetic raw bytes: 8 positive, 28 negative controls covering both identity observations, including count-one with all other known licenses, absent/malformed/aliased/over-bound count, inconsistent scope, wrong status/exit, differing stdout-only boolean/integer/float types, and absence of a deliberately supplied untrusted root identity from all success output. All prior 512+512, 8192, 20736 worlds, diagnostic inventory, gate/wiring/typed-alias controls remain passing.
 
 Native Windows CPython 3.12.0 normal `python -I -B verification/scancode-hosted/verify.py` and optimized `python -I -B -O verification/scancode-hosted/verify.py` both exit 0 on the provisional same-tree candidate (13.42 s and 12.70 s respectively) and on this final exact merged-commit repin (25.14 s combined), with identical outputs; actual extracted gate and scan shell separately pass WSL `bash -n` (exit 0, no shell execution). No Docker, scanner, hosted execution, actual raw report, upload, deployment or remote mutation. Prior receipts above preserved byte-identically. The synthetic count projection cannot establish license validity, complete dependencies, source ownership, legal/security PASS or actual hosted behavior. No consumer caller repin/run or new enrollment may happen until the final merged-runner pin and independently reviewed central gate are accepted.
+
+## Repin to empty-source sentinel runner (L3 receipt compatibility)
+
+The separately reviewed runner PR [#178](https://github.com/altsun/agent-ops/pull/178)
+merged at Verified immutable main commit `65797e03608c7ef683b011ec53a7c518fb664721` (this candidate base),
+signed source HEAD `a045f9593e53b1bff0123ce697795c678a4928da`, identical tree
+`869d7d488e6d6bceaebfc654a53836d2ff19c7ba` and exact runner blob
+`8d2efefa57822e68af43d6f0f3b5a274f6b09d3e`. Central checkout and verifier
+now pin the actual merged commit. Both previous OCI descriptor blob
+identities remain unchanged. Ordinary runner [main CI 52431006628](https://github.com/altsun/agent-ops/actions/runs/52431006628)
+was in progress during preparation; publication requires its green result,
+exact independent review and owner-approved scope.
+
+The runner's separately approved, single synthetic cached-image experiment is
+recorded in its [versioned receipt](https://github.com/altsun/agent-ops/blob/a045f9593e53b1bff0123ce697795c678a4928da/verification/scancode-license/README.md).
+The observed 6,628-byte license JSON SHA256
+`71241322dce74c5e3f91062db381bc488e4c1dac29d640f1f3ffd20808cb4bcb`
+was validated with a **synthetic literal CycloneDX companion** SHA256
+`cfab71f3f004190891760d90d142c1315f45a806de849ac32dc413763bbd559f`.
+The recorded aggregate result was 2 total files, 1 measured report digest,
+1 source-only ignored empty file, 1 unknown file license, zero packages and
+components, REVIEW_REQUIRED, all authority flags false. Its actual raw
+reports are not available for repeat replay; actual CycloneDX was not run.
+This verifies the observed aggregate shape only, not raw provenance,
+actual Phi report shape, or hosted end-to-end acceptance.
+
+The new central projection requires both
+`report_digest_verified_files` and `source_only_ignored_empty_files` as exact
+nonnegative JSON integer counts, independently bounded by the existing count
+validator. The legacy `verified_files` total remains the source coverage
+count: it must equal `files` and the sum of the two new counters.
+Source-only count <= unknown file licenses <= verified files. Hence any
+nonzero source-only count forces REVIEW_REQUIRED with runner exit 2 through
+the required unknown-license condition; no redundant, vacuous separate OR
+is introduced. No source-only file is represented as report-digest measured
+or license-known. Both numeric counters only join the explicit sanitized
+whitelist. Exact source/preview/manifest, typed stdout/receipt equality,
+digests, image/OCI, existing package/root/scope/unknown/zero-package logic,
+fixed diagnostics, authority flags and allowlist/permissions remain unchanged.
+No filename, identifier, license expression, raw artifact or additional
+authority is published. This is a receipt contract, not completeness,
+legal compliance or security PASS.
+
+Independent typed literal oracle exhausts 11,616 worlds: both image modes,
+total inventories of two/four files, 11 distinct measured and source-only
+labels each (0..5, negative, bool, float, null, missing), unknown counts
+0..5, both status and exit choices. Exactly 42 admit, FP/FN 0, 26 source-only
+admissions all REVIEW_REQUIRED, 4 scoped-valid admissions, 11,448
+`scan_counts` and 126 `scan_status` rejects. Six source mutants independently
+exercise bool and float aliasing, nonnegative domain, count partition,
+source-only/unknown bound and unknown/total bound. Actual extracted CLI:
+10 positive publications including the full synthetic pilot aggregate
+shape in both image modes, 40 negatives with exact categorical HOLD and no
+success stdout (typed/missing/null/negative, partition and count bounds,
+wrong status/exit, stdout-only int aliases). Deliberately supplied synthetic
+path marker does not cross the whitelist; all eight authority flags stay
+false. The existing 512+512, 8192, 20736 and 3456 worlds, zero-package,
+first-party-root, diagnostic and typed-alias controls are retained; the
+previous total/source mutant remains independently exercised with consistent
+split counters.
+
+Replay:
+```sh
+python -I -B verification/scancode-hosted/verify.py
+python -I -B -O verification/scancode-hosted/verify.py
+```
+Native Windows CPython3.12.0 normal and optimized both exit0 on the provisional
+same-tree candidate (34.81 s combined) and again on this final merged-source
+repin (33.71 s combined); outputs identical. Actual extracted gate/scan shell
+pass WSL Ubuntu-22.04 `bash -n` each exit0
+(no workflow shell execution). No new image pull, scanner invocation, raw
+report, hosted execution, dispatch, upload or deploy. Prior receipts above
+remain byte-identical. Independent central review and green exact CI are required before any caller change.
+
+Final native exact staged workflow SHA256 `d961d3d76e01c548f248bea8c0ccbc547224ab604afa76c07fb6e388340f13d8`, verifier SHA256 `d935cda3acb69e3c26fd5dc75f89ddd032a1c57620dc4a8f1920b8942ada8d5c`. Staged diff check exit0. Full app CI not executed locally; ordinary central PR CI remains required.
