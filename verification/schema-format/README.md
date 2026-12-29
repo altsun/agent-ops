@@ -95,3 +95,29 @@ checkout source; no dependency sync or new wheel build:
 All evidence concerns local synthetic data; no actual consumer, provider,
 production, scanner, deploy, or manual CI dispatch. Narrow corrective proof
 only, independent exact review and ordinary CI remain separate.
+
+## P1 synthetic repository-size history registration (2026-12-29)
+
+At verified base 6ea673a298737d4df6dace9fa98aa0d2d6593f82, the new
+repository-size-history.v1.schema.json adds one date-time format position.
+P0 follow-up above remains historical and unchanged. Exact inventory 18
+schemas now, 43 positions (UUID19, date-time15, date6, URI3), 2,434
+format checks instead of 2,427. Original 16-state registration oracle
+(1 accept/15 reject), four URI controls, and P0 2 positive/5 negative
+and 3 targeted mutants remain. Added actual full declaration positive
+exact UTC leap timestamp; negative invalid leap timestamp (specific
+observed_at format failure), date-only, offset, fractional seconds and
+non-synthetic marker. Removing only the date-time format in an in-memory
+schema mutant admits the invalid leap timestamp, demonstrating that
+guard. Runtime schema loader and dependencies unchanged.
+
+Native Windows existing Python3.12/jsonschema4.26.0 matching lock,
+exact candidate src via prior documented normal/-O source-tree command:
+both exit0, 2,434 cases,43 format positions, all retained existing
+controls, 1 new positive/5 negative, 1/1 new schema mutant demonstrated.
+Existing targeted schema and contract_capture tests 80 passed, Ruff check
+exit0. WSL schema proof NOT RUN: existing isolated Python lacks
+jsonschema, no install. Separate native Windows/WSL P1 CLI evidence
+(standard library) in verification/repository-size-history/. No network,
+production, real account, scanner, enforcement, CI dispatch or consumer
+mutation.

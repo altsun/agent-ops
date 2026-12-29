@@ -15,14 +15,14 @@ from jsonschema import FormatChecker
 from agentops import contract
 
 REQUIRED = {"uuid", "date", "date-time", "uri"}
-COUNTS = {"uuid": 19, "date-time": 14, "uri": 3, "date": 6}
+COUNTS = {"uuid": 19, "date-time": 15, "uri": 3, "date": 6}
 SCHEMAS = {
     "budget-import", "dashboard-response", "dashboard-snapshot",
     "deepseek-billing-attestation", "deepseek-billing-mode-declaration",
     "deepseek-price-activation", "deepseek-pricing-storage-import",
     "deepseek-scheduled-pricing-import", "expense-import", "ingest-request",
     "ingest-response", "pricing-attestation", "pricing-import", "project-manifest",
-    "repository-size-budget", "reprice-request", "telemetry-event",
+    "repository-size-budget", "repository-size-history", "reprice-request", "telemetry-event",
 }
 
 
@@ -168,6 +168,37 @@ def repository_budget_controls():
     return {"positive": 2, "negative": 5, "mutants": mutants}
 
 
+def repository_history_controls():
+    name = "repository-size-history"
+    v = contract.validator(name)
+    require(list(walk(v.schema)) == ["date-time"], "history format inventory")
+    page = {
+        "page": 1, "next_page": None, "total_count": 0,
+        "source": "synthetic:fixture", "owner_id": 123,
+        "scope": {"visibility": "all", "archived": "all"},
+        "unit": "github_reported_kb_decimal", "observed_at": "2024-02-29T12:34:56Z",
+        "repositories": [],
+    }
+    config = {"schema_version": 1, "mode": "SYNTHETIC_FIXTURE", "pages": [page]}
+    require(v.is_valid(config), "history complete empty UTC fixture")
+    invalid = config | {"pages": [page | {"observed_at": "2023-02-29T12:34:56Z"}]}
+    errors = list(v.iter_errors(invalid))
+    require(len(errors) == 1 and errors[0].validator == "format"
+            and list(errors[0].absolute_path) == ["pages", 0, "observed_at"],
+            "history invalid leap timestamp exact format guard")
+    for value in ("2024-02-29", "2024-02-29T12:34:56+00:00", "2024-02-29T12:34:56.1Z"):
+        require(not v.is_valid(config | {"pages": [page | {"observed_at": value}]}),
+                "history requires exact UTC seconds")
+    require(not v.is_valid(config | {"mode": "REAL"}), "history synthetic marker")
+    changed = copy.deepcopy(contract.schema(name))
+    changed["properties"]["pages"]["items"]["properties"]["observed_at"].pop("format")
+    contract.validator.cache_clear()
+    with patch.object(contract, "schema", return_value=changed):
+        require(contract.validator(name).is_valid(invalid), "history format mutant")
+    contract.validator.cache_clear()
+    return {"positive": 1, "negative": 5, "mutants": ["observed_at_date_time_format"]}
+
+
 def main():
     cases = fixtures()
     require(ord(cases["uri"][8][0][-1]) == 233, "Unicode fixture transport")
@@ -188,8 +219,9 @@ def main():
                 actual = v.evolve(schema={"type": "string", "format": fmt}).is_valid(sample)
                 require(actual == expected, f"oracle disagreement {name}/{fmt}/{i}")
                 tested += 1
-    require(counts == COUNTS and tested == 2427, "format coverage")
+    require(counts == COUNTS and tested == 2434, "format coverage")
     budget = repository_budget_controls()
+    history = repository_history_controls()
     # Model: all four required names are present iff the configuration is
     # admissible. Exercise actual contract.validator against the entire state
     # space via a fresh checker registry; do not edit library files.
@@ -252,7 +284,7 @@ def main():
     print(json.dumps({"python": sys.version.split()[0], "format_positions": sum(counts.values()),
                       "oracle_cases": tested, "registration_states": states,
                       "accepted": accepted, "rejected": states - accepted, "uri_guard_controls": 4,
-                      "repository_budget_controls": budget,
+                      "repository_budget_controls": budget, "repository_history_controls": history,
                       "implementation": implementation,
                       "result": "PASS"}, sort_keys=True))
 
