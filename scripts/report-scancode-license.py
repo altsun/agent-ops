@@ -336,6 +336,7 @@ def validate_reports(license_raw,bom_raw,manifest,*,source_files=None):
                      for i in range(1,len(path.split("/")))}
     seen, dirs = set(),set()
     unknown_files = 0
+    source_only_ignored_empty_files = 0
     alerts = 0
     for row in list_field(report,"files","license_files"):
         require(type(row) is dict, "license_file_shape")
@@ -348,11 +349,24 @@ def validate_reports(license_raw,bom_raw,manifest,*,source_files=None):
             continue
         require(row.get("type")=="file" and path in expected and path not in seen,
                 "license_path")
-        require(row.get("status") in SCANNED and row.get("is_archive") is False,"license_incomplete")
-        require(type(row.get("size")) is int and
-                (row["size"],row.get("sha256")) == expected[path],"license_file_digest")
+        ignored_empty = row.get("status") == "ignored-empty-file"
+        require((row.get("status") in SCANNED or ignored_empty)
+                and row.get("is_archive") is False,"license_incomplete")
+        if ignored_empty:
+            # The pinned exporter skips empty files before content scanning
+            # and serializes unmeasured size/hash as explicit null/blank.
+            # This is source-only identity, never scanner digest evidence.
+            require(expected[path] == (0, digest(b"")),"license_incomplete")
+            require("size" in row and row["size"] is None
+                    and type(row.get("sha256")) is str and row["sha256"] == "",
+                    "license_file_digest")
+        else:
+            require(type(row.get("size")) is int and
+                    (row["size"],row.get("sha256")) == expected[path],"license_file_digest")
         seen.add(path)
-        unknown_files += int(license_unknown(row.get("detected_license_expression_spdx")))
+        unknown_expression = license_unknown(row.get("detected_license_expression_spdx"))
+        source_only_ignored_empty_files += int(ignored_empty)
+        unknown_files += int(unknown_expression or ignored_empty)
         alert = row.get("compliance_alert")
         require(type(alert) is str,"license_alert")
         alerts += int(bool(alert))
@@ -447,7 +461,10 @@ def validate_reports(license_raw,bom_raw,manifest,*,source_files=None):
     # This exact first-party observation must also be a direct root edge.
     require(unversioned_purl is None or components[unversioned_purl] in root_edges,
             "sbom_dependency_ref")
-    return {"verified_files":len(seen),"declared_packages":len(packages),
+    return {"verified_files":len(seen),
+            "report_digest_verified_files":len(seen)-source_only_ignored_empty_files,
+            "source_only_ignored_empty_files":source_only_ignored_empty_files,
+            "declared_packages":len(packages),
             "unversioned_first_party_roots":int(unversioned_purl is not None),
             "sbom_components":len(components),"unknown_file_licenses":unknown_files,
             "unknown_package_licenses":unknown_packages,"unknown_sbom_licenses":sbom_unknown,
