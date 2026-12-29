@@ -130,7 +130,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: altsun/agent-ops
-          ref: 7f4c027c10718603a95916fe509a1752e96f482a
+          ref: 65797e03608c7ef683b011ec53a7c518fb664721
           path: trusted-scancode-runner
           fetch-depth: 1
           persist-credentials: false
@@ -157,8 +157,8 @@ jobs:
           runner_checkout="$workspace/trusted-scancode-runner"
           runner="$runner_checkout/scripts/report-scancode-license.py"
           [[ "$(git -C "$source_checkout" rev-parse HEAD 2>/dev/null)" == "$GITHUB_SHA" ]] || hold source_checkout
-          [[ "$(git -C "$runner_checkout" rev-parse HEAD 2>/dev/null)" == 7f4c027c10718603a95916fe509a1752e96f482a ]] || hold runner_checkout
-          [[ "$(git -C "$runner_checkout" hash-object --no-filters "$runner" 2>/dev/null)" == f604864cfea6f68d99033714b171cb79aad164f5 ]] || hold runner_blob
+          [[ "$(git -C "$runner_checkout" rev-parse HEAD 2>/dev/null)" == 65797e03608c7ef683b011ec53a7c518fb664721 ]] || hold runner_checkout
+          [[ "$(git -C "$runner_checkout" hash-object --no-filters "$runner" 2>/dev/null)" == 8d2efefa57822e68af43d6f0f3b5a274f6b09d3e ]] || hold runner_blob
           [[ "$(git -C "$runner_checkout" hash-object --no-filters "$runner_checkout/verification/scancode-license/oci/index.json" 2>/dev/null)" == f01bfe36e8249c95b3cca463101006009c5b42d0 ]] || hold runner_blob
           [[ "$(git -C "$runner_checkout" hash-object --no-filters "$runner_checkout/verification/scancode-license/oci/amd64-manifest.json" 2>/dev/null)" == 558578e51bca341a0afa0075f192e8dab258d099 ]] || hold runner_blob
 
@@ -182,7 +182,8 @@ jobs:
               "actual_repo_scan_authorized_by_receipt", "spdx_syntax_verified",
           )
           COUNTS = (
-              "verified_files", "declared_packages", "unversioned_first_party_roots",
+              "verified_files", "report_digest_verified_files", "source_only_ignored_empty_files",
+              "declared_packages", "unversioned_first_party_roots",
               "sbom_components", "unknown_file_licenses",
               "unknown_package_licenses", "unknown_sbom_licenses", "license_alerts",
           )
@@ -435,6 +436,8 @@ jobs:
                       "receipt_scope")
               require(all(count(after.get(key), 100000) for key in COUNTS), "scan_counts")
               require(after["verified_files"] == after["files"]
+                      and after["verified_files"] == after["report_digest_verified_files"] + after["source_only_ignored_empty_files"]
+                      and after["source_only_ignored_empty_files"] <= after["unknown_file_licenses"]
                       and after["declared_packages"] == after["sbom_components"]
                       and after["unversioned_first_party_roots"] in (0, 1)
                       and after["unversioned_first_party_roots"] <= after["declared_packages"]

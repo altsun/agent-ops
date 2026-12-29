@@ -21,8 +21,8 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github/workflows/scancode-license-receipt.yml"
 CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
-RUNNER_SHA = "7f4c027c10718603a95916fe509a1752e96f482a"
-RUNNER_BLOB = "f604864cfea6f68d99033714b171cb79aad164f5"
+RUNNER_SHA = "65797e03608c7ef683b011ec53a7c518fb664721"
+RUNNER_BLOB = "8d2efefa57822e68af43d6f0f3b5a274f6b09d3e"
 IMAGE = "ghcr.io/aboutcode-org/scancode.io@sha256:dd342bf85034c1c273ab3796de7504121ac4e6ab050059b13ef38433ab1ed024"
 MANIFEST = "sha256:3713bfe86a7f0ca6c6d4d26475b30c4abe259e08cc3ea607a485126e1a6210a3"
 ID = "sha256:543f82a6970dcf42dc054df5048fe4234f107e14285b3f797e680bedbc10f27a"
@@ -175,7 +175,8 @@ def fixtures(review=False):
            "image_identity_mode":"legacy-config-id","pinned_config_digest":ID,
            "config_digest_observation":"inspect_id","source_manifest_sha256":hashes["source-manifest.json"],
            "license_expression_classification":"opaque_marker_heuristic","purl_structure_scope":"conservative_versioned_subset",
-           "verified_files":4,"declared_packages":1,"unversioned_first_party_roots":0,
+           "verified_files":4,"report_digest_verified_files":4,"source_only_ignored_empty_files":0,
+           "declared_packages":1,"unversioned_first_party_roots":0,
            "sbom_components":1,"unknown_file_licenses":1 if review else 0,
            "unknown_package_licenses":0,"unknown_sbom_licenses":0,"license_alerts":0,
            "status":"REVIEW_REQUIRED" if review else "SCOPED_RECEIPT_VALIDATED",
@@ -192,7 +193,10 @@ def receipt_world(review,bits):
     if not bits[2]: after["source_tree"]="c"*40
     if not bits[3]: after["security_pass"]=True
     if not bits[4]: after["local_image_id"]="different"
-    if not bits[5]: after["verified_files"]=3
+    if not bits[5]:
+        # Preserve split consistency so the old total/source mutant remains isolated.
+        after["verified_files"]=3
+        after["report_digest_verified_files"]=3
     if not bits[6]: rc=0 if review else 2
     if not bits[7]: hashes["license.json"]="d"*64
     return before,after,rc,hashes
@@ -909,6 +913,183 @@ def first_party_projection_checks(proj, project_code, project_file, root):
             "first_party_projection_cli_negative": negative}
 
 
+def empty_file_projection_checks(proj, project_code, project_file, root):
+    # Independent known-answer triples for two source inventories. Keep typed
+    # labels separate: Python bool/float equality may otherwise alias an int.
+    missing = object()
+    fields = ("report_digest_verified_files", "source_only_ignored_empty_files",
+              "unknown_file_licenses")
+    values = {"0": 0, "1": 1, "2": 2, "3": 3, "4": 4, "5": 5,
+              "negative": -1, "bool": False, "float": 0.0,
+              "null": None, "missing": missing}
+    rows = {
+        2: {("2","0","0"), ("2","0","1"), ("2","0","2"),
+            ("1","1","1"), ("1","1","2"), ("0","2","2")},
+        4: {("4","0","0"), ("4","0","1"), ("4","0","2"), ("4","0","3"),
+            ("4","0","4"), ("3","1","1"), ("3","1","2"), ("3","1","3"),
+            ("3","1","4"), ("2","2","2"), ("2","2","3"), ("2","2","4"),
+            ("1","3","3"), ("1","3","4"), ("0","4","4")},
+    }
+    scoped = {2: ("2","0","0"), 4: ("4","0","0")}
+    statuses = ("REVIEW_REQUIRED", "SCOPED_RECEIPT_VALIDATED")
+
+    def fixture(row, total, labels, status, rc):
+        before, after, _, hashes, artifacts = fixtures()
+        before["files"] = total
+        after.update(files=total, verified_files=total, status=status)
+        after.update(zip(IDENTITY_KEYS, IDENTITY_ROWS[row]))
+        for key, label in zip(fields, labels):
+            value = values[label]
+            if value is missing:
+                after.pop(key, None)
+            else:
+                after[key] = value
+        after["ignored_empty_path"] = "DO_NOT_PUBLISH_SYNTHETIC_EMPTY_PATH"
+        return before, after, rc, hashes, artifacts
+
+    worlds = admitted = fp = fn = source_only_admits = scoped_admits = 0
+    reasons = {}
+    for row, total, measured, ignored, unknown, status, rc in product(
+            range(len(IDENTITY_ROWS)), (2,4), values, values,
+            ("0","1","2","3","4","5"), statuses, (0,2)):
+        labels = (measured, ignored, unknown)
+        if labels not in rows[total]:
+            expected = "scan_counts"
+        else:
+            known = labels == scoped[total]
+            expected = "PASS" if (status,rc) == (
+                ("SCOPED_RECEIPT_VALIDATED",0) if known else ("REVIEW_REQUIRED",2)) else "scan_status"
+        before, after, code, hashes, _ = fixture(row,total,labels,status,rc)
+        fn_result = lambda: proj.project(before,after,REPO,SHA,code,hashes,"e"*64)
+        seen = reason(fn_result)
+        actual = seen == "PASS"
+        want = expected == "PASS"
+        worlds += 1
+        admitted += int(actual)
+        fp += int(actual and not want)
+        fn += int(want and not actual)
+        reasons[seen] = reasons.get(seen,0)+1
+        check(seen == expected, "empty-file count/status reason")
+        if actual:
+            published = fn_result()
+            check(all(type(published[k]) is int and published[k] == after[k] for k in fields)
+                  and "ignored_empty_path" not in published
+                  and all(published[k] is False for k in FALSE))
+            source_only_admits += int(ignored != "0")
+            scoped_admits += int(status == "SCOPED_RECEIPT_VALIDATED")
+    check((worlds,admitted,fp,fn,source_only_admits,scoped_admits) == (11616,42,0,0,26,4))
+    check(reasons == {"scan_counts": 11448, "scan_status":126, "PASS":42})
+
+    # Real extracted source mutations. Source-only => REVIEW_REQUIRED follows
+    # from source-only <= unknown and the existing unknown-license status
+    # condition. Do not add a redundant OR whose removal cannot be detected.
+    mutant_cases = [
+        ('type(value) is int and 0 <= value <= bound',
+         'isinstance(value,int) and 0 <= value <= bound',
+         ("2","bool","0"), "SCOPED_RECEIPT_VALIDATED",0),
+        ('type(value) is int and 0 <= value <= bound',
+         'type(value) in (int,float) and 0 <= value <= bound',
+         ("float","2","2"), "REVIEW_REQUIRED",2),
+        ('type(value) is int and 0 <= value <= bound',
+         'type(value) is int and value <= bound',
+         ("3","negative","0"), "SCOPED_RECEIPT_VALIDATED",0),
+        ('after["verified_files"] == after["report_digest_verified_files"] + after["source_only_ignored_empty_files"]',
+         "True", ("1","0","0"), "SCOPED_RECEIPT_VALIDATED",0),
+        ('after["source_only_ignored_empty_files"] <= after["unknown_file_licenses"]',
+         "True", ("1","1","0"), "SCOPED_RECEIPT_VALIDATED",0),
+        ('after["unknown_file_licenses"] <= after["verified_files"]',
+         "True", ("1","1","3"), "REVIEW_REQUIRED",2),
+    ]
+    for old,new,labels,status,rc in mutant_cases:
+        before, after, code, hashes, _ = fixture(0,2,labels,status,rc)
+        check(reason(lambda:proj.project(before,after,REPO,SHA,code,hashes,"e"*64))=="scan_counts")
+        weak = mutated(project_code,old,new)
+        check(reason(lambda:weak.project(before,after,REPO,SHA,code,hashes,"e"*64))=="PASS",old)
+
+    work = root / "empty-file-projection-cli"
+    work.mkdir()
+    pre, stdout, output = work/"preview.json", work/"stdout.json", work/"output"
+    output.mkdir()
+
+    def run(before, after, envelope, code, artifacts):
+        pre.write_text(json.dumps(before),encoding="utf-8")
+        stdout.write_text(json.dumps(envelope),encoding="utf-8")
+        (output/"receipt.json").write_text(json.dumps(after),encoding="utf-8")
+        for name, raw in artifacts.items():
+            (output/name).write_bytes(raw)
+        return cli_result(project_file, ["final",REPO,SHA,str(code),str(pre),str(stdout),str(output)])
+
+    def hold(result, why):
+        check(result.returncode==2 and not result.stdout and result.stderr.strip()==
+              ("ScanCode HOLD diagnostic (projection:"+why+").").encode())
+
+    positives = negatives = 0
+    for row in range(len(IDENTITY_ROWS)):
+        for labels,status,rc in (
+            (("2","0","0"),"SCOPED_RECEIPT_VALIDATED",0),
+            (("2","0","1"),"REVIEW_REQUIRED",2),
+            # Exact count-shape of the separately observed synthetic pilot.
+            (("1","1","1"),"REVIEW_REQUIRED",2),
+            (("0","2","2"),"REVIEW_REQUIRED",2),
+        ):
+            before, after, code, _, artifacts = fixture(row,2,labels,status,rc)
+            result = run(before,after,after,code,artifacts)
+            check(result.returncode==0 and not result.stderr)
+            pub=json.loads(result.stdout)
+            check(pub["status"]==status and all(type(pub[k]) is int and pub[k]==after[k] for k in fields)
+                  and b"DO_NOT_PUBLISH_SYNTHETIC" not in result.stdout
+                  and all(pub[k] is False for k in FALSE))
+            positives += 1
+        # Match the complete aggregate pilot shape (not its deleted raw bytes):
+        # 2 files = 1 measured + 1 source-only, 1 unknown, zero packages.
+        before,after,code,_,artifacts=fixture(row,2,("1","1","1"),"REVIEW_REQUIRED",2)
+        after.update(declared_packages=0,sbom_components=0)
+        result=run(before,after,after,code,artifacts)
+        check(result.returncode==0 and not result.stderr)
+        pub=json.loads(result.stdout)
+        check(pub["status"]=="REVIEW_REQUIRED" and pub["declared_packages"]==pub["sbom_components"]==0
+              and all(type(pub[k]) is int and pub[k]==after[k] for k in fields)
+              and b"DO_NOT_PUBLISH_SYNTHETIC" not in result.stdout
+              and all(pub[k] is False for k in FALSE))
+        positives += 1
+        for labels,status,rc,why in (
+            (("missing","1","1"),"REVIEW_REQUIRED",2,"scan_counts"),
+            (("1","missing","1"),"REVIEW_REQUIRED",2,"scan_counts"),
+            (("null","1","1"),"REVIEW_REQUIRED",2,"scan_counts"),
+            (("1","null","1"),"REVIEW_REQUIRED",2,"scan_counts"),
+            (("negative","3","3"),"REVIEW_REQUIRED",2,"scan_counts"),
+            (("3","negative","0"),"SCOPED_RECEIPT_VALIDATED",0,"scan_counts"),
+            (("bool","2","2"),"REVIEW_REQUIRED",2,"scan_counts"),
+            (("2","bool","0"),"SCOPED_RECEIPT_VALIDATED",0,"scan_counts"),
+            (("float","2","2"),"REVIEW_REQUIRED",2,"scan_counts"),
+            (("2","float","0"),"SCOPED_RECEIPT_VALIDATED",0,"scan_counts"),
+            (("1","0","0"),"SCOPED_RECEIPT_VALIDATED",0,"scan_counts"),
+            (("2","1","1"),"REVIEW_REQUIRED",2,"scan_counts"),
+            (("1","1","0"),"SCOPED_RECEIPT_VALIDATED",0,"scan_counts"),
+            (("1","1","3"),"REVIEW_REQUIRED",2,"scan_counts"),
+            (("1","1","1"),"SCOPED_RECEIPT_VALIDATED",0,"scan_status"),
+            (("1","1","1"),"REVIEW_REQUIRED",0,"scan_status"),
+        ):
+            before,after,code,_,artifacts=fixture(row,2,labels,status,rc)
+            hold(run(before,after,after,code,artifacts),why)
+            negatives += 1
+        before,after,code,_,artifacts=fixture(row,2,("1","1","1"),"REVIEW_REQUIRED",2)
+        for key in fields[:2]:
+            for alias in (True,1.0):
+                envelope=dict(after,**{key:alias})
+                check(envelope==after and type(alias) is not int)
+                hold(run(before,after,envelope,code,artifacts),"stdout_receipt_mismatch")
+                negatives += 1
+    check((positives,negatives)==(10,40))
+    return {"empty_file_projection_worlds":worlds, "empty_file_projection_admitted":admitted,
+            "empty_file_projection_fp":fp, "empty_file_projection_fn":fn,
+            "empty_file_projection_source_only_admits":source_only_admits,
+            "empty_file_projection_scoped_admits":scoped_admits,
+            "empty_file_projection_reason_counts":reasons,
+            "empty_file_projection_mutants":len(mutant_cases),
+            "empty_file_projection_cli_positive":positives, "empty_file_projection_cli_negative":negatives}
+
+
 def main():
     raw=WORKFLOW.read_text(encoding="utf-8")
     gate_code,project_code,gate_shell,scan_shell=verify_wiring(raw)
@@ -1085,7 +1266,8 @@ def main():
                   sha256((output/"receipt.json").read_bytes()).hexdigest())
             check("untrusted_extra" not in projected and all(projected[k] is False for k in FALSE))
             check(set(projected)=={"status","source_commit","source_tree","source_manifest_sha256",
-                                  "source_bytes","files","verified_files","declared_packages","sbom_components",
+                                  "source_bytes","files","verified_files","report_digest_verified_files",
+                                  "source_only_ignored_empty_files","declared_packages","sbom_components",
                                   "unversioned_first_party_roots",
                                   "unknown_file_licenses","unknown_package_licenses","unknown_sbom_licenses",
                                   "license_alerts","license_json_sha256","cyclonedx_json_sha256","receipt_sha256",
@@ -1121,12 +1303,13 @@ def main():
         identities = identity_checks(proj, project_code, project_file, root)
         zero_counts = zero_projection_checks(proj, project_code, project_file, root)
         first_party = first_party_projection_checks(proj, project_code, project_file, root)
+        empty_files = empty_file_projection_checks(proj, project_code, project_file, root)
         bash=shutil.which("bash") if sys.platform!="win32" else None
         if bash is not None:
             for script in (gate_shell,scan_shell):
                 r=subprocess.run([bash,"-n"],input=script.encode(),capture_output=True,check=False)
                 check(r.returncode==0,r.stderr)
-    print(json.dumps({**diagnostics,**identities,**zero_counts,**first_party,"gate_worlds":gate_worlds,"gate_admitted":gate_positive,"gate_fp":gate_fp,"gate_fn":gate_fn,
+    print(json.dumps({**diagnostics,**identities,**zero_counts,**first_party,**empty_files,"gate_worlds":gate_worlds,"gate_admitted":gate_positive,"gate_fp":gate_fp,"gate_fn":gate_fn,
                       "projection_worlds":proj_worlds,"projection_admitted":proj_positive,"projection_fp":proj_fp,
                       "projection_fn":proj_fn,"gate_reason_controls":gate_controls,
                       "projection_reason_controls":projection_controls,"mutants":killed,
