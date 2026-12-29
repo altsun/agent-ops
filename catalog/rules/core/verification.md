@@ -167,14 +167,64 @@
   keep merge on HOLD. Independent review never replaces required CI, scanners,
   protections or owner authority, and grants no new execution or write rights.
 
-Review comment template (use exact values; omit nothing required by scope):
+Review comment template (English; use exact values; omit nothing required by
+scope). Mana (or the responsible agent) and the independent reviewer use the
+same format. Identify the actual reviewer and observed model ID; write
+`unknown` if the model is not observed. Author/self-review is not independent
+review and cannot satisfy the independent reviewer requirement above.
 
-- Reviewer identity/model and independence:
-- PR / full HEAD SHA / reviewed base SHA / risk level:
-- Reviewed paths, affected invariants, dependencies and assumptions:
-- Versioned evidence paths, commands/results, oracle, controls and limits:
-- Findings (severity, location, trigger, impact) / unresolved or NOT RUN:
-- Verdict: APPROVE (named scope) or BLOCK (reason); remaining merge HOLD:
+Use one numbered item for EACH finding, beginning with its colored severity
+circle and explicit priority before the finding title. Use these pairs
+consistently (the text label remains meaningful without color):
+
+- 🔴 P0 — Critical
+- 🟠 P1 — High
+- 🟡 P2 — Medium
+- ⚪ P3 — Low
+
+Severity communicates impact, not review authority. Distinguish confirmed
+defects from unverified concerns; do not make every low-severity finding a
+blocker or approve unresolved material findings. Use `None in reviewed scope`
+only when no findings were identified in the reviewed scope; this does not
+mean unexecuted checks passed. Record NOT RUN and NOT APPLICABLE separately,
+with reasons, and keep remaining CI, owner or infrastructure gates separate
+from findings about the patch.
+
+Copy this format and replace placeholders; remove unused example finding
+items, use the matching circle/priority pair for each actual finding, and
+number multiple findings in severity order:
+
+```markdown
+### Review — APPROVE or BLOCK (named scope and reason)
+- Reviewer: <identity> | Model: <observed ID or unknown>
+- Independence: <independent of patch author / author or self-review>
+- PR: <owner/repo#number> | HEAD: <full SHA> | Base: <full SHA>
+- Risk: <L1–L4 and rationale>
+- Scope: <paths, callers, invariants, dependencies, assumptions, exclusions>
+
+#### Findings
+1. 🔴 P0 — <finding title> | <confirmed / unverified concern>
+   - Location: <file/path:line or exact evidence location>
+   - Trigger and evidence: <reproduction or supporting evidence>
+   - Impact: <who or what is affected, and how>
+   - Action: <specific correction or evidence needed>
+<repeat for each actual finding using its own circle/priority; if none, write:
+None in reviewed scope>
+
+#### Verification and limits
+- Evidence: <versioned paths, exact revision, commands/results, oracle, controls>
+- NOT RUN / NOT APPLICABLE: <checks and reasons, or explicitly none>
+- Limitations: <scope, assumptions and unverified behavior>
+
+#### Verdict and remaining gates
+- Verdict: <APPROVE (named scope) or BLOCK (reason)>
+- Merge HOLD / remaining gates: <material findings, CI, owner, infrastructure
+  or other applicable checks; explicitly distinguish missing from passed>
+```
+
+An APPROVE comment is neither overall security PASS nor merge or deploy
+authorization. Existing risk, evidence, UI screenshot and fail-closed
+merge requirements above and below remain applicable.
 
 ## Merge gate (fail closed)
 
