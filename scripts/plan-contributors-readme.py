@@ -123,7 +123,7 @@ def open_identity(ns, row, identity, base, sha):
             target["repo"]["id"], target["ref"], target["sha"])
 
 
-def open_scope(ns, api, repo, identity, base, sha, files):
+def open_scope(ns, api, repo, identity, base, sha, files, check_branch=None):
     rows = ns["pages"](api, repo, identity, "pulls", {"state":"open","base":base,"sort":"created","direction":"asc"})
     need(len(rows) <= 30, "open_pr_limit")
     ids, numbers = set(), set()
@@ -144,8 +144,11 @@ def open_scope(ns, api, repo, identity, base, sha, files):
         need(open_identity(ns, after, identity, base, sha) == expected and
              type(after.get("changed_files")) is int and after["changed_files"] == count,
              "open_pr_post_files_drift")
-    existing, _ = api.request(f"/repos/{repo}/git/ref/heads/{ns['BRANCH']}", missing=True)
-    need(existing is None, "automation_branch_exists")
+    if check_branch is None:
+        existing, _ = api.request(f"/repos/{repo}/git/ref/heads/{ns['BRANCH']}", missing=True)
+        need(existing is None, "automation_branch_exists")
+    else:
+        check_branch(api, repo, base, sha)
 
 
 def plan(value, ns):
@@ -162,7 +165,7 @@ def plan(value, ns):
 
 
 def plan_from_reader(ns, repo, identity, base, fork, files, sha, api, *,
-                     evidence="SYNTHETIC_ONLY", provider_calls=False):
+                     evidence="SYNTHETIC_ONLY", provider_calls=False, check_branch=None):
     """Shared read-only core; external reader must independently enforce scope."""
     meta, _ = api.request(f"/repos/{repo}")
     need(type(meta) is dict and meta.get("full_name") == repo and type(meta.get("id")) is int
@@ -189,7 +192,7 @@ def plan_from_reader(ns, repo, identity, base, fork, files, sha, api, *,
             changes[path] = new
     need(ns["current"](api, repo, base) == sha, "base_drift")
     if changes:
-        open_scope(ns, api, repo, identity, base, sha, files)
+        open_scope(ns, api, repo, identity, base, sha, files, check_branch)
         need(ns["current"](api, repo, base) == sha, "base_drift")
     api.finish()
     # Only digests and counts leave the synthetic planner, never author IDs,

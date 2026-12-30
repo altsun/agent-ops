@@ -1,0 +1,93 @@
+{
+  "base": "8781c2f7bff358784ec204924d5cc4b8ba16be80",
+  "pinned_v4_blob": "86653ca430f0d792d247169bb8cb61863900aadd",
+  "source_sha256": {
+    "scripts/plan-contributors-readme.py": "8194895770ef868412e240146bca7469f8f561d94ed215f62f4d17dbb85c6ca1",
+    "scripts/read-contributors-transport.py": "547ecb9e5e142fadc85de2125dd72b217c74d402cb53ea789e668cf578d7ecd5",
+    "scripts/preview-contributors-reader-p2.py": "021160d908d3c92635bbd3c2cd0c716f319c4c59654c4989777ae51dd0ced3bd",
+    "verification/contributors-reader-p2/check.py": "57a77764cd27f4bb131c5b56318b241fe8a205c3132c9077d979119f71bbeec0"
+  },
+  "native": {
+    "python": "3.12.0",
+    "exit": [
+      0,
+      0
+    ]
+  },
+  "wsl": {
+    "python": "3.10.12",
+    "exit": [
+      0,
+      0
+    ]
+  },
+  "p2": {
+    "preview_worlds": 64,
+    "ref_worlds": 64,
+    "ref_admitted": 2,
+    "ref_FP": 0,
+    "ref_FN": 0,
+    "negative_controls": 28,
+    "mutants_killed": 8,
+    "survivors": 0,
+    "process_positive": 1,
+    "process_timeout_killed": 1,
+    "actual_provider_calls": 0
+  },
+  "native_regression": {
+    "p1": {
+      "exit": [
+        0,
+        0
+      ],
+      "worlds": 128,
+      "negative_controls": 120,
+      "mutants_killed": 8
+    },
+    "v2": {
+      "exit": [
+        0,
+        0
+      ],
+      "worlds": 64,
+      "negative_controls": 41,
+      "mutants_killed": 7,
+      "cli_positive": 1,
+      "cli_negative": 1
+    }
+  },
+  "initial_windows_supervisor_positive": "FAIL PeekNamedPipe BrokenPipeError at EOF; corrected to EOF confirmation after child exit and sender close",
+  "hosted_ci": "NOT_RUN",
+  "actual_authenticated_caller": "HOLD",
+  "actual_reference_completeness": "HOLD",
+  "actual_schedule": false,
+  "actual_writer": false,
+  "prior_p2_tree": "778728dbdec858cb783d46973fb582099f75f7b5",
+  "prior_p2_receipt": {
+    "preview_worlds": 64,
+    "ref_worlds": 64,
+    "ref_admitted": 2,
+    "ref_FP": 0,
+    "ref_FN": 0,
+    "negative_controls": 26,
+    "mutants_killed": 7,
+    "survivors": 0,
+    "process_positive": 1,
+    "process_timeout_killed": 1,
+    "actual_provider_calls": 0
+  },
+  "native_wsl_git_ref_format": {
+    "valid_next_exit": [
+      0,
+      0
+    ],
+    "invalid_lock_exit": [
+      1,
+      1
+    ],
+    "invalid_hidden_exit": [
+      1,
+      1
+    ]
+  }
+}
