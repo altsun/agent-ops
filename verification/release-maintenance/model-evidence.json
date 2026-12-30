@@ -1,0 +1,36 @@
+{
+  "activation_authorized": false,
+  "admitted": 10,
+  "boundary_controls": {
+    "100": true,
+    "159": true,
+    "160": false,
+    "99": false
+  },
+  "counterexample": {
+    "concurrent_history": "other writer changes an asset between GET and PATCH; wrong bytes published before final read detects mismatch",
+    "exclusive_history": "sole writer publishes; final exact",
+    "hard_cas_proven": false,
+    "last_observation": "same draft id 17; exact tag and asset hashes"
+  },
+  "false_negatives": 0,
+  "false_positives": 0,
+  "omission_witnesses": [
+    "owner_verified",
+    "record_matching",
+    "writer_exclusive",
+    "protections_fresh",
+    "scope_fresh",
+    "census_complete",
+    "tag_matches",
+    "local_digests",
+    "previous_write_unambiguous",
+    "attempt_unused",
+    "clock_trusted",
+    "downloaded_exact"
+  ],
+  "remote_mutation_performed": false,
+  "schema": "abstract-one-time-release-policy-v1",
+  "scope": "design_only_no_runtime_or_github",
+  "worlds": 49152
+}
