@@ -1,0 +1,251 @@
+{
+  "census": {
+    "negative": 36,
+    "positive": 2
+  },
+  "controls": {
+    "mutants_killed": 32,
+    "mutants_survived": 0,
+    "mutants_total": 32,
+    "negative": 188,
+    "positive": 23
+  },
+  "gate": {
+    "release_plan_assets": 3
+  },
+  "license": {
+    "license_bytes": 1063,
+    "license_sha256": "71b002e637e5e4cecc0cad3e2582217cf3f584135d1507b89dcb78e254531d28",
+    "negative": 10,
+    "paths": 8,
+    "positive": 2
+  },
+  "limits": "Bounded finite models and synthetic offline controls only; not an unbounded proof of Python, Git, SSH, GitHub API or hosted CI behavior. No live tag, push, release, deployment, production data, credential or paid API was used.",
+  "models": {
+    "publication": {
+      "classes": {
+        "create": 1,
+        "noop": 1,
+        "reject": 2043,
+        "resume": 4
+      },
+      "mutants": [
+        {
+          "false_negative": 0,
+          "false_positive": 5,
+          "mismatches": 5,
+          "name": "ignore-unexpected-asset",
+          "transition_violations": 5
+        },
+        {
+          "false_negative": 0,
+          "false_positive": 20,
+          "mismatches": 20,
+          "name": "ignore-asset-mismatch",
+          "transition_violations": 20
+        },
+        {
+          "false_negative": 0,
+          "false_positive": 3,
+          "mismatches": 3,
+          "name": "published-missing-uploadable",
+          "transition_violations": 0
+        },
+        {
+          "false_negative": 0,
+          "false_positive": 0,
+          "mismatches": 4,
+          "name": "draft-treated-as-noop",
+          "transition_violations": 4
+        }
+      ],
+      "mutants_killed": 4,
+      "mutants_survived": 0,
+      "oracle_fn": 0,
+      "oracle_fp": 0,
+      "rejected_states": 2043,
+      "states": 2049
+    },
+    "release_gate": {
+      "accepted": 1,
+      "mutants": [
+        {
+          "false_negatives": 0,
+          "false_positives": 2047,
+          "name": "accept-unknown"
+        },
+        {
+          "false_negatives": 0,
+          "false_positives": 177146,
+          "name": "always-accept"
+        },
+        {
+          "false_negatives": 0,
+          "false_positives": 2,
+          "name": "skip-last-gate"
+        },
+        {
+          "false_negatives": 0,
+          "false_positives": 2,
+          "name": "skip-ci-success"
+        }
+      ],
+      "mutants_killed": 4,
+      "mutants_survived": 0,
+      "omitted_counterexamples": 22,
+      "oracle_fn": 0,
+      "oracle_fp": 0,
+      "states": 177147
+    },
+    "workflow_policy": {
+      "actions": [
+        "- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1"
+      ],
+      "mutants": [
+        {
+          "findings": [
+            "top_level_permissions"
+          ],
+          "name": "write-all-permissions"
+        },
+        {
+          "findings": [
+            "checkout_pin",
+            "unpinned_action"
+          ],
+          "name": "unpinned-checkout"
+        },
+        {
+          "findings": [
+            "job_permissions"
+          ],
+          "name": "remove-actions-read"
+        },
+        {
+          "findings": [
+            "checkout_credentials"
+          ],
+          "name": "persist-checkout-credentials"
+        },
+        {
+          "findings": [
+            "forbidden_secrets"
+          ],
+          "name": "secret-reference"
+        },
+        {
+          "findings": [
+            "tag_trigger"
+          ],
+          "name": "broad-tag-trigger"
+        },
+        {
+          "findings": [
+            "activation_job_guard"
+          ],
+          "name": "remove-activation-job-guard"
+        },
+        {
+          "findings": [
+            "activation_exact_shell_guard"
+          ],
+          "name": "remove-activation-exact-shell-guard"
+        },
+        {
+          "findings": [
+            "missing_step:scripts/release_gate.py"
+          ],
+          "name": "remove-gate-step"
+        }
+      ],
+      "mutants_killed": 9,
+      "mutants_survived": 0
+    }
+  },
+  "oracle": {
+    "publication_false_negatives": 0,
+    "publication_false_positives": 0,
+    "release_gate_false_negatives": 0,
+    "release_gate_false_positives": 0
+  },
+  "package": {
+    "files": 8,
+    "version": "0.1.0"
+  },
+  "pagination": {
+    "negative": 18,
+    "positive": 3
+  },
+  "publication_http": {
+    "http_negative": 25,
+    "http_positive": 4
+  },
+  "regression_mutants": {
+    "mutants": [
+      {
+        "killed": true,
+        "name": "package-tag-binding"
+      },
+      {
+        "killed": true,
+        "name": "publication-upload-host"
+      },
+      {
+        "killed": true,
+        "name": "fetch-missing-retry"
+      },
+      {
+        "killed": true,
+        "name": "remote-tag-sha"
+      },
+      {
+        "killed": true,
+        "name": "publication-upload-path"
+      },
+      {
+        "killed": true,
+        "name": "release-identity"
+      },
+      {
+        "killed": true,
+        "name": "ci-trigger-source"
+      },
+      {
+        "killed": true,
+        "name": "ignore-link"
+      },
+      {
+        "killed": true,
+        "name": "release-census"
+      },
+      {
+        "killed": true,
+        "name": "ci-census"
+      },
+      {
+        "killed": true,
+        "name": "license-allowlist"
+      },
+      {
+        "killed": true,
+        "name": "license-required"
+      },
+      {
+        "killed": true,
+        "name": "license-mode"
+      },
+      {
+        "killed": true,
+        "name": "license-count"
+      },
+      {
+        "killed": true,
+        "name": "license-metadata"
+      }
+    ],
+    "mutants_killed": 15,
+    "mutants_survived": 0
+  },
+  "schema_version": 1,
+  "tool": "verification/github-releases/check.py"
+}
