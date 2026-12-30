@@ -1,0 +1,214 @@
+# Public community contributor README reconciliation (L3, dormant)
+
+This reusable workflow proposes a **signed draft PR**, never a direct base
+update, force-push, merge, deployment or settings change. Merely merging this
+central file does not schedule anything. The caller must explicitly adopt each
+repository and pin this reusable workflow to its reviewed immutable commit.
+No action checkout, external script download, PAT, GitHub App credential or
+secret inheritance is used. The embedded script is the reviewed generator;
+ordinary `ubuntu-latest` Python and GitHub API availability are runtime
+assumptions, not pinned environment certifications.
+
+## Scope and invariants
+
+- Only explicitly listed owned active public repositories with exact stable
+  repository/owner IDs and expected default branch. Manga Translator is scoped
+  to `fork-main` and its fork-specific README.md/README.vi.md, never upstream
+  `main` or README.en.md. Schedule/default-branch manual-dispatch only; trusted
+  runner event/ref/SHA plus exact API repository metadata and fresh base ref.
+  No fork PR event, `pull_request_target`, private repository or arbitrary path.
+- Bounded two identical closed PR censuses (`created asc`, exact base and
+  repository, actual REST link identity, <=20 pages x100); validate every
+  next/prev/first/last relation's exact authority, path (including the exact
+  numeric repository alias), query and canonical positive page number. Reject
+  duplicate relations, impossible page position, missing previous witness
+  after page 1, inconsistent reported last or a terminal/next contradiction.
+  A nonempty short page with valid next is admissible; a full final page with
+  no next Link is conservatively HOLD (even exactly 100/200 valid records).
+  Reject duplicate PR IDs/numbers, ambiguous author, conflicting login-to-ID
+  identity or a changing census. Incomplete observations never claim success. Public user accounts with an
+  actual merged PR are eligible; owner immutable ID, GitHub Bot account type,
+  `[bot]` suffix and unmerged PRs are excluded. Imported upstream commits are
+  not local merged PRs. Account type User does not prove a human rather than
+  human-like automation; deleted/unknown account or inconsistent identity HOLD.
+- Historical manually written acknowledgement and descriptions stay byte-for-byte.
+  An adoption PR must independently verify stable author IDs against the exact
+  existing linked merged PR and current eligible author census; add a single
+  reviewed historical marker outside the generated marker pair, e.g.
+  `<!-- agent-ops:contributors:acknowledged-ids=123,456 -->` (ascending IDs,
+  empty value if none). Existing prose is never interpreted to infer IDs.
+  Add the two full-line markers separately, initially adjacent (empty):
+
+  ```markdown
+  <!-- agent-ops:contributors:start -->
+  <!-- agent-ops:contributors:end -->
+  ```
+
+  Generate only not-yet-historically-acknowledged external contributors, one
+  stable ID per line, sorted by lowercase login then ID, linked to the first
+  (lowest numbered) actual merged PR. Hidden generated `contributor-id` keeps
+  identity across rename; malformed, unknown or disappeared prior ID is HOLD,
+  not erased. Historical acknowledged IDs must all be present in the complete
+  current census. No empty-census write or redundant no-change PR. All files
+  must be ordinary mode 100644 blobs from the same exact base tree, checked
+  against Git blob SHA; both EN/VI must validate before proposing one atomic
+  commit. Only the bytes between unique exact markers may change. All original
+  manual notes, dynamic graphs, headers and unrelated text remain. Uniform LF
+  or uniform CRLF is preserved; a mixed LF/CRLF or bare CR file is HOLD rather
+  than treating a partial line as an opted-in marker.
+- Fixed automation branch is a lock; existing branch or matching PR means HOLD,
+  no overwrite, force, rename, deletion or retry after a potentially committed
+  operation. Before writing, inspect bounded current open PRs and file scopes;
+  overlapping README or unreadable metadata HOLD. Exact file count must match
+  unique case-folded file paths; duplicated non-README names cannot satisfy
+  the census. Rename/copy status must identify a valid distinct previous path;
+  malformed/missing previous path and unexpected previous filename on other
+  statuses are HOLD. Both current and former README paths are overlap checks.
+  Re-read exact base before
+  branch creation, before commit and before PR. GraphQL `createCommitOnBranch`
+  uses expectedHeadOid, only approved README additions, no deletions. Read back
+  exact one-parent commit, verified valid signature, exact changed paths and
+  exact Git blob SHAs before opening a draft PR. Unverified/unsigned commit or
+  race leaves the isolated branch on HOLD, never creates a PR. A failed/ambiguous
+  branch/commit/PR response can leave durable remote state; report and inspect,
+  do not retry or delete automatically. No atomic cross-ref/PR transaction is
+  claimed; a base or contributor can change immediately after rechecks, and
+  humans must still review exact HEAD/base and CI before normal merge. Normal
+  user-approved merged branch cleanup permits subsequent updates. Deterministic
+  GitHub Actions automation is not a named AI agent; no invented agent labels.
+
+## Permission and rollout gate (not enabled)
+
+Official GitHub [REST pull API](https://docs.github.com/en/rest/pulls/pulls),
+[GraphQL createCommitOnBranch](https://docs.github.com/en/graphql/reference/commits#createcommitonbranch),
+[Actions repository settings](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository),
+and [GITHUB_TOKEN behavior](https://docs.github.com/en/actions/concepts/security/github_token)
+were checked on 2026-12-30. The REST header pins `2022-11-28` (official
+[version support](https://docs.github.com/en/rest/about-the-rest-api/api-versions)
+through March 10, 2028). GraphQL signs commits if supported; the actual
+readback must confirm verified valid, otherwise HOLD. A GitHub token-generated
+pull request can leave ordinary `pull_request` CI in approval-required state;
+write-access human approval is separately required. No unattended CI/merge or
+credential workaround is promised. GitHub repository setting **Allow GitHub
+Actions to create and approve pull requests** was observed false for all eight
+below via the owner-authorized read-only workflow permissions endpoint. No
+setting was changed. Enabling it is a consequential permission and requires
+individual owner approval. Public hosted standard runner usage only; no
+private repo rollout or paid service. A central `workflow_call` has no trigger
+on its own; explicit caller pin/permission/marker adoption via ordinary PR is
+separate. Central token permissions limited to `contents` and `pull-requests`
+write because these are necessary for the opted-in writer. Preview mode has no
+write calls but uses the same permission declaration; use the offline verifier
+without credentials for read-only evaluation.
+
+Proposed first pilot **Phi Calculator**, because this exact missing contributor
+is a genuine positive case, no historic contributor prose is rewritten. After
+independent canonical review and merge, seek separate approval for one ordinary
+consumer adoption PR (add section and empty markers, immutable central SHA
+caller), narrow repository writer permission, and one actual hosted test/CI
+approval only. Before activation verify latest base, no overlapping PR and
+actual no-cost scope. Proposed caller (replace `REVIEWED_CENTRAL_SHA` with a
+40-character verified commit from the separately reviewed merge; example only):
+
+```yaml
+name: Refresh README contributors
+on:
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+jobs:
+  propose:
+    uses: altsun/agent-ops/.github/workflows/contributors-readme.yml@REVIEWED_CENTRAL_SHA
+    with:
+      write_pr: true
+```
+
+The initial central candidate has no consumer, trigger, permission mutation or
+release workflow change. A caller exists only after a separately approved merge.
+After pilot actual acceptance, review whether to expand one repository at a time.
+No auto-CD, Vercel/Pages setting change, release/tag, manual scanner or force.
+
+## Actual read-only public rollout preview (not a hosted run)
+
+Public owner list 35 repositories matched public profile count, 2 archived.
+Known maintained/fork-specific candidates inspected using the exact owner REST
+closed PR census and selected README files only; archived/unmanaged upstream
+fork branches and private records not inspected. Eight repositories contain
+external merged author account IDs. A second read yielded complete page lengths
+AO 100+84 (one additional owner merge), CV 41, ForkLens 31, MR 81, MT 100+9
+(one additional owner merge), Relationships 100+38, Phi 20, Dependency 6.
+Actual public next-link shape used exact numeric repository endpoint. Public
+historical review matched the linked PR number and login to immutable ID.
+Read-only receipt `public-rollout-preview.json` preserves exact pinned commit,
+original/adopted/generated SHA-256, acknowledged public IDs and added lines.
+Actual in-memory marker-only proposal on all 11 READMEs preserved every byte
+of prior content; generated diff removed zero lines. Only these three repos
+would receive additions after empty marker adoption:
+
+| Repository | Branch | External authors | Expected first proposal |
+|---|---|---:|---|
+| Agent Ops | main | 1 | no-op |
+| CV Studio | main | 4 | Yheo-Nr1 #32 in EN and VI |
+| ForkLens | main | 3 | no-op |
+| Manga Reader | main | 2 | no-op EN and VI |
+| Manga Translator | fork-main | 3 | ziYou-cc #117 in fork EN and VI |
+| Relationships | main | 3 | no-op |
+| Phi Calculator | main | 1 | hamitarsln #24 |
+| Dependency Updater | main | 1 | no-op (anushkasingh-commits #5 already recognized) |
+
+The preview was run against historical V1 before independent review and is
+retained unchanged as a dated public source observation, not V2 live proof,
+hosted CI, current state, token permission, verified GraphQL signature or actual
+writer. Corrected V2 preserves rendering but additionally validates pagination,
+file census and uniform line endings; these must be checked again at the pilot.
+Do not run live API collection in ordinary verification. To reproduce from
+separately authorized exact pinned source bytes, compare the stored original
+SHA-256, insert the three markers before the next same-level heading/at section
+end (Phi has no section, append English Contributors section), preserving all
+source bytes, and invoke the embedded `acknowledged`, `prior_generated`,
+`render`, `update` functions with the reviewed merged-author ID map.
+
+## Formal verification
+
+Risk L3: permissioned Git branch/PR mutation, concurrent stale source and
+contributor identity preservation. Specification: no write unless known
+scope, complete/deduplicated contributor census, existing opted-in marker/tree,
+changed bytes, explicit writer mode, branch absence and exact fresh base.
+The only permissible write sequence is new owned branch -> one expected-head
+commit -> verified exact readback -> draft PR. A failed readback or race never
+opens the PR. The model's independent 8-bit truth table derives the expected
+status and write count from literal necessary prerequisites; reachability is
+witnessed by distinct no-op, preview, full proposal and refused states. Actual
+embedded YAML script is compiled and exercised against a deterministic offline
+REST/GraphQL transport fixture, not an alternative copied decision algorithm.
+
+```sh
+python -I -B verification/contributors-readme/check.py
+python -I -B -O verification/contributors-readme/check.py
+```
+
+Historical V1 native and WSL normal/optimized evidence: 256 worlds, FP/FN 0,
+6 source mutants, before independent Astra BLOCK on terminal Link contradictions
+and duplicated non-README filenames/rename ambiguity. V2 corrects those actual
+source findings and also rejects mixed line endings. Exact V2 native Windows
+and WSL normal/optimized each: 256 worlds, FP/FN 0 for PR classification,
+243 HOLD, 8 NO_CHANGE, 4 PREVIEW, 1 PR_CREATED; two worlds reached writes (one
+signed, one signature HOLD). Prior 16 reason-specific fault/partial-write,
+3 caller-, 3 marker-, 6 historical ID-, 3 prior ID- controls and positive
+witnesses preserved. New 12 pagination negatives, 5 file/rename negatives,
+1 mixed-line-ending negative, known short+next and non-README rename positives,
+5 new actual source omission mutants (11 total). Native 0.283/0.268 s; WSL
+0.471/0.393 s, all exit 0; native YAML parse passed. Final targeted ordinary
+pytest wrapper passed 1 test in 6.41 s and verified both exact modes against
+retained receipts; targeted test and embedded/proof F/E9 Ruff passed.
+Initial synthetic reversed-marker
+fixture accidentally recreated original valid bytes; corrected literal reversal
+and reran rather than count a failed assertion as proof. Evidence file records
+machine results; ordinary existing full suite/hosted writer/approval-required
+CI/real signature acceptance NOT RUN. Synthetic model does not establish
+external service correctness, complete future visibility, user humanity,
+cryptographic security or a cross-ref atomic transaction. No production,
+paid API, credential access, actual GitHub write, PR or hosted run occurred.
