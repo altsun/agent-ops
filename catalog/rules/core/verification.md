@@ -106,10 +106,10 @@
   its scope and rationale; never report missing evidence as PASS or override
   mandatory protections, privacy, cost or production constraints.
 - Screenshot evidence supplements, never replaces, applicable tests, formal
-  verification or independent review. Mana, DeepSeek (or the responsible agent)
-  and the independent reviewer MUST check the relevant paired evidence or
-  documented non-visible accessibility exception, exact revisions, conditions,
-  visible change and limitations before recommending merge.
+  verification or independent review. The responsible agent and the independent
+  reviewer MUST check the relevant paired evidence or documented non-visible
+  accessibility exception, exact revisions, conditions, visible change and
+  limitations before recommending merge.
 
 ## Verification evidence reuse and deduplication
 
@@ -136,14 +136,21 @@
 
 - Every agent-managed PR MUST have an independent reviewer before a merge
   recommendation or merge, at the applicable risk level. The reviewer must not
-  be the patch author. Use the model designated by the owner or governing
-  policy for that scope: currently `gpt-6.2-astra` for Mana and `deepseek-flash`
-  for DeepSeek. When DeepSeek creates a PR it MUST also call an independent
-  reviewer that uses `deepseek-flash` and the same review comment template as
-  Mana's independent reviewer. If the designated model or independent review is
-  unavailable, stop and report the blocker; never silently substitute a
-  different model or self-review. An exception requires explicit owner approval
-  where the governing policy permits it.
+  be the patch author. Use the reviewer model designated by the owner or
+  governing policy for the creating agent, identified by its stable
+  `agent:<slug>` attribution, in the Reviewer designations section generated
+  from `catalog/agents.yaml`. An agent not listed there uses the designated
+  default reviewer model. If no reviewer model is designated for that agent,
+  the designated model is unavailable, or independent review is unavailable,
+  stop and report the blocker; never silently substitute a different model or
+  self-review. An exception requires explicit owner approval where the
+  governing policy permits it.
+- Independence means a separate reviewer run that did not author or edit the
+  patch and has its own context the author cannot steer. The reviewer must
+  inspect the full current patch, evidence and callers itself. A separate
+  invocation using the same model family as the author is permitted when the
+  governing policy designates that model for the role; record the observed
+  reviewer model ID. Author restatement or self-review never qualifies.
 - Verify the full current PR HEAD SHA, base SHA, changed paths and relevant
   callers, dependencies and assumptions before reviewing. Map the risk level,
   affected invariants and source scope to versioned evidence. Check applicable
@@ -171,10 +178,10 @@
   protections or owner authority, and grants no new execution or write rights.
 
 Review comment template (English; use exact values; omit nothing required by
-scope). Mana, DeepSeek (or the responsible agent) and the independent reviewer
-use the same format. Identify the actual reviewer and observed model ID; write
-`unknown` if the model is not observed. Author/self-review is not independent
-review and cannot satisfy the independent reviewer requirement above.
+scope). The responsible agent and the independent reviewer use the same format.
+Identify the actual reviewer and observed model ID; write `unknown` if the
+model is not observed. Author/self-review is not independent review and cannot
+satisfy the independent reviewer requirement above.
 
 Use one numbered item for EACH finding, beginning with its colored severity
 circle and explicit priority before the finding title. Use these pairs

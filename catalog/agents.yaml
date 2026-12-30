@@ -1,0 +1,13 @@
+# Independent reviewer designations for agent-managed pull requests.
+# This catalog source is the single source of truth: adding an agent requires
+# one entry below; the shared verification rule stays unchanged.
+schema_version: 1
+default:
+  reviewer_model: gpt-6.2-astra
+agents:
+  mana:
+    display_name: Mana
+    reviewer_model: gpt-6.2-astra
+  deepseek:
+    display_name: DeepSeek
+    reviewer_model: deepseek-flash

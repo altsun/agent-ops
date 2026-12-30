@@ -73,6 +73,25 @@ distributed configuration, not proof that the agent read or invoked a skill.
 Model policy labels in `config/model-policies.yaml` are preferences only. No model
 selection or effort control is performed.
 
+## Agent reviewer designations
+
+`catalog/agents.yaml` is the catalog-owned registry of independent reviewer
+models. Each agent is keyed by its stable public slug, the same slug used in the
+`agent:<slug>` attribution. A `default.reviewer_model` covers agents that have no
+entry. A model of `null` is an explicit fail-closed designation: the policy
+requires the agent to stop and report the blocker instead of substituting a model
+or self-reviewing. Adding an agent is one registry entry; the shared
+`core/verification` rule does not list agent names or model IDs.
+
+When `core/verification` is selected, resolution renders the validated registry
+as a `## Reviewer designations` section of the managed `AGENTS.md`, so consumers
+see the designations without needing this catalog checkout. The section is part
+of the content hash, lock, snapshot and rollback. The registry is validated
+strictly: unknown keys, invalid slugs, display names or model IDs, and missing
+required fields are rejected. Older catalogs whose policy never referenced
+designations still resolve; a catalog whose policy references the section but
+omits the registry is rejected. Per-project overrides are not supported.
+
 ## Manual-only CodeRabbit verifier (opt-in prototype)
 
 Four repositories adopted the same verifier at `verification/coderabbit/check_policy.py`
