@@ -1,0 +1,46 @@
+{
+  "base": "2651b5e5a634947c759a4534d78b4f9a7813f5cb",
+  "prior_tree": "a8746ac77884e428d4d69ba69ff283d23291c3ca",
+  "native": {
+    "os": "Windows",
+    "python": "3.12.0",
+    "commands": [
+      "python -B verification/grok-rule-compat/check.py",
+      "python -O -B verification/grok-rule-compat/check.py"
+    ],
+    "exit": [
+      0,
+      0
+    ]
+  },
+  "wsl": {
+    "os": "Linux WSL",
+    "python": "3.10.12",
+    "commands": [
+      "python3 -B verification/grok-rule-compat/check.py",
+      "python3 -O -B verification/grok-rule-compat/check.py"
+    ],
+    "exit": [
+      0,
+      0
+    ]
+  },
+  "receipt": {
+    "FN": 0,
+    "FP": 0,
+    "cli_negative": 1,
+    "cli_positive": 1,
+    "mismatches": 0,
+    "mutants_killed": 9,
+    "negative_controls": 38,
+    "runtime_discovery": "NOT_RUN",
+    "source_sha": "sha256:b1edf8b24d5aae0badb388a41bb44fa340599286a35c075ddc22f68e6fc6ebfd",
+    "survivors": 0,
+    "topology_worlds": 16,
+    "worlds": 34
+  },
+  "source_sha_kind": "catalog-style canonical JSON fingerprint of source text (not raw file SHA256)",
+  "actual_vendor_runtime": false,
+  "actual_distribution": false,
+  "hosted_ci": "NOT_RUN"
+}
