@@ -1552,9 +1552,14 @@ class FakeGitHubHandler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def _body(self) -> bytes:
+    def _body(self, *, max_bytes: int | None = None) -> bytes:
         length = int(self.headers.get("Content-Length", "0"))
-        return self.rfile.read(length)
+        if max_bytes is not None:
+            require(0 <= length <= max_bytes, "synthetic_upload_length")
+        data = self.rfile.read(length)
+        if max_bytes is not None:
+            require(len(data) == length, "synthetic_upload_truncated")
+        return data
 
     def _link(self, parsed, page, pages, state):
         if page + 1 not in pages:
@@ -1659,6 +1664,9 @@ class FakeGitHubHandler(http.server.BaseHTTPRequestHandler):
             self._send(201, release)
             return
         if re.fullmatch(r"/repos/altsun/agent-ops/releases/[0-9]+/assets", parsed.path):
+            # A valid synthetic POST is fully framed before any response, including
+            # early 404/422. Otherwise the HTTP/1.1 mock can close with unread bytes.
+            data = self._body(max_bytes=1024 * 1024)
             release_id = int(parsed.path.split("/")[-2])
             query = urllib.parse.parse_qs(parsed.query)
             name = query.get("name", [""])[0]
@@ -1671,7 +1679,6 @@ class FakeGitHubHandler(http.server.BaseHTTPRequestHandler):
             if any(asset["name"] == name for asset in release["assets"]):
                 self._send(422, {"message": "asset exists"})
                 return
-            data = self._body()
             release["assets"].append(
                 {"name": name, "size": len(data), "digest": "sha256:" + _sha(data), "state": "uploaded"}
             )
@@ -2373,8 +2380,12 @@ def check_regression_mutants(controls: dict[str, int], root: Path) -> dict[str, 
         try:
             identity_mutant.publish_release(client, plan, asset_dir)
         except identity_mutant.PublicationError as error:
-            require(error.reason == "api_http_404", "identity mutant expected wrong draft upload")
-            require(len(fake.state.writes()) == 2, "identity mutant attempted wrong draft write")
+            require(error.reason == "api_http_404",
+                    f"identity mutant expected wrong draft upload, observed {error.reason}")
+            require(fake.state.writes() == [
+                ("POST", "/repos/altsun/agent-ops/releases"),
+                ("POST", "/repos/altsun/agent-ops/releases/1/assets"),
+            ], "identity mutant attempted wrong draft write")
         else:
             raise VerificationError("identity mutant unexpected success")
     reports.append({"name": "release-identity", "killed": True})

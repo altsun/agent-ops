@@ -49,3 +49,22 @@ def test_github_releases_offline_verification_models_controls_and_evidence(tmp_p
     assert evidence["regression_mutants"]["mutants_survived"] == 0
     assert evidence["controls"]["positive"] > 0
     assert evidence["controls"]["negative"] > 0
+
+
+def test_github_releases_synthetic_upload_framing():
+    result = subprocess.run(
+        [
+            sys.executable, "-I", "-B",
+            str(ROOT / "verification/github-releases/check-upload-framing.py"),
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "9 literal worlds FP=0 FN=0; 4 invalid length controls" in result.stdout
+    assert "2/2 source mutants" in result.stdout
+    assert "8/8 loopback exact 404, two POSTs, no PATCH" in result.stdout
+    assert result.stderr == ""
