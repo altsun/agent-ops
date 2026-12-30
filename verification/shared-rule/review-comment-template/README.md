@@ -1,5 +1,47 @@
 # Review comment format — canonical policy preview
 
+## Revision 2 — DeepSeek designated reviewer (current)
+
+Risk L1: policy documentation and human-facing comment formatting only; no
+software behavior, UI, scanner, automation, review invocation, review authority
+or merge gate changes. The source is Agent Ops main
+`4fcc290ab8b2c1f1b3a458ff846e52cfa75b5cf7`, canonical verification-rule Git blob
+`208ee89e89538c47176f032c5b108a4cda7c667a`. The replacement is restricted to
+three documented policy-text edits: the screenshot-evidence responsibility
+sentence names DeepSeek next to Mana; the designated-model bullet names
+`deepseek-flash` for DeepSeek and requires an independent reviewer when
+DeepSeek creates a PR, using the same review comment template as Mana's
+independent reviewer; and the template introduction names DeepSeek next to
+Mana. Reversing exactly those three edits must recover the prior canonical Git
+blob; all other policy bytes, including the formatted template, screenshot
+rules and contributor HOLD handoff, are unchanged.
+
+The offline checker retains the literal severity legend, template fields,
+format matrix and unchanged-policy statements of revision 1. It adds three
+literal policy checks (`deepseek-model`, `deepseek-reviewer`,
+`deepseek-shared-format`) and three actual-source mutations for them, and
+reconstitutes the prior blob by reversing only the documented DeepSeek edits.
+
+Executed on Windows Python 3.12.0 against the working tree:
+
+- `python -I -B verification/shared-rule/review-comment-template/check.py`
+  exit 0: 560 worlds, 4 admitted controls, FP/FN 0/0, 20/20 intended
+  source-mutant refusals (17 format/history plus 3 DeepSeek).
+- `python -I -B -O verification/shared-rule/review-comment-template/check.py`
+  exit 0 with JSON output byte-identical to normal mode, SHA-256
+  `86acab375236170d2e8b56de148549fea867ba265d6a4389dc9dd57693c25cd7`; the
+  current output is in `receipt.windows.deepseek-reviewer.json`.
+- `python -m ruff check` and `python -m ruff format --check` on `check.py`
+  exit 0.
+
+Limits: this remains a bounded source-text and format check. It does not prove
+that any DeepSeek or other reviewer is independent, invoked `deepseek-flash`,
+followed the template, produced adequate findings, or that any comment was
+posted. It grants no execution, review, merge or deployment authority. The
+revision-1 proof and `receipt.windows.json` below remain historical.
+
+## Revision 1 — message format and severity circles (historical)
+
 Risk L1: policy documentation and human-facing comment formatting only; no
 software behavior, UI, scanner, automation, review authority or merge gate
 changes. The source is Agent Ops main
@@ -49,7 +91,8 @@ Windows Python 3.12.0, Ruff 0.17.8 already installed; no new dependencies.
 - `python -I -B -O verification/shared-rule/review-comment-template/check.py`
   exit 0; identical output to normal mode. Explicit checks are retained when
   assertions are optimized out. Compare the JSON output with
-  `receipt.windows.json`.
+  `receipt.windows.json` (historical revision-1 output; the current checker
+  emits `receipt.windows.deepseek-reviewer.json`).
 - `python verification/shared-rule/check.py` exit 0, existing 64 membership
   worlds, three mutation checks (21/15/35 counterexamples), 12 profile cases
   and missing-registration control. Existing checker unmodified; scoped

@@ -8,18 +8,51 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 RULE = ROOT / "catalog/rules/core/verification.md"
-BASE = "06dbf42369d21fee2977f19682443a79553a5c4e"
-OLD_BLOB = "046dd48a645793299cc22b12fe3aa70aaf0835be"
+BASE = "4fcc290ab8b2c1f1b3a458ff846e52cfa75b5cf7"
+OLD_BLOB = "208ee89e89538c47176f032c5b108a4cda7c667a"
 BEGIN = "Review comment template ("
 END = "\n\n## Merge gate (fail closed)"
-OLD = """Review comment template (use exact values; omit nothing required by scope):
+# Candidate DeepSeek-revision text -> exact prior base text it replaces.
+REVERSE = (
+    (
+        """  verification or independent review. Mana, DeepSeek (or the responsible agent)
+  and the independent reviewer MUST check the relevant paired evidence or
+  documented non-visible accessibility exception, exact revisions, conditions,
+  visible change and limitations before recommending merge.""",
+        """  verification or independent review. Mana (or the responsible agent) and the
+  independent reviewer MUST check the relevant paired evidence or documented
+  non-visible accessibility exception, exact revisions, conditions, visible
+  change and limitations before recommending merge.""",
+    ),
+    (
+        """  be the patch author. Use the model designated by the owner or governing
+  policy for that scope: currently `gpt-6.2-astra` for Mana and `deepseek-flash`
+  for DeepSeek. When DeepSeek creates a PR it MUST also call an independent
+  reviewer that uses `deepseek-flash` and the same review comment template as
+  Mana's independent reviewer. If the designated model or independent review is
+  unavailable, stop and report the blocker; never silently substitute a
+  different model or self-review. An exception requires explicit owner approval
+  where the governing policy permits it.""",
+        """  be the patch author. Use the model designated by the owner or governing
+  policy for that scope (currently `gpt-6.2-astra` for Mana). If the designated
+  model or independent review is unavailable, stop and report the blocker;
+  never silently substitute a different model or self-review. An exception
+  requires explicit owner approval where the governing policy permits it.""",
+    ),
+    (
+        """Review comment template (English; use exact values; omit nothing required by
+scope). Mana, DeepSeek (or the responsible agent) and the independent reviewer
+use the same format. Identify the actual reviewer and observed model ID; write
+`unknown` if the model is not observed. Author/self-review is not independent
+review and cannot satisfy the independent reviewer requirement above.""",
+        """Review comment template (English; use exact values; omit nothing required by
+scope). Mana (or the responsible agent) and the independent reviewer use the
+same format. Identify the actual reviewer and observed model ID; write
+`unknown` if the model is not observed. Author/self-review is not independent
+review and cannot satisfy the independent reviewer requirement above.""",
+    ),
+)
 
-- Reviewer identity/model and independence:
-- PR / full HEAD SHA / reviewed base SHA / risk level:
-- Reviewed paths, affected invariants, dependencies and assumptions:
-- Versioned evidence paths, commands/results, oracle, controls and limits:
-- Findings (severity, location, trigger, impact) / unresolved or NOT RUN:
-- Verdict: APPROVE (named scope) or BLOCK (reason); remaining merge HOLD:"""
 
 # Independently transcribed literal expectations from the requested format.
 EXPECTED_LEGEND = (
@@ -56,10 +89,6 @@ def split_rule(text):
 
 def verify_source(text):
     before, section, after = split_rule(text)
-    # Text outside the replaced block must reconstitute the old canonical Git blob.
-    baseline = (before + OLD + after).encode("utf-8")
-    old_blob = hashlib.sha1(f"blob {len(baseline)}\0".encode("ascii") + baseline).hexdigest()
-    require(old_blob == OLD_BLOB, "historical-policy-drift")
 
     legend = tuple(re.findall(r"^- . P[0-3] — .+$", section, flags=re.MULTILINE))
     require(legend == EXPECTED_LEGEND, "severity-legend")
@@ -98,6 +127,28 @@ def verify_source(text):
         and "neither overall security PASS nor merge or deploy" in section,
         "remaining-authority",
     )
+
+    flat_before = " ".join(before.split())
+    flat_section = " ".join(section.split())
+    require("`deepseek-flash` for DeepSeek" in flat_before, "deepseek-model")
+    require(
+        "When DeepSeek creates a PR it MUST also call an independent reviewer" in flat_before,
+        "deepseek-reviewer",
+    )
+    require(
+        "Mana, DeepSeek (or the responsible agent) and the independent reviewer use the same format"
+        in flat_section,
+        "deepseek-shared-format",
+    )
+    # Reverse only the documented DeepSeek text edits; the result must
+    # reconstitute the prior canonical Git blob exactly.
+    reconstructed = text
+    for new, old in REVERSE:
+        require(reconstructed.count(new) == 1, "historical-policy-drift")
+        reconstructed = reconstructed.replace(new, old, 1)
+    baseline = reconstructed.encode("utf-8")
+    old_blob = hashlib.sha1(f"blob {len(baseline)}\0".encode("ascii") + baseline).hexdigest()
+    require(old_blob == OLD_BLOB, "historical-policy-drift")
 
 
 def model_finding(icon, priority, facts):
@@ -170,6 +221,21 @@ def main():
             "historical-policy-drift",
             "A mixed patch with any visible change still needs",
             "A mixed patch with any visible change never needs",
+        ),
+        (
+            "deepseek-model",
+            "`deepseek-flash`\n  for DeepSeek",
+            "`deepseek-flash`\n  for another agent",
+        ),
+        (
+            "deepseek-reviewer",
+            "When DeepSeek creates a PR it MUST also call an independent",
+            "When DeepSeek creates a PR it may also call an independent",
+        ),
+        (
+            "deepseek-shared-format",
+            "use the same format.",
+            "use a different format.",
         ),
     )
     killed = []

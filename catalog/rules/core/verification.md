@@ -106,10 +106,10 @@
   its scope and rationale; never report missing evidence as PASS or override
   mandatory protections, privacy, cost or production constraints.
 - Screenshot evidence supplements, never replaces, applicable tests, formal
-  verification or independent review. Mana (or the responsible agent) and the
-  independent reviewer MUST check the relevant paired evidence or documented
-  non-visible accessibility exception, exact revisions, conditions, visible
-  change and limitations before recommending merge.
+  verification or independent review. Mana, DeepSeek (or the responsible agent)
+  and the independent reviewer MUST check the relevant paired evidence or
+  documented non-visible accessibility exception, exact revisions, conditions,
+  visible change and limitations before recommending merge.
 
 ## Verification evidence reuse and deduplication
 
@@ -137,10 +137,13 @@
 - Every agent-managed PR MUST have an independent reviewer before a merge
   recommendation or merge, at the applicable risk level. The reviewer must not
   be the patch author. Use the model designated by the owner or governing
-  policy for that scope (currently `gpt-6.2-astra` for Mana). If the designated
-  model or independent review is unavailable, stop and report the blocker;
-  never silently substitute a different model or self-review. An exception
-  requires explicit owner approval where the governing policy permits it.
+  policy for that scope: currently `gpt-6.2-astra` for Mana and `deepseek-flash`
+  for DeepSeek. When DeepSeek creates a PR it MUST also call an independent
+  reviewer that uses `deepseek-flash` and the same review comment template as
+  Mana's independent reviewer. If the designated model or independent review is
+  unavailable, stop and report the blocker; never silently substitute a
+  different model or self-review. An exception requires explicit owner approval
+  where the governing policy permits it.
 - Verify the full current PR HEAD SHA, base SHA, changed paths and relevant
   callers, dependencies and assumptions before reviewing. Map the risk level,
   affected invariants and source scope to versioned evidence. Check applicable
@@ -168,8 +171,8 @@
   protections or owner authority, and grants no new execution or write rights.
 
 Review comment template (English; use exact values; omit nothing required by
-scope). Mana (or the responsible agent) and the independent reviewer use the
-same format. Identify the actual reviewer and observed model ID; write
+scope). Mana, DeepSeek (or the responsible agent) and the independent reviewer
+use the same format. Identify the actual reviewer and observed model ID; write
 `unknown` if the model is not observed. Author/self-review is not independent
 review and cannot satisfy the independent reviewer requirement above.
 
