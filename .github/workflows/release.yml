@@ -1,0 +1,120 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+# Default read-only; only the single release job receives write access to
+# contents (for the GitHub Release) plus actions:read (for tag-CI evidence).
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.repository == 'altsun/agent-ops' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && vars.AGENT_OPS_RELEASE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Require exact tag push context before checkout
+        shell: bash
+        env:
+          RELEASE_ENABLED: ${{ vars.AGENT_OPS_RELEASE_ENABLED }}
+        run: |
+          set -euo pipefail
+          [ "${RELEASE_ENABLED-}" = 'true' ]
+          [ "${GITHUB_REPOSITORY-}" = 'altsun/agent-ops' ]
+          [ "${GITHUB_EVENT_NAME-}" = 'push' ]
+          [ "${GITHUB_REF_NAME-}" = "${GITHUB_REF#refs/tags/}" ]
+          case "${GITHUB_REF-}" in
+            refs/tags/v*) ;;
+            *) exit 1 ;;
+          esac
+          case "${GITHUB_REF_NAME-}" in
+            *[!A-Za-z0-9._-]*|'') exit 1 ;;
+          esac
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - name: Wait for exact tag CI and record evidence
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          python3 -B scripts/fetch_ci_evidence.py \
+            --repository "$REPOSITORY" \
+            --tag "$TAG" \
+            --commit "$COMMIT" \
+            --timeout-seconds 1200 \
+            --poll-seconds 15 \
+            --output "$RUNNER_TEMP/ci-evidence.json"
+      - name: Materialize trusted provenance inputs from repository variables
+        shell: bash
+        env:
+          RELEASE_ALLOWED_SIGNERS_B64: ${{ vars.RELEASE_ALLOWED_SIGNERS_B64 }}
+          RELEASE_PROVENANCE_RECORD_B64: ${{ vars.RELEASE_PROVENANCE_RECORD_B64 }}
+        run: |
+          set -euo pipefail
+          python3 -B scripts/prepare_provenance_inputs.py --output-dir "$RUNNER_TEMP"
+      - name: Run offline release formal verification and write evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B verification/github-releases/check.py --evidence-out "$RUNNER_TEMP/evidence.json"
+      - name: Export exact source archive for provenance
+        shell: bash
+        env:
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          archive_path="$RUNNER_TEMP/source.tar"
+          (
+            for name in "${!GIT_@}"; do unset "$name"; done
+            export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+            export GIT_NO_REPLACE_OBJECTS=1 GIT_ALLOW_PROTOCOL='' GIT_NO_LAZY_FETCH=1
+            export GIT_TERMINAL_PROMPT=0 GIT_ATTR_NOSYSTEM=1
+            git archive --format=tar --output="$archive_path" "$COMMIT"
+          )
+      - name: Verify CI, provenance and allowlisted package (fail closed)
+        shell: bash
+        env:
+          REPOSITORY: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          python3 -B scripts/release_gate.py \
+            --repo-root "$GITHUB_WORKSPACE" \
+            --repository "$REPOSITORY" \
+            --tag "$TAG" \
+            --commit "$COMMIT" \
+            --ci-evidence "$RUNNER_TEMP/ci-evidence.json" \
+            --expected "$RUNNER_TEMP/provenance.json" \
+            --signers "$RUNNER_TEMP/allowed_signers" \
+            --archive "$RUNNER_TEMP/source.tar" \
+            --evidence "$RUNNER_TEMP/evidence.json" \
+            --output-dir "$GITHUB_WORKSPACE/dist/release"
+      - name: Publish GitHub Release idempotently
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          python3 -B scripts/release_publication.py \
+            --repository "$REPOSITORY" \
+            --plan dist/release/release-plan.json \
+            --asset-dir dist/release
