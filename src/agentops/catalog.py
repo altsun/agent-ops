@@ -20,6 +20,10 @@ END = "<!-- agentops:end -->"
 LOCK = ".agentops.lock.json"
 CODERABBIT_VERIFIER = "verification/coderabbit/check_policy.py"
 IDENTIFIER = re.compile(r"[a-z0-9][a-z0-9_-]*(?:/[a-z0-9][a-z0-9_-]*)*\Z")
+AGENT_SLUG = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}\Z")
+REVIEWER_MODEL = re.compile(r"[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?\Z")
+AGENT_DISPLAY_NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9 ._-]{0,62}[A-Za-z0-9])?\Z")
+REVIEWER_SECTION = "## Reviewer designations"
 
 
 def fingerprint(value: Any) -> str:
@@ -49,6 +53,68 @@ def read_yaml(path: Path) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ValueError("invalid_configuration")
     return value
+
+
+def _reviewer_model(value: Any) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not REVIEWER_MODEL.fullmatch(value):
+        raise ValueError("invalid_reviewer_model")
+    return value
+
+
+def read_agent_registry(source: Path) -> dict[str, Any]:
+    """Read the bounded agent-to-reviewer model registry from the catalog source."""
+    data = read_yaml(safe_path(source, "catalog/agents.yaml"))
+    if set(data) - {"schema_version", "default", "agents"} or data.get("schema_version") != 1:
+        raise ValueError("invalid_agent_registry")
+    default = data.get("default")
+    default_model = None
+    if default is not None:
+        if not isinstance(default, dict) or set(default) != {"reviewer_model"}:
+            raise ValueError("invalid_agent_registry")
+        default_model = _reviewer_model(default["reviewer_model"])
+    agents_raw = data.get("agents")
+    if not isinstance(agents_raw, dict):
+        raise ValueError("invalid_agent_registry")
+    agents: dict[str, dict[str, str | None]] = {}
+    for slug, entry in agents_raw.items():
+        if not isinstance(slug, str) or not AGENT_SLUG.fullmatch(slug):
+            raise ValueError("invalid_agent_slug")
+        if not isinstance(entry, dict) or set(entry) != {"display_name", "reviewer_model"}:
+            raise ValueError("invalid_agent_entry")
+        display_name = entry["display_name"]
+        if not isinstance(display_name, str) or not AGENT_DISPLAY_NAME.fullmatch(display_name):
+            raise ValueError("invalid_agent_display_name")
+        agents[slug] = {
+            "display_name": display_name,
+            "reviewer_model": _reviewer_model(entry["reviewer_model"]),
+        }
+    return {"default_model": default_model, "agents": agents}
+
+
+def render_reviewer_designations(registry: dict[str, Any]) -> str:
+    """Render the registry as the managed, agent-neutral designation section."""
+    lines = [
+        REVIEWER_SECTION,
+        "",
+        "Generated from `catalog/agents.yaml`; edit that source, not this section.",
+        "Use the creating agent's stable `agent:<slug>` attribution as the key.",
+        "",
+    ]
+    default_model = registry["default_model"]
+    if default_model:
+        lines.append(f"- Default for agents without an entry: `{default_model}`.")
+    else:
+        lines.append(
+            "- Default for agents without an entry: none — stop and report the blocker."
+        )
+    for slug in sorted(registry["agents"]):
+        entry = registry["agents"][slug]
+        model = entry["reviewer_model"]
+        target = f"`{model}`" if model else "none — stop and report the blocker"
+        lines.append(f"- `{slug}` ({entry['display_name']}): reviewer model {target}.")
+    return "\n".join(lines) + "\n"
 
 
 def atomic_text(path: Path, content: str) -> None:
@@ -126,6 +192,16 @@ def resolve(source: Path, project: Path, allow_dirty: bool = False,
     for name in rules:
         path = safe_path(source, f"catalog/rules/{name}.md")
         content.append(path.read_text(encoding="utf-8").rstrip() + "\n")
+    if "core/verification" in rules:
+        registry_path = safe_path(source, "catalog/agents.yaml")
+        if registry_path.exists():
+            content.append(render_reviewer_designations(read_agent_registry(source)))
+        else:
+            rule_text = safe_path(source, "catalog/rules/core/verification.md").read_text(
+                encoding="utf-8"
+            )
+            if "Reviewer designations" in rule_text:
+                raise ValueError("missing_agent_registry")
     context = manifest.get("context", {})
     if set(context) - {"project_files"}:
         raise ValueError("unknown_context_key")

@@ -1,3 +1,4 @@
+import copy
 import json
 import os
 import runpy
@@ -6,6 +7,7 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
+import yaml
 
 from agentops.catalog import (
     config_status,
@@ -176,6 +178,120 @@ def test_shared_verification_rule_distribution(catalog, profile):
     distribute(project, first, dry_run=False)
     assert (project / "AGENTS.md").read_text(encoding="utf-8").count(rule) == 1
     assert config_status(project)["status"] == "synced"
+
+
+def test_agent_reviewer_designations_are_generated_from_registry(catalog):
+    source, project = catalog
+    registry = read_yaml(source / "catalog/agents.yaml")
+    rule = (source / "catalog/rules/core/verification.md").read_text(encoding="utf-8")
+    resolved = resolve(source, project)
+    agents_md = resolved["files"]["AGENTS.md"]
+    assert agents_md.count("## Reviewer designations") == 1
+    assert "- Default for agents without an entry: `gpt-6.2-astra`." in agents_md
+    assert "- `mana` (Mana): reviewer model `gpt-6.2-astra`." in agents_md
+    assert "- `deepseek` (DeepSeek): reviewer model `deepseek-flash`." in agents_md
+    # The shared policy stays agent-neutral: designations live only in the registry
+    # and the generated block, never in the rule prose itself.
+    for entry in registry["agents"].values():
+        assert entry["display_name"] not in rule
+        assert entry["reviewer_model"] not in rule
+    assert registry["default"]["reviewer_model"] not in rule
+    manifest = project / ".agentops.yaml"
+    manifest.write_text(
+        manifest.read_text(encoding="utf-8") + "rules:\n  exclude: [core/verification]\n",
+        encoding="utf-8",
+    )
+    excluded = resolve(source, project)
+    assert "## Reviewer designations" not in excluded["files"]["AGENTS.md"]
+
+
+def test_agent_registry_extension_and_fail_closed(catalog):
+    source, project = catalog
+    registry_path = source / "catalog/agents.yaml"
+    base = read_yaml(registry_path)
+    first = resolve(source, project)
+    extended = copy.deepcopy(base)
+    extended["agents"]["synthetic-agent"] = {
+        "display_name": "Synthetic Agent",
+        "reviewer_model": "synthetic-reviewer",
+    }
+    registry_path.write_text(yaml.safe_dump(extended, sort_keys=False), encoding="utf-8")
+    resolved = resolve(source, project, allow_dirty=True)
+    agents_md = resolved["files"]["AGENTS.md"]
+    # One registry entry is enough: no policy or checker change is needed.
+    assert (
+        "- `synthetic-agent` (Synthetic Agent): reviewer model `synthetic-reviewer`."
+        in agents_md
+    )
+    assert resolved["config_revision"] != first["config_revision"]
+    assert "Synthetic Agent" not in (source / "catalog/rules/core/verification.md").read_text(
+        encoding="utf-8"
+    )
+    # Missing designations are rendered as explicit blockers, never a silent fallback.
+    blocked = copy.deepcopy(extended)
+    blocked["agents"]["deepseek"]["reviewer_model"] = None
+    blocked["default"]["reviewer_model"] = None
+    registry_path.write_text(yaml.safe_dump(blocked, sort_keys=False), encoding="utf-8")
+    blocked_md = resolve(source, project, allow_dirty=True)["files"]["AGENTS.md"]
+    assert (
+        "- Default for agents without an entry: none — stop and report the blocker."
+        in blocked_md
+    )
+    assert (
+        "- `deepseek` (DeepSeek): reviewer model none — stop and report the blocker."
+        in blocked_md
+    )
+
+
+def test_agent_registry_rejects_invalid_designations(catalog):
+    source, project = catalog
+    registry_path = source / "catalog/agents.yaml"
+    original = read_yaml(registry_path)
+    cases = (
+        (lambda data: data["agents"]["deepseek"].pop("reviewer_model"), "invalid_agent_entry"),
+        (
+            lambda data: data["agents"]["deepseek"].update(reviewer_model="DeepSeek Flash"),
+            "invalid_reviewer_model",
+        ),
+        (
+            lambda data: data["agents"].update({"Bad Slug": data["agents"].pop("deepseek")}),
+            "invalid_agent_slug",
+        ),
+        (lambda data: data.update(extra=True), "invalid_agent_registry"),
+        (lambda data: data.update(agents=[]), "invalid_agent_registry"),
+        (
+            lambda data: data["agents"]["mana"].update(display_name="Mana [x](y)"),
+            "invalid_agent_display_name",
+        ),
+        (
+            lambda data: data["agents"]["mana"].update(author_models=["synthetic-model"]),
+            "invalid_agent_entry",
+        ),
+        (lambda data: data["default"].update(extra=True), "invalid_agent_registry"),
+    )
+    for mutate, error in cases:
+        candidate = copy.deepcopy(original)
+        mutate(candidate)
+        registry_path.write_text(yaml.safe_dump(candidate, sort_keys=False), encoding="utf-8")
+        with pytest.raises(ValueError, match=error):
+            resolve(source, project, allow_dirty=True)
+
+
+def test_missing_agent_registry_fails_closed_for_new_rules(catalog):
+    source, project = catalog
+    registry_path = source / "catalog/agents.yaml"
+    rule_path = source / "catalog/rules/core/verification.md"
+    original_rule = rule_path.read_text(encoding="utf-8")
+    registry_path.unlink()
+    with pytest.raises(ValueError, match="missing_agent_registry"):
+        resolve(source, project, allow_dirty=True)
+    # Older catalogs whose shared policy never referenced designations still resolve.
+    rule_path.write_text(
+        original_rule.replace("Reviewer designations", "Legacy reviewer list"),
+        encoding="utf-8",
+    )
+    legacy = resolve(source, project, allow_dirty=True)
+    assert "## Reviewer designations" not in legacy["files"]["AGENTS.md"]
 
 
 def test_preview_adopt_drift_and_manual_preservation(catalog):
