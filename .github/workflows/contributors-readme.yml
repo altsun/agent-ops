@@ -1,0 +1,444 @@
+name: Contributors README proposal
+on:
+  workflow_call:
+    inputs:
+      write_pr:
+        description: Allow a signed draft PR after explicit repository opt-in
+        type: boolean
+        default: false
+permissions:
+  contents: write
+  pull-requests: write
+concurrency:
+  group: contributors-readme-${{ github.repository_id }}
+  cancel-in-progress: false
+jobs:
+  propose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Reconcile public contributor README markers
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CONTRIBUTORS_WRITE: ${{ inputs.write_pr }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          """Reviewed fixed-purpose public contributor README reconciliation. No checkout."""
+          import base64
+          from datetime import datetime
+          import hashlib
+          import json
+          import os
+          import re
+          import sys
+          from urllib.error import HTTPError
+          from urllib.parse import urlencode, urlsplit, parse_qs
+          from urllib.request import Request, build_opener, HTTPRedirectHandler
+
+          OWNER_ID = 23631165
+          # Explicitly managed public repositories; no arbitrary caller input can add one.
+          REPOS = {
+              "altsun/agent-ops": (1450053763, "main", False, ("README.md",)),
+              "altsun/cv-studio": (1467609698, "main", False, ("README.md", "README.vi.md")),
+              "altsun/forklens": (1513733717, "main", False, ("README.md",)),
+              "altsun/manga-reader": (1390065465, "main", False, ("README.md", "README.vi.md")),
+              "altsun/manga-translator": (1469579118, "fork-main", True, ("README.md", "README.vi.md")),
+              "altsun/relationships": (1234370048, "main", False, ("README.md",)),
+              "altsun/phi-calculator": (1493616805, "main", False, ("README.md",)),
+              "altsun/dependency-updater": (1385635242, "main", False, ("README.md",)),
+          }
+          START = b"<!-- agent-ops:contributors:start -->"
+          END = b"<!-- agent-ops:contributors:end -->"
+          ACK = b"<!-- agent-ops:contributors:acknowledged-ids="
+          BRANCH = "automation/contributors-readme"
+          TITLE = "docs: refresh community contributors"
+          API = "https://api.github.com"
+          MAX_BYTES = 8 * 1024 * 1024
+          MAX_PAGES = 20
+          LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?\Z")
+          OID = re.compile(r"[0-9a-f]{40}\Z")
+          STAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\Z")
+
+          class Hold(ValueError):
+              pass
+
+
+          def need(condition, reason):
+              if not condition:
+                  raise Hold(reason)
+
+
+          def integer(value):
+              return type(value) is int and value > 0
+
+
+          def oid(value):
+              return isinstance(value, str) and bool(OID.fullmatch(value))
+
+
+          def blob(data):
+              return hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
+
+
+          def exact_json(data):
+              def unique(pairs):
+                  result = {}
+                  for key, value in pairs:
+                      need(key not in result, "invalid_json_duplicate")
+                      result[key] = value
+                  return result
+              try:
+                  return json.loads(data, object_pairs_hook=unique, parse_constant=lambda _: (_ for _ in ()).throw(Hold("invalid_json")))
+              except (ValueError, UnicodeDecodeError) as error:
+                  raise Hold("invalid_json") from error
+
+
+          class NoRedirect(HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  raise Hold("unexpected_redirect")
+
+
+          class GitHub:
+              def __init__(self, token):
+                  need(isinstance(token, str) and bool(token), "missing_token")
+                  self.token = token
+                  self.opener = build_opener(NoRedirect())
+
+              def request(self, route, method="GET", body=None, missing=False):
+                  need(route.startswith("/") and not route.startswith("//"), "invalid_route")
+                  req = Request(API + route, method=method,
+                                headers={"Authorization": "Bearer " + self.token, "Accept": "application/vnd.github+json",
+                                         "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json"},
+                                data=None if body is None else json.dumps(body, separators=(",", ":")).encode())
+                  try:
+                      with self.opener.open(req, timeout=20) as res:
+                          need(res.status in (200, 201), "unexpected_http_status")
+                          data = res.read(MAX_BYTES + 1)
+                          need(0 < len(data) <= MAX_BYTES, "response_size")
+                          return exact_json(data), res.headers.get("Link", "")
+                  except HTTPError as error:
+                      if missing and error.code == 404:
+                          return None, ""
+                      raise Hold("github_http_failure") from None
+                  except OSError:
+                      raise Hold("github_transport_failure") from None
+
+
+          def pages(api, repo, identity, suffix, params):
+              """Validate every pagination relation; fetch only our exact fixed route."""
+              rows = []
+              path = f"/repos/{repo}/{suffix}"
+              alternate = f"/repositories/{identity}/{suffix}"
+              known_last = None
+              for page in range(1, MAX_PAGES + 1):
+                  query = {**params, "per_page": "100", "page": str(page)}
+                  values, link = api.request(path + "?" + urlencode(query))
+                  need(isinstance(values, list) and len(values) <= 100, "invalid_page")
+                  rows.extend(values)
+                  relations = {}
+                  need(isinstance(link, str), "invalid_link")
+                  if link:
+                      for item in link.split(","):
+                          match = re.fullmatch(r'\s*<([^<>]+)>; rel="([a-z]+)"\s*', item)
+                          need(match is not None and match[2] in ("next", "prev", "first", "last"), "invalid_link")
+                          relation = match[2]
+                          need(relation not in relations, "duplicate_pagination_relation")
+                          try:
+                              url = urlsplit(match[1])
+                              args = parse_qs(url.query, keep_blank_values=True, strict_parsing=True)
+                          except ValueError:
+                              raise Hold("pagination_link_identity") from None
+                          number = args.pop("page", [])
+                          need(url.scheme == "https" and url.netloc == "api.github.com" and url.path in (path, alternate)
+                               and not url.fragment and args == {k:[v] for k,v in query.items() if k != "page"}
+                               and len(number) == 1 and re.fullmatch(r"[1-9][0-9]*", number[0]),
+                               "pagination_link_identity")
+                          index = int(number[0])
+                          need((relation == "first" and index == 1) or (relation == "prev" and page > 1 and index == page-1)
+                               or (relation == "next" and index == page+1) or (relation == "last" and index >= page),
+                               "pagination_link_identity")
+                          need(index <= MAX_PAGES, "page_limit")
+                          relations[relation] = index
+                  need(page == 1 or "prev" in relations, "missing_previous_page_evidence")
+                  if "last" in relations:
+                      need(known_last is None or known_last == relations["last"], "pagination_last_drift")
+                      known_last = relations["last"]
+                  need(known_last is None or page <= known_last, "pagination_last_drift")
+                  if "next" not in relations:
+                      need(known_last is None or page == known_last, "pagination_terminal_contradiction")
+                      need(len(values) < 100, "full_terminal_page_unverified")
+                      return rows
+                  need(known_last is None or page < known_last, "pagination_terminal_contradiction")
+                  need(bool(values), "incomplete_page")
+              raise Hold("page_limit")
+
+
+          def census(rows, identity, base):
+              records, authors, logins, ids = {}, {}, {}, set()
+              for row in rows:
+                  need(isinstance(row, dict) and integer(row.get("id")) and integer(row.get("number")), "pr_identity")
+                  num = row["number"]
+                  need(num not in records and row["id"] not in ids, "duplicate_pr")
+                  ids.add(row["id"])
+                  branch = row.get("base")
+                  need(isinstance(branch, dict) and branch.get("ref") == base and isinstance(branch.get("repo"), dict)
+                       and type(branch["repo"].get("id")) is int and branch["repo"]["id"] == identity
+                       and row.get("state") == "closed" and "merged_at" in row, "pr_scope")
+                  merged = row["merged_at"]
+                  if merged is None:
+                      records[num] = (row["id"], None)
+                      continue
+                  need(isinstance(merged, str) and STAMP.fullmatch(merged), "merged_timestamp")
+                  try:
+                      datetime.strptime(merged, "%Y-%m-%dT%H:%M:%SZ")
+                  except ValueError:
+                      raise Hold("merged_timestamp") from None
+                  user = row.get("user")
+                  need(isinstance(user, dict) and integer(user.get("id")) and isinstance(user.get("login"), str)
+                       and user.get("type") in ("User", "Bot"), "author_unknown")
+                  uid, login, kind = user["id"], user["login"], user["type"]
+                  records[num] = (row["id"], merged, uid, login, kind)
+                  if uid == OWNER_ID or kind == "Bot" or login.endswith("[bot]"):
+                      continue
+                  need(LOGIN.fullmatch(login) is not None, "unsafe_login")
+                  need(uid not in authors or authors[uid][0] == login, "author_identity_drift")
+                  need(login.lower() not in logins or logins[login.lower()] == uid, "author_identity_collision")
+                  logins[login.lower()] = uid
+                  authors[uid] = (login, min(num, authors.get(uid, (login, num))[1]))
+              return records, authors
+
+
+          def render(repo, authors):
+              ordered = sorted(authors.items(), key=lambda x: (x[1][0].lower(), x[0]))
+              return b"\n".join(f"- [@{login}](https://github.com/{login}) ([#{num}](https://github.com/{repo}/pull/{num})) <!-- contributor-id:{uid} -->".encode()
+                                 for uid, (login, num) in ordered)
+
+
+          def acknowledged(raw, authors):
+              # Historical author IDs are independently reviewed on adoption, never
+              # inferred from arbitrary README prose or modified by this workflow.
+              need(raw.count(ACK) == 1, "missing_or_duplicate_ack_marker")
+              lines = raw.splitlines()
+              matches = [line for line in lines if line.startswith(ACK)]
+              need(len(matches) == 1 and matches[0].endswith(b" -->"), "invalid_ack_marker")
+              value = matches[0][len(ACK):-4]
+              need(re.fullmatch(rb"(?:[1-9][0-9]*(?:,[1-9][0-9]*)*)?", value) is not None,
+                   "invalid_ack_marker")
+              ids = [int(part) for part in value.split(b",")] if value else []
+              need(ids == sorted(set(ids)) and set(ids) <= set(authors), "acknowledged_author_unverified")
+              need(START in lines and END in lines and not lines.index(START) < lines.index(matches[0]) < lines.index(END),
+                   "ack_marker_inside_generated_block")
+              return {uid: author for uid, author in authors.items() if uid not in ids}
+
+
+          def prior_generated(raw, repo, authors):
+              # Do not erase a prior credited identity on a terminal but incomplete
+              # census. The generated block has its own strict format and stable IDs.
+              lines = raw.splitlines()
+              need(lines.count(START) == lines.count(END) == 1, "missing_or_duplicate_markers")
+              start, end = lines.index(START), lines.index(END)
+              need(start < end, "reversed_markers")
+              pattern = (rb"- \[@([A-Za-z0-9-]+)\]\(https://github\.com/([A-Za-z0-9-]+)\) "
+                         rb"\(\[#([1-9][0-9]*)\]\(https://github\.com/" + re.escape(repo.encode()) +
+                         rb"/pull/([1-9][0-9]*)\)\) <!-- contributor-id:([1-9][0-9]*) -->")
+              seen = set()
+              for line in lines[start+1:end]:
+                  match = re.fullmatch(pattern, line)
+                  need(match is not None and match[1] == match[2] and match[3] == match[4]
+                       and LOGIN.fullmatch(match[1].decode()) is not None, "generated_block_unverified")
+                  uid = int(match[5])
+                  need(uid in authors and uid not in seen, "prior_generated_identity_unverified")
+                  seen.add(uid)
+
+
+          def update(raw, body):
+              need(0 < len(raw) <= 1024 * 1024, "readme_size")
+              try:
+                  raw.decode("utf-8")
+              except UnicodeDecodeError:
+                  raise Hold("readme_encoding") from None
+              need(raw.count(START) == raw.count(END) == 1, "missing_or_duplicate_markers")
+              sep = b"\r\n" if b"\r\n" in raw else b"\n"
+              unmixed = raw.replace(sep, b"")
+              need(b"\r" not in unmixed and b"\n" not in unmixed, "mixed_readme_line_endings")
+              # Full line markers only; preserve *all* bytes outside the opted-in segment.
+              lines = raw.split(sep)
+              need(lines.count(START) == lines.count(END) == 1, "marker_not_full_line")
+              start, end = lines.index(START), lines.index(END)
+              need(start < end, "reversed_markers")
+              return sep.join(lines[:start+1] + (body.split(b"\n") if body else []) + lines[end:])
+
+
+          def tree_blobs(api, repo, sha, files):
+              commit, _ = api.request(f"/repos/{repo}/git/commits/{sha}")
+              need(isinstance(commit, dict) and commit.get("sha") == sha and isinstance(commit.get("tree"), dict)
+                   and oid(commit["tree"].get("sha")), "tree_commit_identity")
+              tree_sha = commit["tree"]["sha"]
+              tree, _ = api.request(f"/repos/{repo}/git/trees/{tree_sha}")
+              need(isinstance(tree, dict) and tree.get("sha") == tree_sha and tree.get("truncated") is False
+                   and isinstance(tree.get("tree"), list), "tree_identity")
+              result = {}
+              for entry in tree["tree"]:
+                  need(isinstance(entry, dict) and isinstance(entry.get("path"), str), "tree_entry")
+                  if entry["path"] in files:
+                      need(entry["path"] not in result and entry.get("mode") == "100644" and entry.get("type") == "blob"
+                           and oid(entry.get("sha")), "readme_tree_mode")
+                      result[entry["path"]] = entry["sha"]
+              need(set(result) == set(files), "readme_tree_missing")
+              return result
+
+
+          def readme(api, repo, path, base, expected_blob):
+              obj, _ = api.request(f"/repos/{repo}/contents/{path}?ref={base}")
+              need(isinstance(obj, dict) and obj.get("type") == "file" and obj.get("path") == path
+                   and obj.get("encoding") == "base64" and oid(obj.get("sha")) and integer(obj.get("size")), "readme_identity")
+              try:
+                  data = base64.b64decode(obj["content"].replace("\n", ""), validate=True)
+              except (ValueError, TypeError, KeyError, AttributeError):
+                  raise Hold("readme_encoding") from None
+              need(len(data) == obj["size"] and blob(data) == obj["sha"] == expected_blob, "readme_blob_mismatch")
+              return data
+
+
+          def current(api, repo, base):
+              ref, _ = api.request(f"/repos/{repo}/git/ref/heads/{base}")
+              need(isinstance(ref, dict) and ref.get("ref") == "refs/heads/"+base
+                   and isinstance(ref.get("object"), dict) and ref["object"].get("type") == "commit"
+                   and oid(ref["object"].get("sha")), "base_ref_identity")
+              return ref["object"]["sha"]
+
+
+          def file_identity(value):
+              return (isinstance(value, str) and bool(value) and not value.startswith("/")
+                      and "\\" not in value and not any(ord(c) < 32 or ord(c) == 127 for c in value)
+                      and all(part not in ("", ".", "..") for part in value.split("/")))
+
+
+          def check_open_paths(paths, count, files):
+              need(len(paths) == count, "open_pr_file_scope_unverified")
+              names, previous = set(), set()
+              targets = {name.casefold() for name in files}
+              for row in paths:
+                  need(isinstance(row, dict) and file_identity(row.get("filename"))
+                       and row.get("status") in ("added", "removed", "modified", "renamed", "copied", "changed", "unchanged"),
+                       "open_pr_file_scope_unverified")
+                  current_name = row["filename"].casefold()
+                  need(current_name not in names, "duplicate_open_pr_filename")
+                  names.add(current_name)
+                  old = row.get("previous_filename")
+                  if row["status"] in ("renamed", "copied"):
+                      need(file_identity(old) and old != row["filename"], "open_pr_rename_unverified")
+                      old_name = old.casefold()
+                      need(old_name not in previous, "duplicate_open_pr_previous_filename")
+                      previous.add(old_name)
+                  else:
+                      need(old is None, "open_pr_rename_unverified")
+              need(not (names | previous) & targets, "open_pr_readme_overlap")
+
+
+          def reconcile(api, repo, event, ref, sha, write):
+              need(repo in REPOS and event in ("schedule", "workflow_dispatch") and type(write) is bool, "caller_scope")
+              identity, base, fork, files = REPOS[repo]
+              need(ref == "refs/heads/"+base and oid(sha), "caller_ref")
+              meta, _ = api.request(f"/repos/{repo}")
+              need(isinstance(meta, dict) and meta.get("full_name") == repo and type(meta.get("id")) is int
+                   and meta["id"] == identity and meta.get("private") is False and meta.get("archived") is False
+                   and meta.get("disabled") is False and meta.get("fork") is fork and meta.get("default_branch") == base
+                   and isinstance(meta.get("owner"), dict) and type(meta["owner"].get("id")) is int
+                   and meta["owner"]["id"] == OWNER_ID, "repository_scope")
+              need(current(api, repo, base) == sha, "base_drift")
+              params = {"state":"closed", "base":base, "sort":"created", "direction":"asc"}
+              first = census(pages(api, repo, identity, "pulls", params), identity, base)
+              second = census(pages(api, repo, identity, "pulls", params), identity, base)
+              need(first == second, "census_drift")
+              need(bool(first[1]), "empty_contributor_set")
+              changes = {}
+              blobs = tree_blobs(api, repo, sha, files)
+              for path in files:
+                  raw = readme(api, repo, path, sha, blobs[path])
+                  pending = acknowledged(raw, first[1])
+                  prior_generated(raw, repo, first[1])
+                  new = update(raw, render(repo, pending))
+                  if new != raw:
+                      changes[path] = new
+              need(current(api, repo, base) == sha, "base_drift")
+              if not changes:
+                  return {"status":"NO_CHANGE", "contributors":len(first[1]), "files":0}
+              if not write:
+                  return {"status":"PREVIEW", "contributors":len(first[1]), "files":len(changes)}
+              # A fixed branch is a lock, not a ref to overwrite. No deletion/retry.
+              open_rows = pages(api, repo, identity, "pulls", {"state":"open", "base":base, "sort":"created", "direction":"asc"})
+              open_ids = set()
+              need(len(open_rows) <= 30, "open_pr_limit")
+              for row in open_rows:
+                  need(isinstance(row, dict) and integer(row.get("number")) and row["number"] not in open_ids
+                       and isinstance(row.get("head"), dict) and isinstance(row["head"].get("ref"), str)
+                       and isinstance(row.get("base"), dict) and row["base"].get("ref") == base
+                       and isinstance(row["base"].get("repo"), dict) and type(row["base"]["repo"].get("id")) is int
+                       and row["base"]["repo"]["id"] == identity and row.get("state") == "open", "open_pr_identity")
+                  number = row["number"]
+                  open_ids.add(number)
+                  need(row["head"]["ref"] != BRANCH, "automation_pr_exists")
+                  detail, _ = api.request(f"/repos/{repo}/pulls/{number}")
+                  need(isinstance(detail, dict) and detail.get("number") == number and detail.get("state") == "open"
+                       and type(detail.get("changed_files")) is int and 0 <= detail["changed_files"] <= 300,
+                       "open_pr_file_scope_unverified")
+                  paths = pages(api, repo, identity, f"pulls/{number}/files", {})
+                  check_open_paths(paths, detail["changed_files"], files)
+              existing, _ = api.request(f"/repos/{repo}/git/ref/heads/{BRANCH}", missing=True)
+              need(existing is None, "automation_branch_exists")
+              need(current(api, repo, base) == sha, "base_drift")
+              created, _ = api.request(f"/repos/{repo}/git/refs", "POST", {"ref":"refs/heads/"+BRANCH,"sha":sha})
+              need(isinstance(created, dict) and created.get("ref") == "refs/heads/"+BRANCH
+                   and isinstance(created.get("object"), dict) and created["object"].get("type") == "commit"
+                   and created["object"].get("sha") == sha, "branch_create_unverified")
+              need(current(api, repo, base) == sha, "base_drift")
+              mutation = "mutation($input:CreateCommitOnBranchInput!){createCommitOnBranch(input:$input){commit{oid}}}"
+              payload = {"input":{"branch":{"repositoryNameWithOwner":repo,"refName":"refs/heads/"+BRANCH},
+                                  "expectedHeadOid":sha,"message":{"headline":TITLE},"fileChanges":{"additions":[
+                                      {"path":p,"contents":base64.b64encode(v).decode()} for p,v in sorted(changes.items())]}}}
+              result, _ = api.request("/graphql", "POST", {"query":mutation,"variables":payload})
+              need(isinstance(result, dict) and not result.get("errors") and isinstance(result.get("data"), dict)
+                   and isinstance(result["data"].get("createCommitOnBranch"), dict)
+                   and isinstance(result["data"]["createCommitOnBranch"].get("commit"), dict), "commit_unverified")
+              commit = result["data"]["createCommitOnBranch"]["commit"].get("oid")
+              need(oid(commit) and commit != sha, "commit_unverified")
+              check, _ = api.request(f"/repos/{repo}/commits/{commit}")
+              need(isinstance(check, dict) and check.get("sha") == commit and isinstance(check.get("parents"), list)
+                   and len(check["parents"]) == 1 and check["parents"][0].get("sha") == sha
+                   and isinstance(check.get("commit"), dict) and isinstance(check["commit"].get("verification"), dict)
+                   and check["commit"]["verification"].get("verified") is True
+                   and check["commit"]["verification"].get("reason") == "valid", "signed_commit_unverified")
+              changed = check.get("files")
+              need(isinstance(changed, list) and len(changed) == len(changes) and all(isinstance(x, dict) and
+                   x.get("filename") in changes and x.get("status") == "modified" and x.get("sha") == blob(changes[x["filename"]])
+                   for x in changed) and {x["filename"] for x in changed} == set(changes), "commit_scope_unverified")
+              need(current(api, repo, BRANCH) == commit and current(api, repo, base) == sha, "ref_drift")
+              pr, _ = api.request(f"/repos/{repo}/pulls", "POST", {"title":TITLE,"head":BRANCH,"base":base,"draft":True,
+                 "body":"Deterministic contributor README reconciliation from the closed/merged PR census. Only opted-in markers changed. Review and ordinary CI remain required. No auto-merge."})
+              need(isinstance(pr, dict) and integer(pr.get("number")) and pr.get("draft") is True
+                   and isinstance(pr.get("head"), dict) and pr["head"].get("sha") == commit and pr["head"].get("ref") == BRANCH
+                   and isinstance(pr["head"].get("repo"), dict) and pr["head"]["repo"].get("id") == identity
+                   and isinstance(pr.get("base"), dict) and pr["base"].get("ref") == base
+                   and isinstance(pr["base"].get("repo"), dict) and pr["base"]["repo"].get("id") == identity, "pr_create_unverified")
+              return {"status":"PR_CREATED", "contributors":len(first[1]), "files":len(changes), "pr":pr["number"]}
+
+
+          def main():
+              try:
+                  mode = os.environ.get("CONTRIBUTORS_WRITE", "false")
+                  need(mode in ("true", "false"), "invalid_mode")
+                  result = reconcile(GitHub(os.environ.get("GITHUB_TOKEN")), os.environ.get("GITHUB_REPOSITORY"),
+                                     os.environ.get("GITHUB_EVENT_NAME"), os.environ.get("GITHUB_REF"), os.environ.get("GITHUB_SHA"), mode == "true")
+                  print(json.dumps(result, sort_keys=True))
+                  return 0
+              except Hold as exc:
+                  print(json.dumps({"status":"HOLD","reason":str(exc)}, sort_keys=True))
+                  return 2
+              except (TypeError, KeyError, AttributeError, ValueError):
+                  print('{"status":"HOLD","reason":"malformed_response"}')
+                  return 2
+          if __name__ == '__main__':
+              sys.exit(main())
+          PY

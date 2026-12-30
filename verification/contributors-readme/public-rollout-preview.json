@@ -1,0 +1,198 @@
+[
+  {
+    "acknowledged_ids": [
+      374466624
+    ],
+    "adopted_sha256": "fa3f6cd7f27d0d74b89a4185d07bbe198b6da1bf6bf75c318423a8f717af7bf2",
+    "adoption_preserved_all_original_bytes": true,
+    "base": "main",
+    "generated_sha256": "fa3f6cd7f27d0d74b89a4185d07bbe198b6da1bf6bf75c318423a8f717af7bf2",
+    "generator_removed_lines": 0,
+    "new_lines": [],
+    "observed_authors": 1,
+    "path": "README.md",
+    "repo": "agent-ops",
+    "source_sha": "67a7dff9596abba0f3e6cd64f4782d5d64b05d25",
+    "source_sha256": "951b476f5a6c57bfacec7a981b006ac5c2b4689ffbd6d31dc27c5f27c5cb93e3"
+  },
+  {
+    "acknowledged_ids": [
+      83865270,
+      110221789,
+      362055748
+    ],
+    "adopted_sha256": "323a4342d6affecb8a23f5397bbd1d909584bae309a6a9027026473824627969",
+    "adoption_preserved_all_original_bytes": true,
+    "base": "main",
+    "generated_sha256": "5fd172d6d2eb2a579c8fb13376c8812884f94f246d1b066dc01e174a879bcf80",
+    "generator_removed_lines": 0,
+    "new_lines": [
+      "- [@Yheo-Nr1](https://github.com/Yheo-Nr1) ([#32](https://github.com/altsun/cv-studio/pull/32)) <!-- contributor-id:193415854 -->"
+    ],
+    "observed_authors": 4,
+    "path": "README.md",
+    "repo": "cv-studio",
+    "source_sha": "1b4d005e989c361cd7c04f81bc4569708ba4aaaa",
+    "source_sha256": "460875578f08a78c98aee8d32610a0567bc1912492edb55a375622d2cd4ee39c"
+  },
+  {
+    "acknowledged_ids": [
+      83865270,
+      110221789,
+      362055748
+    ],
+    "adopted_sha256": "70e50fdcdf113d0626045253b9241496193e7f85b33e649568cf988c4974909a",
+    "adoption_preserved_all_original_bytes": true,
+    "base": "main",
+    "generated_sha256": "e76a711cef35ebec62c8be187754dbe1746ee9e81b570bae700584d4776602be",
+    "generator_removed_lines": 0,
+    "new_lines": [
+      "- [@Yheo-Nr1](https://github.com/Yheo-Nr1) ([#32](https://github.com/altsun/cv-studio/pull/32)) <!-- contributor-id:193415854 -->"
+    ],
+    "observed_authors": 4,
+    "path": "README.vi.md",
+    "repo": "cv-studio",
+    "source_sha": "1b4d005e989c361cd7c04f81bc4569708ba4aaaa",
+    "source_sha256": "c5faa557a9755b41155bca36ad9869a8525545b2f73cec5d3e7f7e18d9e8fab4"
+  },
+  {
+    "acknowledged_ids": [
+      44801856,
+      83865270,
+      177207606
+    ],
+    "adopted_sha256": "70182c14340a816e50ca2ac3f69676b42d162f626e9804d826443ba0e9e2cf16",
+    "adoption_preserved_all_original_bytes": true,
+    "base": "main",
+    "generated_sha256": "70182c14340a816e50ca2ac3f69676b42d162f626e9804d826443ba0e9e2cf16",
+    "generator_removed_lines": 0,
+    "new_lines": [],
+    "observed_authors": 3,
+    "path": "README.md",
+    "repo": "forklens",
+    "source_sha": "fac055f2c4bb67682c15f6e088ad24f2d6e756b7",
+    "source_sha256": "e139e00923babb37e44751e628174fe702f5070390b11ac72d24554e67c2ce82"
+  },
+  {
+    "acknowledged_ids": [
+      109919212,
+      177207606
+    ],
+    "adopted_sha256": "9b430a9097ccbb2cdda27f815c4bb9d1dc9894aa9ce4f2cc256d936be11c8744",
+    "adoption_preserved_all_original_bytes": true,
+    "base": "main",
+    "generated_sha256": "9b430a9097ccbb2cdda27f815c4bb9d1dc9894aa9ce4f2cc256d936be11c8744",
+    "generator_removed_lines": 0,
+    "new_lines": [],
+    "observed_authors": 2,
+    "path": "README.md",
+    "repo": "manga-reader",
+    "source_sha": "48e7874b578725099cebcfb4c2c32328e4dd0c4f",
+    "source_sha256": "0fa9041c70f753bd47e838ff8168cd22bfd37d8111a206c8d33f075ad8327a24"
+  },
+  {
+    "acknowledged_ids": [
+      109919212,
+      177207606
+    ],
+    "adopted_sha256": "0f9ec62f6af6a450cbb8e73789290e25d52dfde621f6be4ef84bb3eda71749db",
+    "adoption_preserved_all_original_bytes": true,
+    "base": "main",
+    "generated_sha256": "0f9ec62f6af6a450cbb8e73789290e25d52dfde621f6be4ef84bb3eda71749db",
+    "generator_removed_lines": 0,
+    "new_lines": [],
+    "observed_authors": 2,
+    "path": "README.vi.md",
+    "repo": "manga-reader",
+    "source_sha": "48e7874b578725099cebcfb4c2c32328e4dd0c4f",
+    "source_sha256": "3c316df9a74d65b6d2a05f6c7bc8d2ba38d333594b2d7b52b7fe4352c1874851"
+  },
+  {
+    "acknowledged_ids": [
+      203031792,
+      343280189
+    ],
+    "adopted_sha256": "d753f59f07062704292123c191162daca261b4c24161d47f0c0e481ac93cdb07",
+    "adoption_preserved_all_original_bytes": true,
+    "base": "fork-main",
+    "generated_sha256": "3e141aef0f2625761c691abf8acf11114c1811b8e02f9cdd7bf3972961845d51",
+    "generator_removed_lines": 0,
+    "new_lines": [
+      "- [@ziYou-cc](https://github.com/ziYou-cc) ([#117](https://github.com/altsun/manga-translator/pull/117)) <!-- contributor-id:225318095 -->"
+    ],
+    "observed_authors": 3,
+    "path": "README.md",
+    "repo": "manga-translator",
+    "source_sha": "dbbe32005d474241d06a3e6e6cb1f3f2f4d485db",
+    "source_sha256": "29047326d68a01576dfdb25a11e2225596a5dab2c74c71511d096c96421f4506"
+  },
+  {
+    "acknowledged_ids": [
+      203031792,
+      343280189
+    ],
+    "adopted_sha256": "4654aee41a9931863f88da443fd9df8e3315e1964d3b2208522d1170c082c1a9",
+    "adoption_preserved_all_original_bytes": true,
+    "base": "fork-main",
+    "generated_sha256": "3fdd772a0bf166991f8e2c6ff8e06bc8d9f1c0e7e0ba8ec8b8cf59d8d97a5d7b",
+    "generator_removed_lines": 0,
+    "new_lines": [
+      "- [@ziYou-cc](https://github.com/ziYou-cc) ([#117](https://github.com/altsun/manga-translator/pull/117)) <!-- contributor-id:225318095 -->"
+    ],
+    "observed_authors": 3,
+    "path": "README.vi.md",
+    "repo": "manga-translator",
+    "source_sha": "dbbe32005d474241d06a3e6e6cb1f3f2f4d485db",
+    "source_sha256": "7e68361871a9ed6c6ca2a318d760233b8d799d62c131cb1a2619b0106ebf4e38"
+  },
+  {
+    "acknowledged_ids": [
+      83865270,
+      193255351,
+      193415854
+    ],
+    "adopted_sha256": "99c6c81297e7845158e4f71fa07d08de402fab5934e1f69e4ead4c5d320c433f",
+    "adoption_preserved_all_original_bytes": true,
+    "base": "main",
+    "generated_sha256": "99c6c81297e7845158e4f71fa07d08de402fab5934e1f69e4ead4c5d320c433f",
+    "generator_removed_lines": 0,
+    "new_lines": [],
+    "observed_authors": 3,
+    "path": "README.md",
+    "repo": "relationships",
+    "source_sha": "da05df55be09b4e6ca0c3d971b632c784a30bfb2",
+    "source_sha256": "82570333cf958e8e8bb575d749854b5087e71d8c981539f2af09b73b64f481a1"
+  },
+  {
+    "acknowledged_ids": [],
+    "adopted_sha256": "7baac4b1a3647179fe1df279a5ebb5387e21fe2ac996948e3fa01b2255b90dad",
+    "adoption_preserved_all_original_bytes": true,
+    "base": "main",
+    "generated_sha256": "ea5b22340e0cd8e55d58ea32c4cbea194779e830fc91139fe163a97b56fedc0f",
+    "generator_removed_lines": 0,
+    "new_lines": [
+      "- [@hamitarsln](https://github.com/hamitarsln) ([#24](https://github.com/altsun/phi-calculator/pull/24)) <!-- contributor-id:98461887 -->"
+    ],
+    "observed_authors": 1,
+    "path": "README.md",
+    "repo": "phi-calculator",
+    "source_sha": "b6b5bf0d04d0605c79169c344903f97dcd50fadd",
+    "source_sha256": "d97cab94bf59e156cec9107952b4b91100f5bfb8eaa729ef9b31e5a72d3ba48a"
+  },
+  {
+    "acknowledged_ids": [
+      232590514
+    ],
+    "adopted_sha256": "0ec3306c06f3d7fd5e4c61e457df7c339fc10cf5f036e82b9b339e3b33a855ee",
+    "adoption_preserved_all_original_bytes": true,
+    "base": "main",
+    "generated_sha256": "0ec3306c06f3d7fd5e4c61e457df7c339fc10cf5f036e82b9b339e3b33a855ee",
+    "generator_removed_lines": 0,
+    "new_lines": [],
+    "observed_authors": 1,
+    "path": "README.md",
+    "repo": "dependency-updater",
+    "source_sha": "05f7f0bdc614514b548f8f27340d51ec53c5e87a",
+    "source_sha256": "6eeaf14854f8c0488120406b0989ce3405e12ec306fb8b898d853d5242f5231b"
+  }
+]
