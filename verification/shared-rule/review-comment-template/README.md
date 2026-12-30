@@ -28,8 +28,8 @@ Executed on Windows Python 3.12.0 against the working tree:
   exit 0: 560 worlds, 4 admitted controls, FP/FN 0/0, 20/20 intended
   source-mutant refusals (17 format/history plus 3 DeepSeek).
 - `python -I -B -O verification/shared-rule/review-comment-template/check.py`
-  exit 0 with JSON output byte-identical to normal mode, SHA-256
-  `86acab375236170d2e8b56de148549fea867ba265d6a4389dc9dd57693c25cd7`; the
+  exit 0 with UTF-8 JSON output byte-identical to normal mode, SHA-256
+  `5dacfa6ea2d1fb49dc13ac9b1f7b35d24b8ce483ad4665a4221ade6998665ba8`; the
   current output is in `receipt.windows.deepseek-reviewer.json`.
 - `python -m ruff check` and `python -m ruff format --check` on `check.py`
   exit 0.
