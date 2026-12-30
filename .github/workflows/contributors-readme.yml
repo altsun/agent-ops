@@ -34,7 +34,7 @@ jobs:
           import sys
           from urllib.error import HTTPError
           from urllib.parse import urlencode, urlsplit, parse_qs
-          from urllib.request import Request, build_opener, HTTPRedirectHandler
+          from urllib.request import Request, build_opener, HTTPRedirectHandler, ProxyHandler
 
           OWNER_ID = 23631165
           # Explicitly managed public repositories; no arbitrary caller input can add one.
@@ -56,6 +56,22 @@ jobs:
           API = "https://api.github.com"
           MAX_BYTES = 8 * 1024 * 1024
           MAX_PAGES = 20
+          PREFLIGHT_ENDPOINT = "https://api.github.com/graphql"
+          PREFLIGHT_LIMIT = 262144
+          PREFLIGHT_TIMEOUT = 15
+          PREFLIGHT_TYPES = {
+              "branch": "CommittableBranch", "input": "CreateCommitOnBranchInput",
+              "changes": "FileChanges", "addition": "FileAddition", "message": "CommitMessage",
+          }
+          PREFLIGHT_STAGES = ("root", "repository", *PREFLIGHT_TYPES)
+          PREFLIGHT_FIELDS = "kind name inputFields { name type { kind name ofType { kind name ofType { kind name } } } }"
+          PREFLIGHT_CODES = frozenset(("undefinedField", "variableRequiresValidType", "argumentLiteralsIncompatible",
+                                       "variableMismatch", "argumentNotAccepted", "inputObjectFieldMismatch"))
+          PREFLIGHT_KINDS = frozenset(("FORBIDDEN", "NOT_FOUND", "UNPROCESSABLE", "RATE_LIMITED"))
+          PREFLIGHT_HTTP = frozenset((400, 401, 403, 404, 409, 422, 429, 500, 502, 503, 504))
+          PREFLIGHT_TRANSPORT = frozenset(("unexpected_redirect", "transport_failure", "response_size", "invalid_json",
+                                           "invalid_content_type", "invalid_token", "http_unknown", "invalid_query")
+                                          + tuple("http_" + str(code) for code in PREFLIGHT_HTTP))
           LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?\Z")
           OID = re.compile(r"[0-9a-f]{40}\Z")
           STAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\Z")
@@ -99,11 +115,49 @@ jobs:
                   raise Hold("unexpected_redirect")
 
 
+          class PreflightNoRedirect(HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
+
+
+          def preflight_query(stage, repo):
+              # Identity is selected only from our fixed repository table, never from
+              # arbitrary caller text or an arbitrary query supplied to the transport.
+              need(type(repo) is str and repo in REPOS and stage in PREFLIGHT_STAGES, "invalid_query")
+              if stage == "root":
+                  return "query DiagnosticRoot { __typename }"
+              if stage == "repository":
+                  owner, name = repo.split("/")
+                  need(owner == "altsun" and re.fullmatch(r"[a-z0-9-]+", name) is not None, "invalid_query")
+                  return ('query DiagnosticRepository { repository(owner:"altsun",name:"' + name + '")'
+                          '{ databaseId nameWithOwner defaultBranchRef { name target { __typename oid } } } }')
+              return 'query DiagnosticType { __type(name:"' + PREFLIGHT_TYPES[stage] + '"){' + PREFLIGHT_FIELDS + ' } }'
+
+
+          def preflight_json(data):
+              need(type(data) is bytes and 0 < len(data) <= PREFLIGHT_LIMIT, "response_size")
+              def unique(items):
+                  value = {}
+                  for key, item in items:
+                      if key in value:
+                          raise ValueError("duplicate key")
+                      value[key] = item
+                  return value
+              def reject_number(value):
+                  raise ValueError("unsupported numeric token")
+              try:
+                  return json.loads(data.decode("utf-8"), object_pairs_hook=unique,
+                                    parse_float=reject_number, parse_constant=reject_number)
+              except (UnicodeError, ValueError, RecursionError):
+                  raise Hold("invalid_json") from None
+
+
           class GitHub:
               def __init__(self, token):
                   need(isinstance(token, str) and bool(token), "missing_token")
                   self.token = token
                   self.opener = build_opener(NoRedirect())
+                  self.preflight_opener = build_opener(ProxyHandler({}), PreflightNoRedirect())
 
               def request(self, route, method="GET", body=None, missing=False):
                   need(route.startswith("/") and not route.startswith("//"), "invalid_route")
@@ -125,6 +179,33 @@ jobs:
                       raise Hold("github_http_failure") from None
                   except OSError:
                       raise Hold("graphql_transport_failure" if route == "/graphql" else "github_transport_failure") from None
+
+
+              def preflight_read(self, stage, repo):
+                  # Dedicated bounded query client, separate from REST and commit write.
+                  query = preflight_query(stage, repo)
+                  need(type(self.token) is str and 0 < len(self.token) <= 8192 and self.token.isascii()
+                       and all(32 < ord(char) < 127 for char in self.token), "invalid_token")
+                  payload = json.dumps({"query": query}, separators=(",", ":")).encode("utf-8")
+                  req = Request(PREFLIGHT_ENDPOINT, method="POST", data=payload,
+                                headers={"Authorization": "Bearer " + self.token, "Accept": "application/json",
+                                         "Content-Type": "application/json", "User-Agent": "agent-ops-contributor-preflight"})
+                  try:
+                      with self.preflight_opener.open(req, timeout=PREFLIGHT_TIMEOUT) as res:
+                          need(res.geturl() == PREFLIGHT_ENDPOINT, "unexpected_redirect")
+                          if res.status != 200:
+                              raise Hold("http_" + str(res.status) if res.status in PREFLIGHT_HTTP else "http_unknown")
+                          content_type = res.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+                          need(content_type in ("application/json", "application/graphql-response+json"), "invalid_content_type")
+                          return preflight_json(res.read(PREFLIGHT_LIMIT + 1))
+                  except HTTPError as error:
+                      code = error.code
+                      error.close()
+                      if 300 <= code < 400:
+                          raise Hold("unexpected_redirect") from None
+                      raise Hold("http_" + str(code) if code in PREFLIGHT_HTTP else "http_unknown") from None
+                  except OSError:
+                      raise Hold("transport_failure") from None
 
 
           def pages(api, repo, identity, suffix, params):
@@ -340,38 +421,90 @@ jobs:
               return graphql_data(result, phase)
 
 
-          def shape(value, depth=0):
-              need(isinstance(value, dict) and depth <= 2, "graphql_schema_unverified")
-              kind, name = value.get("kind"), value.get("name")
+          def preflight_path(error, stage):
+              if "path" not in error:
+                  return "missing"
+              path = error["path"]
+              if type(path) is not list or not 1 <= len(path) <= 12 or any(
+                  not ((type(item) is str and 1 <= len(item) <= 128) or
+                       (type(item) is int and 0 <= item <= 100000)) for item in path
+              ):
+                  return "invalid"
+              if stage == "root" and path[0] == "__typename":
+                  return "root"
+              if stage == "repository" and path[0] == "repository":
+                  return "repository"
+              if stage in PREFLIGHT_TYPES and path[0] == "__type":
+                  return "type"
+              return "other"
+
+
+          def preflight_data(response, stage):
+              prefix = "preflight_" + stage
+              need(type(response) is dict and not (set(response) - {"data", "errors", "extensions"}), prefix + "_response_invalid")
+              if "errors" in response:
+                  errors = response["errors"]
+                  need(type(errors) is list and 0 < len(errors) <= 20 and all(type(item) is dict for item in errors),
+                       prefix + "_errors_invalid")
+                  kinds, codes, paths = set(), set(), set()
+                  for error in errors:
+                      kind = error.get("type")
+                      ext = error.get("extensions")
+                      code = ext.get("code") if type(ext) is dict else None
+                      kinds.add(kind if type(kind) is str and kind in PREFLIGHT_KINDS else "UNKNOWN")
+                      codes.add(code if type(code) is str and code in PREFLIGHT_CODES else "UNKNOWN")
+                      paths.add(preflight_path(error, stage))
+                  raise Hold(prefix + "_graphql_error_t=" + "+".join(sorted(kinds)) + "_c=" + "+".join(sorted(codes))
+                             + "_p=" + "+".join(sorted(paths)) + "_n=" + str(len(errors)))
+              need(type(response.get("data")) is dict, prefix + "_data_invalid")
+              return response["data"]
+
+
+          def preflight_stage(api, repo, stage):
+              need(stage in PREFLIGHT_STAGES, "preflight_invalid_stage")
+              prefix = "preflight_" + stage
+              try:
+                  data = api.preflight_read(stage, repo)
+              except Hold as error:
+                  reason = str(error)
+                  raise Hold(prefix + "_" + (reason if reason in PREFLIGHT_TRANSPORT else "transport_unverified")) from None
+              except Exception:
+                  raise Hold(prefix + "_transport_unverified") from None
+              return preflight_data(data, stage)
+
+
+          def shape(value, reason, depth=0):
+              need(type(value) is dict and depth <= 2, reason)
+              keys = {"kind", "name", "ofType"} if depth < 2 else {"kind", "name"}
+              need(set(value) == keys, reason)
+              kind, name = value["kind"], value["name"]
               if kind in ("NON_NULL", "LIST"):
-                  need(name is None and isinstance(value.get("ofType"), dict), "graphql_schema_unverified")
-                  return kind, shape(value["ofType"], depth + 1)
-              need(kind in ("SCALAR", "INPUT_OBJECT") and isinstance(name, str)
-                   and value.get("ofType") is None, "graphql_schema_unverified")
+                  need(name is None and type(value.get("ofType")) is dict, reason)
+                  return kind, shape(value["ofType"], reason, depth + 1)
+              need(kind in ("SCALAR", "INPUT_OBJECT") and type(name) is str and value.get("ofType") is None, reason)
               return kind, name
 
 
           def graphql_preflight(api, repo, identity, base, sha):
-              # POST is a query, not a mutation. Introspection may be unavailable;
-              # exact schema and current repository/ref evidence are required.
-              type_fields = "kind name inputFields { name type { kind name ofType { kind name ofType { kind name } } } }"
-              query = ("query ContributorPreflight($owner:String!,$name:String!){"
-                       "repository(owner:$owner,name:$name){databaseId nameWithOwner defaultBranchRef{name target{__typename oid}}}"
-                       + "".join(f'{alias}:__type(name:"{name}"){{{type_fields}}}' for alias, name in (
-                           ("branch", "CommittableBranch"), ("input", "CreateCommitOnBranchInput"),
-                           ("changes", "FileChanges"), ("addition", "FileAddition"), ("message", "CommitMessage")))
-                       + "}")
-              owner, name = repo.split("/")
-              data = graphql_call(api, {"query":query,"variables":{"owner":owner,"name":name}}, "preflight")
-              need(set(data) == {"repository","branch","input","changes","addition","message"}, "graphql_schema_unverified")
+              need(type(repo) is str and repo in REPOS and type(identity) is int
+                   and (identity, base) == REPOS[repo][:2] and oid(sha), "preflight_scope")
+              # Isolated diagnostic reads; stop at first failure and never retry.
+              need(preflight_stage(api, repo, "root") == {"__typename": "Query"}, "preflight_root_mismatch")
+              data = preflight_stage(api, repo, "repository")
+              reason = "preflight_repository_ref_unverified"
+              need(set(data) == {"repository"}, reason)
               repository = data["repository"]
-              need(isinstance(repository, dict) and type(repository.get("databaseId")) is int
+              need(type(repository) is dict and set(repository) == {"databaseId", "nameWithOwner", "defaultBranchRef"}
+                   and type(repository.get("databaseId")) is int
                    and repository["databaseId"] == identity and repository.get("nameWithOwner") == repo
-                   and isinstance(repository.get("defaultBranchRef"), dict)
+                   and type(repository.get("defaultBranchRef")) is dict
+                   and set(repository["defaultBranchRef"]) == {"name", "target"}
                    and repository["defaultBranchRef"].get("name") == base
-                   and isinstance(repository["defaultBranchRef"].get("target"), dict)
+                   and type(repository["defaultBranchRef"].get("target")) is dict
+                   and set(repository["defaultBranchRef"]["target"]) == {"__typename", "oid"}
                    and repository["defaultBranchRef"]["target"].get("__typename") == "Commit"
-                   and repository["defaultBranchRef"]["target"].get("oid") == sha, "graphql_ref_unverified")
+                   and repository["defaultBranchRef"]["target"].get("oid") == sha, reason)
+
               s, i, nn, ls = "SCALAR", "INPUT_OBJECT", "NON_NULL", "LIST"
               schemas = {
                   "branch":("CommittableBranch", {"branchName":(s,"String"),"id":(s,"ID"),"repositoryNameWithOwner":(s,"String")}),
@@ -381,17 +514,20 @@ jobs:
                   "addition":("FileAddition", {"path":(nn,(s,"String")),"contents":(nn,(s,"Base64String"))}),
                   "message":("CommitMessage", {"body":(s,"String"),"headline":(nn,(s,"String"))}),
               }
-              for alias, (expected_name, expected_fields) in schemas.items():
-                  info = data[alias]
-                  need(isinstance(info, dict) and info.get("kind") == "INPUT_OBJECT"
-                       and info.get("name") == expected_name and isinstance(info.get("inputFields"), list),
-                       "graphql_schema_unverified")
+              for stage, (expected_name, expected_fields) in schemas.items():
+                  data = preflight_stage(api, repo, stage)
+                  reason = "preflight_" + stage + "_schema_unverified"
+                  need(set(data) == {"__type"}, reason)
+                  info = data["__type"]
+                  need(type(info) is dict and set(info) == {"kind", "name", "inputFields"}
+                       and info.get("kind") == "INPUT_OBJECT" and info.get("name") == expected_name
+                       and type(info.get("inputFields")) is list, reason)
                   observed = {}
                   for field in info["inputFields"]:
-                      need(isinstance(field, dict) and isinstance(field.get("name"), str)
-                           and field["name"] not in observed, "graphql_schema_unverified")
-                      observed[field["name"]] = shape(field.get("type"))
-                  need(observed == expected_fields, "graphql_schema_unverified")
+                      need(type(field) is dict and set(field) == {"name","type"} and type(field.get("name")) is str
+                           and field["name"] not in observed, reason)
+                      observed[field["name"]] = shape(field.get("type"), reason)
+                  need(observed == expected_fields, reason)
 
 
           def current(api, repo, base):

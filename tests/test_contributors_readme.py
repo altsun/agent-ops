@@ -8,7 +8,10 @@ PROOF = ROOT / "verification/contributors-readme"
 
 
 def test_contributor_readme_offline_proof(tmp_path):
-    evidence = json.loads((PROOF / "evidence.json").read_bytes())["v3"]
+    # Preserve V1-V3 receipts without claiming that they prove V4.
+    historical = json.loads((PROOF / "evidence.json").read_bytes())["v3"]
+    assert historical["win_normal"]["mutants"] == 18
+    evidence = json.loads((PROOF / "v4-evidence.json").read_bytes())
     for mode in ("normal", "optimized"):
         output = tmp_path / (mode + ".json")
         options = ["-I", "-B"] + (["-O"] if mode == "optimized" else [])
@@ -23,8 +26,12 @@ def test_contributor_readme_offline_proof(tmp_path):
         assert result.returncode == 0, result.stdout + result.stderr
         assert not result.stderr
         observed = json.loads(output.read_bytes())
-        assert observed == evidence["win_" + mode]
-        assert evidence["wsl_status"] == "NOT_RUN_LOGON_SESSION_UNAVAILABLE"
+        assert observed == evidence["linux_" + mode]
         assert observed["oracle_fp"] == observed["oracle_fn"] == 0
-        assert observed["mutants"] == 18
+        assert observed["preflight_fp"] == observed["preflight_fn"] == 0
+        assert observed["preflight_worlds"] == 128
+        assert observed["preflight_accepted"] == 1
+        assert observed["mutants"] == 26
+        assert observed["post_preflight_drift_negative"] == 1
+        assert observed["replay_zero_writes"] == 1
         assert observed["reached"]["PR_CREATED"] == 1
