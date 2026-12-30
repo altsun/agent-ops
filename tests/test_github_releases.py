@@ -27,7 +27,7 @@ def test_github_releases_offline_verification_models_controls_and_evidence(tmp_p
     assert "PASS gate model: 177147 ternary states, 1 accepted, oracle FP=0 FN=0" in result.stdout
     assert "PASS publication model: 2049 states" in result.stdout
     assert "PASS workflow policy:" in result.stdout
-    assert "27/27 source mutants killed" in result.stdout
+    assert "32/32 source mutants killed" in result.stdout
     assert "0 surviving" in result.stdout
     assert "surviving mutation:" not in result.stderr
     assert result.stderr == ""
@@ -41,7 +41,10 @@ def test_github_releases_offline_verification_models_controls_and_evidence(tmp_p
     }
     assert evidence["controls"]["mutants_survived"] == 0
     assert evidence["controls"]["mutants_killed"] == evidence["controls"]["mutants_total"]
-    assert evidence["regression_mutants"]["mutants_killed"] == 10
+    assert evidence["regression_mutants"]["mutants_killed"] == 15
+    assert evidence["license"]["positive"] == 2
+    assert evidence["license"]["negative"] == 10
+    assert evidence["license"]["paths"] == 8
     assert evidence["census"] == {"positive": 2, "negative": 36}
     assert evidence["regression_mutants"]["mutants_survived"] == 0
     assert evidence["controls"]["positive"] > 0

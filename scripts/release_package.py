@@ -36,6 +36,7 @@ SHA256_RE = re.compile(r"[0-9a-f]{64}\Z")
 # checked in full: any tracked path there that does not match this table fails
 # closed instead of being silently omitted or accidentally included.
 ALLOWLIST: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"LICENSE\Z"), "license"),
     (re.compile(r"catalog/rules/[a-z0-9][a-z0-9_-]*/[a-z0-9][a-z0-9_-]*\.md\Z"), "rules"),
     (re.compile(r"catalog/skills/[a-z0-9][a-z0-9_-]*/SKILL\.md\Z"), "skills"),
     (
@@ -65,6 +66,7 @@ GUARDED_PREFIXES = (
     ".githooks/",
 )
 REQUIRED_PATHS = (
+    "LICENSE",
     "config/defaults.yaml",
     ".codex/hooks.json",
     ".githooks/pre-push",
@@ -250,6 +252,8 @@ def collect_files(repo: Path, commit: str) -> list[dict[str, Any]]:
             require(not guarded, f"unallowlisted_path:{path}")
             continue
         require(kind == "blob" and mode in SUPPORTED_MODES, f"unsupported_entry:{path}")
+        if path == "LICENSE":
+            require(mode == "100644", "invalid_license_mode")
         require(oid and re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", oid), "invalid_object_id")
         content = _git(repo, "cat-file", "blob", oid, binary=True)
         require(isinstance(content, bytes) and content, f"empty_file:{path}")
@@ -497,6 +501,13 @@ def verify_package(result: dict[str, Any]) -> None:
     sidecar_without_archive = {key: value for key, value in sidecar.items() if key != "archive"}
     require(sidecar_without_archive == inner, "package_manifest_inner_mismatch")
     require(isinstance(inner_manifest.get("files"), list), "package_manifest_invalid")
+    # An internally consistent but re-sealed archive without the legal notice
+    # is not a valid package. Do not collapse duplicate license entries.
+    notices = [item for item in inner_manifest["files"]
+               if isinstance(item, dict) and item.get("path") == "LICENSE"]
+    require(len(notices) == 1, "package_license_count_mismatch")
+    require(notices[0].get("role") == "license" and notices[0].get("mode") == "0644",
+            "package_license_metadata_mismatch")
     expected_files = {item["path"]: item for item in inner_manifest["files"]}
     try:
         with tarfile.open(fileobj=io.BytesIO(archive_bytes), mode="r:gz") as archive:

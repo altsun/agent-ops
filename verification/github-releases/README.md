@@ -1,6 +1,78 @@
 # Local GitHub Releases verification (L3)
 
-## Current-base integrated correction (2026-12-30, L4, offline)
+## Codex P1 legal-notice correction (2026-12-30, L4, offline)
+
+Review against signed PR #191 HEAD
+`b9f9d296136d779b7cc5685f265b4ed563f74755` identified that the MIT
+notice was excluded from its allowlisted substantial source package.
+The exact committed root `LICENSE` is now one required regular blob
+(mode 100644), assigned role `license`, with unchanged bytes in the
+archive and both manifests. Independent direct Git read at the exact
+parent: blob `638b3203e975cb552b6924954dccd11078060878`, 1,063 bytes,
+SHA-256 `71b002e637e5e4cecc0cad3e2582217cf3f584135d1507b89dcb78e254531d28`.
+The package readback requires exactly one LICENSE record with role and
+mode, validates existing member uniqueness/hashes/order, rejects
+self-consistent re-sealed no-license, duplicate-license or wrong
+license metadata; the build never reads an uncommitted notice or a
+substitute `LICENSE.txt`. This is a scope-preservation check, not a
+legal or security assessment of all bundled content. No license text
+or other allowlist path was changed.
+
+Actual read-only projection at the exact parent: 27 files, 76,035 bytes,
+8 rules/10 skills/2 hooks/5 catalog/1 manifest/1 license; only +1 file and
+1,063 bytes relative to 26-file prior scope. Projection of collected
+public paths/modes/hashes/sizes/roles excluding contents SHA-256
+`a80bb308f9ea2696b0ed13181289e2baeb4ae7a2cf92c7db471901b6e2de405f`.
+No actual release package/tag produced from the repository.
+
+**Independent oracle:** literal eight-path fixture set, direct committed
+Git notice bytes, independent SHA-256 and tar readback, exact role/0644,
+dirty notice and alias isolation. Two positive / ten reason-specific
+negative license controls: missing exact notice even with alias, empty,
+executable Git mode; independently re-sealed omitted notice, duplicate
+manifest notice, wrong role, manifest+archive wrong mode, archive-only
+mode mismatch, same-size byte mismatch and duplicate archive member.
+The re-seal oracle uses independent tarfile/JSON/hash generation, not the
+production package serializer, and exercises actual package readback.
+Five actual source mutants: remove allowlist (reject legitimate package);
+remove required path (admit missing notice); omit source mode check
+(admit executable notice); remove count guard (admit self-consistent
+omitted/duplicate notice); omit metadata guard (admit wrong role/mode).
+All killed by these specific counterexamples.
+
+Actual full native Windows ordinary non-E2E pytest exit0: 838 passed,
+21 skipped, 3 deselected, 72 subtests passed, one existing warning,
+241.63s (wrapper 242.586s), durable log SHA-256
+`540808172882b28a9416f1721010d8b4bbfedc4bbb7b825b1e3cf963e5e3ef03`.
+Initial disconnected attempt had no terminal receipt and is UNVERIFIED,
+not PASS; native process inventory showed no Python process before this
+fresh rerun. First local harness command hit a generated string-literal
+escaping syntax error; corrected and reran successfully. Native
+Windows normal/-O (optimized 50.521s) and WSL Ubuntu22.04 Python3.15.3
+normal/-O (14.772/13.081s) exit0, byte-identical deterministic
+`evidence.json` SHA-256
+`e7a9e816156bfecaf545112dad5bd8c905ec8f63b8bdf4c257dc386dd3e07ccf`.
+Totals 23 positive, 188 negative, 32/32 mutants killed, 0 survivors;
+unchanged 177,147 + 2,049 bounded model worlds, FP/FN 0/0.
+Native Ruff src/tests, changed release F,E9 and mypy25 source files PASS.
+
+Actual WSL signed synthetic gate normal/-O exit0 (1.046/1.033s), ephemeral
+fixture keys, eight exact paths including sha256-bound LICENSE and
+committed bytes in archive, three assets and independent GNU digest,
+same-input deterministic package, signed negative controls and unchanged
+Bash preflight proof. New versioned exact stdout receipts
+[`license-signed-linux-normal.json`](license-signed-linux-normal.json)
+SHA-256 `ae3bf275ecac46a93e364c3dad22477bd2bac1ca1604c660da1cb15996749781`
+and [`license-signed-linux-optimized.json`](license-signed-linux-optimized.json)
+SHA-256 `f19e74ec33b8e1c23737aa056e9eb08f15aab5c67ced7c2055895237494a0210`.
+The prior signed receipts below are immutable historical evidence.
+Exact locked Node suite and full ordinary Linux suite remain NOT RUN
+(existing missing dependencies, no install). No actual hosted tag,
+release, activation, publication, production or remote mutation in this
+correction; independent exact revision approval and live acceptance
+remain HOLD.
+
+## Historical pre-license current-base integrated correction (2026-12-30, L4, offline)
 
 Exact GitHub Verified main `f93706ff16f9ff17c75b8f52ac932454884c2ba9`
 (tree `a025e8c966cc565c7e51a738c3feac6fe4ed3451`) was fetched normally

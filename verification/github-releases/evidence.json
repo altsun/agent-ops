@@ -4,14 +4,21 @@
     "positive": 2
   },
   "controls": {
-    "mutants_killed": 27,
+    "mutants_killed": 32,
     "mutants_survived": 0,
-    "mutants_total": 27,
-    "negative": 178,
-    "positive": 21
+    "mutants_total": 32,
+    "negative": 188,
+    "positive": 23
   },
   "gate": {
     "release_plan_assets": 3
+  },
+  "license": {
+    "license_bytes": 1063,
+    "license_sha256": "71b002e637e5e4cecc0cad3e2582217cf3f584135d1507b89dcb78e254531d28",
+    "negative": 10,
+    "paths": 8,
+    "positive": 2
   },
   "limits": "Bounded finite models and synthetic offline controls only; not an unbounded proof of Python, Git, SSH, GitHub API or hosted CI behavior. No live tag, push, release, deployment, production data, credential or paid API was used.",
   "models": {
@@ -162,7 +169,7 @@
     "release_gate_false_positives": 0
   },
   "package": {
-    "files": 7,
+    "files": 8,
     "version": "0.1.0"
   },
   "pagination": {
@@ -214,9 +221,29 @@
       {
         "killed": true,
         "name": "ci-census"
+      },
+      {
+        "killed": true,
+        "name": "license-allowlist"
+      },
+      {
+        "killed": true,
+        "name": "license-required"
+      },
+      {
+        "killed": true,
+        "name": "license-mode"
+      },
+      {
+        "killed": true,
+        "name": "license-count"
+      },
+      {
+        "killed": true,
+        "name": "license-metadata"
       }
     ],
-    "mutants_killed": 10,
+    "mutants_killed": 15,
     "mutants_survived": 0
   },
   "schema_version": 1,

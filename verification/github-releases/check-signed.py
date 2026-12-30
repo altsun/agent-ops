@@ -5,6 +5,7 @@ import os
 import runpy
 import subprocess
 import sys
+import tarfile
 import tempfile
 import textwrap
 from pathlib import Path
@@ -132,6 +133,7 @@ def main():
         manifest=json.loads(Path(first["manifest"]).read_bytes())
         plan=json.loads(Path(first["release_plan"]).read_bytes())
         known_paths={
+            "LICENSE",
             "catalog/rules/core/coding.md","catalog/skills/fix-bug/SKILL.md",
             "catalog/profiles/default.yaml","config/defaults.yaml",".codex/hooks.json",
             ".githooks/pre-push","schemas/project-manifest.v1.schema.json",
@@ -139,6 +141,13 @@ def main():
         require({item["path"] for item in manifest["files"]}==known_paths, "independent package paths")
         for item in manifest["files"]:
             require(item["sha256"]==digest(repo/item["path"]), "independent file digest")
+        license_item = next(item for item in manifest["files"] if item["path"] == "LICENSE")
+        require(license_item["role"] == "license" and license_item["mode"] == "0644",
+                "independent license metadata")
+        with tarfile.open(first["archive"], "r:gz") as packed:
+            member = packed.getmember("agent-ops-0.1.0/LICENSE")
+            require(member.mode == 0o644 and packed.extractfile(member).read() == git("show", "HEAD:LICENSE"),
+                    "independent exact committed license bytes")
         require(plan["tag_object"]==tag_oid and plan["commit"]==commit, "plan exact ref")
         require(len(plan["assets"])==3 and all(
             item["sha256"]==digest(root/"out1"/item["name"]) for item in plan["assets"]
@@ -167,6 +176,7 @@ def main():
             "archive_sha256":digest(Path(first["archive"])),
             "manifest_sha256":digest(Path(first["manifest"])),
             "package_paths":len(known_paths),"assets":3,"deterministic_same_inputs":True,
+            "license_sha256":license_item["sha256"],"license_exact_committed_bytes":True,
             "negative_controls":negative,"live_api_called":False,
             "workflow_preflight_positive":1,"workflow_preflight_negative":7,
             "workflow_preflight_mutant_killed":1,

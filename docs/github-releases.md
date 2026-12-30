@@ -97,11 +97,18 @@ schemas) are intentionally excluded rather than packaged.
 | `hooks` | `.codex/hooks.json`, `.githooks/pre-push` |
 | `catalog` | `catalog/profiles/*.yaml`, `catalog/verification/coderabbit/check_policy.py`, `config/defaults.yaml` |
 | `manifest` | `schemas/project-manifest.v1.schema.json` |
+| `license` | Exact root `LICENSE` (regular committed blob, mode 100644) |
 
-Required paths (`.codex/hooks.json`, `.githooks/pre-push`,
+Required paths (`LICENSE`, `.codex/hooks.json`, `.githooks/pre-push`,
 `config/defaults.yaml`, `schemas/project-manifest.v1.schema.json`) and all five
-role groups must be present. The current checkout yields 25 allowlisted files:
-7 rules, 10 skills, 2 hooks, 5 catalog files and 1 manifest contract.
+other role groups must be present. The exact legal notice cannot be replaced
+by an alias, omitted, duplicated, re-licensed or read from the working tree.
+The archive and both manifest views must carry it exactly once, with role
+`license`, mode 0644 and committed bytes/size/SHA-256. The package readback
+rejects missing/duplicate notices and wrong metadata even when an archive
+and both manifest hashes are re-sealed consistently. Current exact parent
+projection yields 27 files: 8 rules, 10 skills, 2 hooks, 5 catalog files,
+1 manifest contract and 1 license; no other paths expanded.
 
 `agent-ops-<version>.tar.gz` contains `agent-ops-<version>/` with those files plus
 `manifest.json`. Fixed mtimes (0), uid/gid (0), empty owner names, sorted member

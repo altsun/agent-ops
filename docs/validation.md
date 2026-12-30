@@ -1,6 +1,32 @@
 # Validation evidence
 
-## GitHub Releases current-base census correction (2026-12-30, L4, offline)
+## GitHub Releases LICENSE correction (2026-12-30, L4, offline)
+
+Exact signed pre-correction PR #191 HEAD
+`b9f9d296136d779b7cc5685f265b4ed563f74755`. Addressed Codex P1
+omitted MIT notice: only required root regular mode100644 LICENSE,
+exact committed hash/size/mode and role, package readback rejects
+missing/duplicate/wrong metadata; no license text or other path changed.
+Direct exact-parent projection: 27 files/76,035 bytes; notice 1,063
+bytes SHA-256 `71b002e637e5e4cecc0cad3e2582217cf3f584135d1507b89dcb78e254531d28`.
+Actual native full ordinary non-E2E pytest exit0: 838 passed, 21 skipped,
+3 deselected, 72 subtests, one existing warning, 241.63s (wrapper 242.586s),
+durable log SHA-256 `540808172882b28a9416f1721010d8b4bbfedc4bbb7b825b1e3cf963e5e3ef03`.
+Earlier interrupted full attempt had no terminal result, UNVERIFIED;
+fresh rerun after no active Python process confirmed. Actual normal/-O
+Windows and WSL pass byte-identical evidence
+`e7a9e816156bfecaf545112dad5bd8c905ec8f63b8bdf4c257dc386dd3e07ccf`;
+23+/188-/32 mutants killed, zero survivors, 177,147 + 2,049 bounded
+worlds FP/FN0/0; 2+ /10- notice-specific controls and five actual source
+mutants. Actual signed WSL normal/optimized pass exact eight-path,
+three-asset fixture, committed LICENSE bytes independently checked
+and prior controls preserved; new versioned receipts and full scope
+in [formal verification](../verification/github-releases/README.md).
+Native Ruff/mypy PASS. Existing exact locked Node suite and full ordinary
+Linux NOT RUN (dependencies unavailable offline); no actual hosted tag,
+CI, release or production/activation/remote mutation by this correction.
+
+## Historical pre-license GitHub Releases current-base census correction (2026-12-30, L4, offline)
 
 Verified exact current main `f93706ff16f9ff17c75b8f52ac932454884c2ba9`;
 only dependency manifests changed from initial base, frozen correction

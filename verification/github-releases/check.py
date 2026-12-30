@@ -11,12 +11,14 @@ import argparse
 import base64
 import hashlib
 import http.server
+import io
 import itertools
 import json
 import os
 import re
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import types
@@ -622,6 +624,7 @@ def _base_files(version: str = "0.1.0") -> dict[str, bytes]:
             json.dumps({"name": "agent-ops", "version": version, "private": True}) + "\n"
         ).encode("utf-8"),
         ".github/workflows/ci.yml": _git(ROOT, "show", "HEAD:.github/workflows/ci.yml", binary=True),
+        "LICENSE": _git(ROOT, "show", "HEAD:LICENSE", binary=True),
         "catalog/rules/core/coding.md": b"Synthetic coding rule.\n",
         "catalog/skills/fix-bug/SKILL.md": b"Synthetic fix-bug skill.\n",
         "catalog/profiles/default.yaml": b"rules: {}\nskills: {}\n",
@@ -760,7 +763,7 @@ def check_package_controls(controls: dict[str, int], root: Path) -> dict[str, An
     require(inner["evidence"]["ci"]["run_id"] == 4242, "manifest CI evidence")
     require(inner["evidence"]["provenance"]["record_sha256"] == record_sha, "manifest provenance evidence")
     roles = {item["role"] for item in inner["files"]}
-    require(roles == {"rules", "skills", "hooks", "catalog", "manifest"}, "manifest roles")
+    require(roles == {"rules", "skills", "hooks", "catalog", "manifest", "license"}, "manifest roles")
     require([item["path"] for item in inner["files"]] == sorted(item["path"] for item in inner["files"]),
             "manifest file order")
     for item in inner["files"]:
@@ -981,6 +984,123 @@ def check_package_controls(controls: dict[str, int], root: Path) -> dict[str, An
         "version": first["version"],
         "files": len(inner["files"]),
     }
+
+
+def _license_package_variant(first: dict[str, Any], output: Path, variant: str) -> dict[str, Any]:
+    """Independent re-seal: no production package serializer or hash helper."""
+    inner = json.loads(json.dumps(first["inner_manifest"]))
+    license_item = next(item for item in inner["files"] if item["path"] == "LICENSE")
+    if variant == "omitted":
+        inner["files"].remove(license_item)
+    elif variant == "duplicate-manifest":
+        inner["files"].append(dict(license_item))
+    elif variant == "wrong-role":
+        license_item["role"] = "catalog"
+    elif variant == "wrong-mode":
+        license_item["mode"] = "0755"
+    root = "agent-ops-" + first["version"]
+    output.mkdir(parents=True)
+    archive_path = output / Path(first["archive"]).name
+    with tarfile.open(first["archive"], "r:gz") as source, tarfile.open(archive_path, "w:gz") as packed:
+        for member in source.getmembers():
+            notice = member.name == root + "/LICENSE"
+            if notice and variant == "omitted":
+                continue
+            data = source.extractfile(member).read()
+            if member.name == root + "/manifest.json":
+                data = (json.dumps(inner, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode()
+                member.size = len(data)
+            if notice and variant == "wrong-mode":
+                member.mode = 0o755
+            if notice and variant == "archive-mode-mismatch":
+                member.mode = 0o755
+            if notice and variant == "archive-byte-mismatch":
+                data = bytes([data[0] ^ 1]) + data[1:]
+            packed.addfile(member, io.BytesIO(data))
+            if notice and variant == "duplicate-archive":
+                packed.addfile(member, io.BytesIO(data))
+    archive_bytes = archive_path.read_bytes()
+    digest = hashlib.sha256(archive_bytes).hexdigest()
+    sidecar = {**inner, "archive": {"filename": archive_path.name, "sha256": digest,
+                                    "size": len(archive_bytes)}}
+    manifest_path = output / Path(first["manifest"]).name
+    manifest_path.write_bytes((json.dumps(sidecar, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode())
+    checksum_path = output / Path(first["checksum"]).name
+    checksum_path.write_bytes(f"{digest}  {archive_path.name}\n".encode("ascii"))
+    return {**first, "archive": archive_path, "manifest": manifest_path, "checksum": checksum_path,
+            "archive_sha256": digest, "manifest_sha256": hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
+            "checksum_sha256": hashlib.sha256(checksum_path.read_bytes()).hexdigest(), "inner_manifest": inner}
+
+
+def check_license_controls(controls: dict[str, int], root: Path) -> dict[str, Any]:
+    """Literal path/mode/role and independent exact committed byte oracle."""
+    before = controls.copy()
+    fixture = _make_repo(root / "licensed")
+    license_bytes = _git(fixture["repo"], "show", "HEAD:LICENSE", binary=True)
+    # The fixture includes the actual committed public notice, not an invented
+    # license or an independently re-licensed work.
+    require(license_bytes == _git(ROOT, "show", "HEAD:LICENSE", binary=True),
+            "fixture notice differs from committed notice")
+    first = release_package.build_package(
+        fixture["repo"], fixture["commit"], fixture["tag"], "altsun/agent-ops",
+        root / "license-out", ci_evidence=_ci_evidence(fixture["commit"]),
+        provenance_record=_provenance_record(fixture, b"source", b"evidence"),
+        provenance_record_sha256=_sha(b"record"),
+    )
+    release_package.verify_package(first)
+    literal_paths = {"LICENSE", "catalog/rules/core/coding.md", "catalog/skills/fix-bug/SKILL.md",
+                     "catalog/profiles/default.yaml", "config/defaults.yaml", ".codex/hooks.json",
+                     ".githooks/pre-push", "schemas/project-manifest.v1.schema.json"}
+    manifest = json.loads(Path(first["manifest"]).read_bytes())
+    require({item["path"] for item in manifest["files"]} == literal_paths, "literal package paths")
+    row = {"path": "LICENSE", "role": "license", "mode": "0644",
+           "size": len(license_bytes), "sha256": hashlib.sha256(license_bytes).hexdigest()}
+    for candidate in (manifest, first["inner_manifest"]):
+        require([item for item in candidate["files"] if item["path"] == "LICENSE"] == [row],
+                "exact one license in manifest")
+    with tarfile.open(first["archive"], "r:gz") as packed:
+        members = [member for member in packed.getmembers() if member.name == "agent-ops-0.1.0/LICENSE"]
+        require(len(members) == 1 and members[0].mode == 0o644
+                and packed.extractfile(members[0]).read() == license_bytes,
+                "exact committed notice in archive")
+    controls["positive"] += 1
+    (fixture["repo"] / "LICENSE").write_bytes(b"dirty uncommitted notice\n")
+    (fixture["repo"] / "LICENSE.txt").write_bytes(b"unrelated untracked file\n")
+    actual = release_package.collect_files(fixture["repo"], fixture["commit"])
+    require([x["content"] for x in actual if x["path"] == "LICENSE"] == [license_bytes]
+            and {x["path"] for x in actual} == literal_paths, "dirty notice changed immutable package")
+    controls["positive"] += 1
+
+    missing = _make_repo(root / "missing-license", omit={"LICENSE"}, extra={"LICENSE.txt": license_bytes})
+    _expect_release_error("missing_required_path:LICENSE",
+                          lambda: release_package.collect_files(missing["repo"], missing["commit"]))
+    controls["negative"] += 1
+    empty = _make_repo(root / "empty-license", overrides={"LICENSE": b""})
+    _expect_release_error("empty_file:LICENSE",
+                          lambda: release_package.collect_files(empty["repo"], empty["commit"]))
+    controls["negative"] += 1
+    executable = _make_repo(root / "executable-license")
+    _git(executable["repo"], "update-index", "--chmod=+x", "LICENSE")
+    _git(executable["repo"], "commit", "-q", "-m", "invalid executable notice")
+    exec_commit = _git(executable["repo"], "rev-parse", "HEAD")
+    _expect_release_error("invalid_license_mode",
+                          lambda: release_package.collect_files(executable["repo"], exec_commit))
+    controls["negative"] += 1
+    for variant, reason in (
+        ("omitted", "package_license_count_mismatch"),
+        ("duplicate-manifest", "package_license_count_mismatch"),
+        ("wrong-role", "package_license_metadata_mismatch"),
+        ("wrong-mode", "package_license_metadata_mismatch"),
+        ("archive-mode-mismatch", "package_file_mode_mismatch"),
+        ("archive-byte-mismatch", "package_file_hash_mismatch"),
+        ("duplicate-archive", "package_archive_duplicate_member"),
+    ):
+        altered = _license_package_variant(first, root / variant, variant)
+        _expect_release_error(reason, lambda altered=altered: release_package.verify_package(altered))
+        controls["negative"] += 1
+    return {"positive": controls["positive"] - before["positive"],
+            "negative": controls["negative"] - before["negative"],
+            "paths": len(literal_paths), "license_sha256": row["sha256"], "license_bytes": row["size"]}
 
 
 def _run_record(commit: str, **changes: Any) -> dict[str, Any]:
@@ -2324,6 +2444,59 @@ def check_regression_mutants(controls: dict[str, int], root: Path) -> dict[str, 
             ["run_id"] == 4242, "CI census mutant accepted older run")
     reports.append({"name": "ci-census", "killed": True})
 
+    license_fixture = _make_repo(root / "license-mutant-positive")
+    absent_fixture = _make_repo(root / "license-mutant-absent", omit={"LICENSE"})
+    def mutant(name, old, new):
+        return _load_module_from_source("mutant_" + name.replace("-", "_"),
+                    _mutate(package_source, old, new, name))
+
+    allowlist_mutant = mutant("license-allowlist", '    (re.compile(r"LICENSE\\Z"), "license"),\n', '')
+    try:
+        allowlist_mutant.collect_files(license_fixture["repo"], license_fixture["commit"])
+    except allowlist_mutant.ReleaseError as error:
+        require(error.code == "missing_required_path:LICENSE", "license allowlist mutant witness")
+    else:
+        raise VerificationError("license allowlist mutant accepted")
+    reports.append({"name": "license-allowlist", "killed": True})
+
+    required_mutant = mutant("license-required", '    "LICENSE",\n', '')
+    require("LICENSE" not in {x["path"] for x in
+             required_mutant.collect_files(absent_fixture["repo"], absent_fixture["commit"])},
+             "license required mutant witness")
+    reports.append({"name": "license-required", "killed": True})
+
+    mode_mutant = mutant("license-mode", '        if path == "LICENSE":\n'
+                         '            require(mode == "100644", "invalid_license_mode")\n', '')
+    _git(license_fixture["repo"], "update-index", "--chmod=+x", "LICENSE")
+    _git(license_fixture["repo"], "commit", "-q", "-m", "invalid executable notice")
+    mode_commit = _git(license_fixture["repo"], "rev-parse", "HEAD")
+    require([x["mode"] for x in mode_mutant.collect_files(license_fixture["repo"], mode_commit)
+             if x["path"] == "LICENSE"] == [0o755], "license mode mutant witness")
+    reports.append({"name": "license-mode", "killed": True})
+
+    first = release_package.build_package(
+        license_fixture["repo"], license_fixture["commit"], license_fixture["tag"], "altsun/agent-ops",
+        root / "license-mutant-package", ci_evidence=_ci_evidence(license_fixture["commit"]),
+        provenance_record=_provenance_record(license_fixture, b"source", b"evidence"),
+        provenance_record_sha256=_sha(b"record"),
+    )
+    count_guard = ('    require(len(notices) == 1, "package_license_count_mismatch")\n'
+                   '    require(notices[0].get("role") == "license" and notices[0].get("mode") == "0644",\n'
+                   '            "package_license_metadata_mismatch")\n')
+    count_mutant = mutant("license-count", count_guard,
+                         '    if notices:\n'
+                         '        require(notices[0].get("role") == "license" and notices[0].get("mode") == "0644",\n'
+                         '                "package_license_metadata_mismatch")\n')
+    for variant in ("omitted", "duplicate-manifest"):
+        count_mutant.verify_package(_license_package_variant(first, root / ("mutant-" + variant), variant))
+    reports.append({"name": "license-count", "killed": True})
+    metadata_mutant = mutant("license-metadata",
+                   '    require(notices[0].get("role") == "license" and notices[0].get("mode") == "0644",\n'
+                   '            "package_license_metadata_mismatch")\n', '')
+    for variant in ("wrong-role", "wrong-mode"):
+        metadata_mutant.verify_package(_license_package_variant(first, root / ("mutant-" + variant), variant))
+    reports.append({"name": "license-metadata", "killed": True})
+
     return {
         "mutants": reports,
         "mutants_killed": len(reports),
@@ -2344,6 +2517,7 @@ def run_all() -> dict[str, Any]:
     with tempfile.TemporaryDirectory(prefix="agentops-release-") as directory:
         root = Path(directory)
         package_controls = check_package_controls(controls, root)
+        license_controls = check_license_controls(controls, root / "license")
         check_ci_controls(controls, root / "ci")
         gate_controls = check_gate_controls(controls, root / "gate")
         http_controls = check_publication_http_controls(controls, root / "http")
@@ -2372,6 +2546,7 @@ def run_all() -> dict[str, Any]:
             "mutants_survived": 0,
         },
         "package": package_controls,
+        "license": license_controls,
         "gate": gate_controls,
         "publication_http": http_controls,
         "regression_mutants": regression_controls,
