@@ -36,7 +36,8 @@ def allowed_route(route, repo, base, files, sha):
     root = "/repos/" + repo
     need(u.path == root or u.path.startswith(root + "/"), "route")
     tail = u.path[len(root):]
-    if tail in ("", "/git/ref/heads/"+base, "/git/ref/heads/"+BRANCH):
+    if tail in ("", "/git/ref/heads/"+base, "/git/ref/heads/"+BRANCH,
+                "/git/matching-refs/heads/"+base, "/git/matching-refs/heads/"+BRANCH):
         need(not u.query, "route_query")
         return
     if re.fullmatch(r"/git/(?:commits|trees)/"+OID, tail):
