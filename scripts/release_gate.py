@@ -128,6 +128,11 @@ def run_provenance_check(
     signers: Path,
     archive: Path,
     evidence: Path,
+    github_merge_authority: Path | None = None,
+    github_merge_signature: Path | None = None,
+    github_merge_principal: str | None = None,
+    github_webflow_key: Path | None = None,
+    ci_binding: tuple[str, int, int] | None = None,
 ) -> None:
     checker = repo_root / "verification/provenance/check.py"
     require(checker.is_file(), "provenance_checker_unavailable")
@@ -137,6 +142,22 @@ def run_provenance_check(
         "provenance_checker_source_mismatch",
     )
     interpreter = [sys.executable, "-I", "-B"] + (["-O"] if sys.flags.optimize else [])
+    optional = (github_merge_authority, github_merge_signature, github_merge_principal, github_webflow_key)
+    require(all(value is not None for value in optional) or all(value is None for value in optional),
+            "incomplete_github_merge_authority")
+    extra = []
+    if github_merge_authority is not None:
+        require(ci_binding is not None, "missing_github_merge_ci_binding")
+        digest, run_id, attempt = ci_binding
+        require(type(run_id) is int and run_id > 0 and type(attempt) is int and attempt == 1,
+                "invalid_github_merge_ci_binding")
+        extra = ["--github-merge-authority", str(github_merge_authority.resolve()),
+                 "--github-merge-signature", str(github_merge_signature.resolve()),
+                 "--github-merge-principal", github_merge_principal,
+                 "--github-webflow-key", str(github_webflow_key.resolve()),
+                 "--github-merge-ci-sha256", digest,
+                 "--github-merge-ci-run-id", str(run_id),
+                 "--github-merge-ci-run-attempt", str(attempt)]
     try:
         result = subprocess.run(
             [
@@ -156,6 +177,7 @@ def run_provenance_check(
                 str(evidence),
                 "--expected",
                 str(expected),
+                *extra,
             ],
             cwd=repo_root,
             capture_output=True,
@@ -230,6 +252,10 @@ def run_gate(
     archive_path: Path,
     evidence_path: Path,
     output_dir: Path,
+    github_merge_authority: Path | None = None,
+    github_merge_signature: Path | None = None,
+    github_merge_principal: str | None = None,
+    github_webflow_key: Path | None = None,
 ) -> dict[str, Any]:
     repo_root = repo_root.resolve()
     ci_evidence_path = ci_evidence_path.resolve()
@@ -271,13 +297,13 @@ def run_gate(
             "commit": commit,
         }
 
-        def ci_present() -> dict[str, Any]:
+        def ci_present() -> tuple[dict[str, Any], bytes]:
             data = _read_file(ci_evidence_path, "missing_ci_evidence")
             value = _parse_json(data, "invalid_ci_evidence")
             require(isinstance(value, dict), "invalid_ci_evidence")
-            return value
+            return value, data
 
-        ci = stage("ci_present", ci_present)
+        ci, ci_raw = stage("ci_present", ci_present)
         def ci_identity() -> None:
             validate_ci_identity(ci, repository, tag, commit)
             require(
@@ -317,6 +343,12 @@ def run_gate(
                 signers_path,
                 archive_path,
                 evidence_path,
+                github_merge_authority,
+                github_merge_signature,
+                github_merge_principal,
+                github_webflow_key,
+                (sha256_hex(ci_raw), ci["run_id"], ci["run_attempt"])
+                if github_merge_authority is not None else None,
             ),
         )
 
@@ -380,6 +412,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--archive", type=Path, required=True)
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
+    for option in ("github-merge-authority", "github-merge-signature", "github-webflow-key"):
+        parser.add_argument("--" + option, type=Path)
+    parser.add_argument("--github-merge-principal")
     args = parser.parse_args(argv)
     try:
         result = run_gate(
@@ -393,6 +428,10 @@ def main(argv: list[str] | None = None) -> int:
             args.archive,
             args.evidence,
             args.output_dir,
+            args.github_merge_authority,
+            args.github_merge_signature,
+            args.github_merge_principal,
+            args.github_webflow_key,
         )
     except ReleaseError as error:
         print(f"Rejected: {error.code}", file=sys.stderr)
