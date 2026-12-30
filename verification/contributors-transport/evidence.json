@@ -1,0 +1,73 @@
+{
+  "base": "3ae65aba6b0ff5c67797e0c625b1166802cf8cd2",
+  "pinned_v4_blob": "86653ca430f0d792d247169bb8cb61863900aadd",
+  "source_hashes": {
+    "scripts/plan-contributors-readme.py": "4c5450a7f4086ff50c1893d9f43acb44e33127de0c39aa9b181cf4bc213f8eb1",
+    "scripts/read-contributors-transport.py": "0367bed69ff98dc01c2045c70226df3feecc496b8ec5da1bf277314f282cac59",
+    "verification/contributors-transport/check.py": "e4bce889dde716119c90a87496077a2c851059d3e42e345e9208200a9de15595"
+  },
+  "native": {
+    "python": "3.12.0",
+    "exit": [
+      0,
+      0
+    ]
+  },
+  "wsl": {
+    "python": "3.10.12",
+    "exit": [
+      0,
+      0
+    ]
+  },
+  "p1": {
+    "worlds": 64,
+    "FP": 0,
+    "FN": 0,
+    "admission_worlds": 64,
+    "admitted_worlds": 4,
+    "admission_FP": 0,
+    "admission_FN": 0,
+    "negative_controls": 120,
+    "mutants_killed": 8,
+    "survivors": 0,
+    "mocked_stdlib_wire": 1,
+    "actual_github_calls": 0,
+    "raw_control_zero_wire": 66,
+    "ambient_keylog_inert_positive": 1
+  },
+  "v2_native_regression": {
+    "exit": [
+      0,
+      0
+    ],
+    "worlds": 64,
+    "FP": 0,
+    "FN": 0,
+    "negative_controls": 41,
+    "mutants_killed": 7,
+    "survivors": 0,
+    "cli_positive": 1,
+    "cli_negative": 1
+  },
+  "hosted_ci": "NOT_RUN",
+  "live_transport": "HOLD",
+  "actual_authenticated_scope": "UNVERIFIED",
+  "actual_schedule": false,
+  "actual_writer": false,
+  "prior_p1_tree": "81da827c75523a0eaf0edb1550d2af61f4ed11f8",
+  "prior_p1_receipt": {
+    "worlds": 64,
+    "FP": 0,
+    "FN": 0,
+    "admission_worlds": 64,
+    "admitted_worlds": 4,
+    "admission_FP": 0,
+    "admission_FN": 0,
+    "negative_controls": 54,
+    "mutants_killed": 6,
+    "survivors": 0,
+    "mocked_stdlib_wire": 1,
+    "actual_github_calls": 0
+  }
+}

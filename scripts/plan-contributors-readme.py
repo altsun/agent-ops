@@ -158,6 +158,12 @@ def plan(value, ns):
     need(value["event"] in ("schedule", "workflow_dispatch") and value["ref"] == "refs/heads/"+base
          and ns["oid"](sha), "caller_scope")
     api = FixtureReads(value["reads"], repo)
+    return plan_from_reader(ns, repo, identity, base, fork, files, sha, api)
+
+
+def plan_from_reader(ns, repo, identity, base, fork, files, sha, api, *,
+                     evidence="SYNTHETIC_ONLY", provider_calls=False):
+    """Shared read-only core; external reader must independently enforce scope."""
     meta, _ = api.request(f"/repos/{repo}")
     need(type(meta) is dict and meta.get("full_name") == repo and type(meta.get("id")) is int
          and meta["id"] == identity and meta.get("private") is False and meta.get("archived") is False
@@ -188,7 +194,7 @@ def plan(value, ns):
     api.finish()
     # Only digests and counts leave the synthetic planner, never author IDs,
     # contributor names, README text, paths outside fixed public README names.
-    receipt = {"schema":"contributors-planner-receipt-v1", "evidence":"SYNTHETIC_ONLY",
+    receipt = {"schema":"contributors-planner-receipt-v1", "evidence":evidence,
                "status":"PROPOSAL_ONLY" if changes else "NO_CHANGE",
                "source_blob":SOURCE_BLOB, "repository":repo, "repository_id":identity,
                "base":sha, "closed_count":len(first[0]), "eligible_contributors":len(first[1]),
@@ -196,7 +202,7 @@ def plan(value, ns):
                "changes":[{"path":p,"old_blob":blobs[p],"new_blob":ns["blob"](new),
                            "old_sha256":digest(originals[p]),"new_sha256":digest(new)}
                           for p,new in sorted(changes.items())],
-               "writer_authority":False, "actual_provider_calls":False,
+               "writer_authority":False, "actual_provider_calls":provider_calls,
                "runtime_schedule":False, "live_transport_verified":False}
     receipt["plan_sha256"] = digest(canonical(receipt))
     return receipt, originals, changes
