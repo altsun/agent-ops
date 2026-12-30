@@ -226,3 +226,86 @@ GraphQL diagnostics now expose only fixed operation-phase and allowlisted observ
 Rerun the same commands above. Native Windows normal/-O V3: 256 retained worlds FP/FN 0, 18 actual source mutation controls (7 new), 17 preflight zero-write negatives, 9 commit diagnostic prefix-two negatives, 4 actual inert HTTP wrapper negatives, 3 no-preflight controls, one literal named-branch positive; prior V2 controls remain. The old refName mutation is refused by the independent literal mock schema after branch+commit request attempts, without opening a PR. Exact partial/failure prefixes and the absence of a preflight read for preview/no-change/existing lock are verified. WSL attempted normal and optimized but the native session returned logon session unavailable before Python started; V3 WSL NOT RUN, retained V2 WSL receipts are historical. Full hosted CI, actual GraphQL introspection, token authority, GitHub signing and live writer acceptance NOT RUN. No remote write, settings changes, credentials or real writer retry.
 
 Native targeted ordinary pytest wrapper: 1 passed (0.87 s); exact YAML parsing and existing Ruff E9/F checks on embedded source/verifier/test passed. Full unrelated regression suite not rerun.
+
+## V4 separated GraphQL preflight (offline candidate, 2026-12-30)
+
+Risk L3: all seven read-only observations must succeed, in order, before the
+first existing branch-create call. V3 actual writer preflight returned
+`preflight_error_unknown` and issued no writer requests; its specific cause
+remains **UNKNOWN**. The separate Phi owner-approved read-only diagnostic
+[run 52714803145](https://github.com/altsun/phi-calculator/actions/runs/52714803145),
+attempt 1, job 163145639508, head
+`de995ab54ddda5af98ea3cead489dd55ecdd65d9`, workflow blob
+`e7f9c397f8d04740c08ae6209c648c5c8aa24c43`, reported all seven reads OK.
+Its ordinary hosted run/job conclusion and exact workflow were re-read.
+This is historical evidence under the diagnostic's contents-read token,
+not a V4 actual writer receipt, proof of the combined-query root cause,
+or evidence that an elevated writer would pass.
+
+The V4 candidate isolates the successful diagnostic query shape: a root-only
+query, literal repository query derived solely from the existing fixed
+managed repository allowlist, then five individually named input type
+queries. No aliases, caller-supplied query, variables, or generic
+REST-media/API-version headers for these reads. Dedicated token client uses
+Accept application/json, explicit central diagnostic User-Agent, no proxy,
+no redirect, exactly HTTP 200 and JSON content type, one attempt, 15-second
+socket timeout, 262,144-byte response limit, strict UTF-8 JSON and unique
+keys. The existing hosted timeout remains an overall bound. Known exact
+error type/code, bounded path class, stage and count (or UNKNOWN) are
+sanitized; no raw provider text, response, arbitrary path, query variable or
+token is logged. Partial data alongside any errors never passes. Stop at
+first failure, unlike the independently scoped diagnostic which can continue
+distinct schema probes. All five exact documented nested field identities
+remain required. Scope includes repository stable ID, exact owner/name,
+default branch (main or fork-main), Commit type and expected full SHA. See
+[GraphQL queries](https://docs.github.com/en/graphql/guides/forming-calls-with-graphql),
+[Git input reference](https://docs.github.com/en/graphql/reference/git), and
+[Commit input reference](https://docs.github.com/en/graphql/reference/commits).
+Provider schema/permission availability under the V4 caller is not verified.
+
+The REST repository metadata, contributor census, marker/README scope,
+existing branch/open PR safeguards, writer authorization/permissions,
+commit operation with branchName + expectedHeadOid, signed exact readback
+and draft PR remain unchanged. In particular, re-read exact current main
+after all seven preflight observations and immediately before first branch
+create, then retain existing later ref rechecks. A main change during the
+schema reads produces HOLD with zero writes. Removing that post-preflight
+guard permits an orphan branch attempt (one mock write) in the negative
+witness; expectedHeadOid on the separate automation branch cannot replace
+the main check. These checks do not establish atomic cross-ref CAS or
+global writer exclusivity.
+
+Existing V1–V3 evidence.json remains byte-identical historical evidence.
+V4 `check.py` and `v4-evidence.json` are a new offline actual embedded
+source proof, not a replay of V3 conclusions. Normal and optimized cloud
+Linux Python 3.12.16:
+
+- Previous 256-world writer decision model retained (243 HOLD, 8 NO_CHANGE,
+  4 PREVIEW, 1 PR_CREATED, FP/FN 0; two modeled write worlds).
+- 128 first-failure preflight worlds (127 stop at first absent/failed gate
+  with zero writes, one complete exact seven-read prefix permits existing
+  three mock writes; FP/FN 0). Ordinary replay adds zero writes and reads.
+- 19 reason-specific preflight controls, 17 dedicated transport negatives,
+  7 literal request positives, 8 managed-repository literal query checks,
+  4 cross-scope refusals, 5 sanitized error controls, one mid-preflight
+  main-drift refusal. Existing pagination, open-file, marker, byte
+  preservation, commit diagnostic and generic HTTP wrapper cases retained.
+- 26 actual source mutations detected across previous and new scope:
+  removal of schema/reference/partial-error conditions, omitted root or
+  reordered/missing stage trace, altered endpoint/size/redaction/scope,
+  post-preflight ref-guard omission. Relevant mutants admit the intended
+  invalid or disordered trace, expose the synthetic marker, or cause the
+  otherwise refused orphan-branch mock attempt; this is not merely a crash.
+
+Reproduce using the existing normal/optimized commands and the existing
+pytest proof entrypoint. The cloud source-only environment lacked pytest, so
+the actual test function was independently invoked in a temporary directory
+and exited 0, comparing both subprocess receipts; this is not a pytest run.
+Scope: synthetic bounded model and actual source
+with inert transports; no live provider calls, credentials, Git mutations,
+permission changes, dispatch, scanner, deploy or actual data. Native Windows,
+full repository dependency suite and hosted CI are NOT RUN in this source-only
+preview. A full exact local checkout must materialize and revalidate the
+candidate before any normal push. Separate owner approval for the central
+PR/ordinary free CI, merge gates, later consumer repin and any actual writer
+authorization is mandatory; no automatic retry of the failed V3 writer.

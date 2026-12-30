@@ -5,11 +5,14 @@ import base64
 import copy
 import hashlib
 import json
+import io
+from itertools import product
 from urllib.parse import urlsplit, parse_qs
 
 ROOT = Path(__file__).resolve().parents[2]
 YAML = ROOT / ".github/workflows/contributors-readme.yml"
 MARK = "          python3 - <<'PY'\n"
+STAGES = ("root", "repository", "branch", "input", "changes", "addition", "message")
 REPO = "altsun/agent-ops"
 RID = 1450053763
 BASE = "a"*40
@@ -70,13 +73,13 @@ def introspection_fixture():
         "message": ("CommitMessage", "body:String headline:String!"),
     }
 
-    def type_node(text):
+    def type_node(text, depth=0):
         if text.endswith("!"):
-            return {"kind":"NON_NULL","name":None,"ofType":type_node(text[:-1])}
+            return {"kind":"NON_NULL","name":None,"ofType":type_node(text[:-1],depth+1)}
         if text.startswith("[") and text.endswith("]"):
-            return {"kind":"LIST","name":None,"ofType":type_node(text[1:-1])}
+            return {"kind":"LIST","name":None,"ofType":type_node(text[1:-1],depth+1)}
         kind = "SCALAR" if text in ("String","ID","GitObjectID","Base64String") else "INPUT_OBJECT"
-        return {"kind":kind,"name":text,"ofType":None}
+        return {"kind":kind,"name":text,**({"ofType":None} if depth<2 else {})}
 
     result = {"repository":{"databaseId":RID,"nameWithOwner":REPO,"defaultBranchRef":
                 {"name":"main","target":{"__typename":"Commit","oid":BASE}}}}
@@ -91,10 +94,10 @@ def introspection_fixture():
 
 class Fixture:
     def __init__(self, ns, *, scope=True, complete=True, author=True, marker=True, changed=True,
-                 existing=False, signed=True, multipage=False, fault=None, ack=None):
+                 existing=False, signed=True, multipage=False, fault=None, ack=None, preflight_failures=()):
         self.ns=ns; self.scope=scope; self.complete=complete; self.author=author; self.marker=marker
         self.changed=changed; self.existing=existing; self.signed=signed; self.multipage=multipage; self.fault=fault
-        self.writes=[]; self.censuses=0; self.main_reads=0; self.preflight_reads=0; self.branch=None; self.additions={}
+        self.writes=[]; self.censuses=0; self.main_reads=0; self.preflight_reads=0; self.preflight_stages=[]; self.preflight_failures=set(preflight_failures); self.preflight_drift=False; self.branch=None; self.additions={}
         prefix=PREFIX if ack is None else PREFIX.replace(b"acknowledged-ids= -->", b"acknowledged-ids="+ack+b" -->")
         block=START+b"\n"+END if ack==b"333" or changed else START+b"\n"+EXPECTED+b"\n"+END
         self.raw=prefix + (block if marker else b"missing") + SUFFIX
@@ -104,36 +107,45 @@ class Fixture:
             self.rows += [row(n,23631165,"altsun") for n in range(10,110)]
         self.rows.sort(key=lambda r:r["number"])
 
+    def preflight_read(self, stage, repo):
+        self.preflight_reads += 1
+        self.preflight_stages.append(stage)
+        if self.fault=="preflight_mid_drift" and stage=="changes": self.preflight_drift=True
+        require(repo==REPO and stage in STAGES and self.branch is None and not self.writes,
+                "preflight read before branch creation")
+        if stage in self.preflight_failures:
+            return {"errors":[{"type":"FORBIDDEN"}]}
+        if stage=="root":
+            if self.fault=="root_type": return {"data":{"__typename":"Mutation"}}
+            return {"data":{"__typename":"Query"}}
+        data=introspection_fixture()["data"]
+        if self.fault=="schema_old_refname": data["branch"]["inputFields"][0]["name"]="refName"
+        if self.fault=="schema_missing_field": data["branch"]["inputFields"].pop()
+        if self.fault=="schema_extra_field": data["branch"]["inputFields"].append({"name":"other","type":{"kind":"SCALAR","name":"String","ofType":None}})
+        if self.fault=="schema_duplicate_field": data["branch"]["inputFields"].append(copy.deepcopy(data["branch"]["inputFields"][0]))
+        if self.fault=="schema_wrong_scalar": data["branch"]["inputFields"][0]["type"]["name"]="Boolean"
+        if self.fault=="schema_wrong_wrapper": data["input"]["inputFields"][0]["type"]["kind"]="LIST"
+        if self.fault=="schema_wrong_nested": data["changes"]["inputFields"][0]["type"]["ofType"]["ofType"]["kind"]="SCALAR"
+        if self.fault=="schema_null_type": data["message"]=None
+        if self.fault=="schema_bad_id": data["repository"]["databaseId"]=True
+        if self.fault=="schema_wrong_repo": data["repository"]["nameWithOwner"]="other/repo"
+        if self.fault=="schema_wrong_ref": data["repository"]["defaultBranchRef"]["name"]="other"
+        if self.fault=="schema_stale_oid": data["repository"]["defaultBranchRef"]["target"]["oid"]="e"*40
+        if stage=="repository":
+            return {"data":{"repository":data["repository"]}}
+        if self.fault=="schema_missing_alias" and stage=="addition": return {"data":{}}
+        value={"data":{"__type":data[stage]}}
+        if self.fault=="schema_partial_error" and stage=="branch":
+            value["errors"]=[{"type":"FORBIDDEN","message":"SECRET-PROVIDER-DATA","path":["__type","SECRET-PROVIDER-DATA"]}]
+        if self.fault=="schema_unknown_error" and stage=="input":
+            value={"errors":[{"type":"SECRET-PROVIDER-TYPE","message":"SECRET-PROVIDER-DATA","extensions":{"code":"SECRET-PROVIDER-DATA"},"path":["SECRET-PROVIDER-DATA"]}]}
+        if self.fault=="schema_missing_data" and stage=="changes": value={}
+        if self.fault=="schema_http" and stage=="message": raise self.ns["Hold"]("http_403")
+        if self.fault=="schema_unknown_transport" and stage=="input": raise self.ns["Hold"]("SECRET-PROVIDER-DATA")
+        return value
+
     def request(self, route, method="GET", body=None, missing=False):
         p=urlsplit(route); q=parse_qs(p.query); path=p.path
-        if path=="/graphql" and method=="POST" and body["query"].startswith("query ContributorPreflight("):
-            self.preflight_reads += 1
-            require(self.branch is None and not self.writes and
-                    body["variables"]=={"owner":REPO.split("/")[0],"name":REPO.split("/")[1]} and
-                    all(f'__type(name:"{name}")' in body["query"] for name in
-                        ("CommittableBranch","CreateCommitOnBranchInput","FileChanges","FileAddition","CommitMessage"))
-                    and "inputFields { name type { kind name ofType { kind name ofType { kind name } } } }" in body["query"]
-                    and "mutation" not in body["query"],"preflight is exact read-only query before branch creation")
-            info=introspection_fixture()
-            data=info["data"]
-            if self.fault=="schema_old_refname": data["branch"]["inputFields"][0]["name"]="refName"
-            if self.fault=="schema_missing_field": data["branch"]["inputFields"].pop()
-            if self.fault=="schema_extra_field": data["branch"]["inputFields"].append({"name":"other","type":{"kind":"SCALAR","name":"String","ofType":None}})
-            if self.fault=="schema_duplicate_field": data["branch"]["inputFields"].append(copy.deepcopy(data["branch"]["inputFields"][0]))
-            if self.fault=="schema_wrong_scalar": data["branch"]["inputFields"][0]["type"]["name"]="Boolean"
-            if self.fault=="schema_wrong_wrapper": data["input"]["inputFields"][0]["type"]["kind"]="LIST"
-            if self.fault=="schema_wrong_nested": data["changes"]["inputFields"][0]["type"]["ofType"]["ofType"]["kind"]="SCALAR"
-            if self.fault=="schema_null_type": data["message"]=None
-            if self.fault=="schema_missing_alias": del data["addition"]
-            if self.fault=="schema_bad_id": data["repository"]["databaseId"]=True
-            if self.fault=="schema_wrong_repo": data["repository"]["nameWithOwner"]="other/repo"
-            if self.fault=="schema_wrong_ref": data["repository"]["defaultBranchRef"]["name"]="other"
-            if self.fault=="schema_stale_oid": data["repository"]["defaultBranchRef"]["target"]["oid"]="e"*40
-            if self.fault=="schema_partial_error": info["errors"]=[{"type":"FORBIDDEN","message":"SECRET-PROVIDER-DATA"}]
-            if self.fault=="schema_unknown_error": info={"errors":[{"type":"SECRET-PROVIDER-TYPE","message":"SECRET-PROVIDER-DATA"}]}
-            if self.fault=="schema_missing_data": info={}
-            if self.fault=="schema_http": raise self.ns["Hold"]("graphql_http_403")
-            return info,""
         if method!="GET": self.writes.append((method,path,copy.deepcopy(body)))
         if path==f"/repos/{REPO}": return ({"id":RID,"full_name":REPO,"private":False if self.scope else True,
             "archived":False,"disabled":False,"fork":False,"default_branch":"main","owner":{"id":23631165}},"")
@@ -141,6 +153,7 @@ class Fixture:
             self.main_reads+=1
             actual="d"*40 if self.fault=="base_drift" and self.main_reads>=3 else BASE
             if self.fault=="postcommit_drift" and self.branch==COMMIT: actual="d"*40
+            if self.preflight_drift: actual="d"*40
             return ref("main",actual),""
         if path==f"/repos/{REPO}/pulls" and method=="GET":
             if q.get("state")==["open"]:
@@ -389,19 +402,51 @@ def main():
     require(source().count(anchor)==1,"line ending mutation anchor")
     altered=load(source().replace(anchor,""));require(altered["update"](mixed,EXPECTED)!=mixed,"mixed ending mutation witness")
     preflight_controls=(
-        ("schema_old_refname","graphql_schema_unverified"),("schema_missing_field","graphql_schema_unverified"),
-        ("schema_extra_field","graphql_schema_unverified"),("schema_duplicate_field","graphql_schema_unverified"),
-        ("schema_wrong_scalar","graphql_schema_unverified"),("schema_wrong_wrapper","graphql_schema_unverified"),
-        ("schema_wrong_nested","graphql_schema_unverified"),("schema_null_type","graphql_schema_unverified"),
-        ("schema_missing_alias","graphql_schema_unverified"),("schema_bad_id","graphql_ref_unverified"),
-        ("schema_wrong_repo","graphql_ref_unverified"),("schema_wrong_ref","graphql_ref_unverified"),
-        ("schema_stale_oid","graphql_ref_unverified"),("schema_partial_error","preflight_forbidden"),
-        ("schema_unknown_error","preflight_error_unknown"),("schema_missing_data","preflight_data_invalid"),
-        ("schema_http","preflight_graphql_http_403"),
+        ("root_type","preflight_root_mismatch","root"),
+        ("schema_old_refname","preflight_branch_schema_unverified","branch"),
+        ("schema_missing_field","preflight_branch_schema_unverified","branch"),
+        ("schema_extra_field","preflight_branch_schema_unverified","branch"),
+        ("schema_duplicate_field","preflight_branch_schema_unverified","branch"),
+        ("schema_wrong_scalar","preflight_branch_schema_unverified","branch"),
+        ("schema_wrong_wrapper","preflight_input_schema_unverified","input"),
+        ("schema_wrong_nested","preflight_changes_schema_unverified","changes"),
+        ("schema_null_type","preflight_message_schema_unverified","message"),
+        ("schema_missing_alias","preflight_addition_schema_unverified","addition"),
+        ("schema_bad_id","preflight_repository_ref_unverified","repository"),
+        ("schema_wrong_repo","preflight_repository_ref_unverified","repository"),
+        ("schema_wrong_ref","preflight_repository_ref_unverified","repository"),
+        ("schema_stale_oid","preflight_repository_ref_unverified","repository"),
+        ("schema_partial_error","preflight_branch_graphql_error_t=FORBIDDEN_c=UNKNOWN_p=type_n=1","branch"),
+        ("schema_unknown_error","preflight_input_graphql_error_t=UNKNOWN_c=UNKNOWN_p=other_n=1","input"),
+        ("schema_missing_data","preflight_changes_data_invalid","changes"),
+        ("schema_http","preflight_message_http_403","message"),
+        ("schema_unknown_transport","preflight_input_transport_unverified","input"),
     )
-    for fault, reason in preflight_controls:
+    for fault, reason, stage in preflight_controls:
         f=Fixture(ns,fault=fault)
-        require(execute(ns,f)==("HOLD",reason) and not f.writes and f.preflight_reads==1,"preflight "+fault)
+        require(execute(ns,f)==("HOLD",reason) and not f.writes and
+                tuple(f.preflight_stages)==STAGES[:STAGES.index(stage)+1],"preflight "+fault)
+        require("SECRET-PROVIDER" not in reason,"sanitized preflight")
+    # Independent first-failure prefix truth table. Only all seven observed
+    # positive responses admit the three existing writes.
+    preflight_worlds=preflight_accepted=preflight_fp=preflight_fn=0
+    for bits in product((False,True),repeat=7):
+        failures=[stage for stage,ok in zip(STAGES,bits) if not ok]
+        first=bits.index(False) if failures else 6
+        f=Fixture(ns,preflight_failures=failures)
+        result=execute(ns,f)
+        expected=not failures
+        actual=result[0]=="PR_CREATED"
+        require(actual==expected and len(f.writes)==(3 if expected else 0),"seven-stage write oracle")
+        require(tuple(f.preflight_stages)==STAGES[:first+1],"strict prefix oracle")
+        if not expected:
+            require(result==("HOLD","preflight_"+STAGES[first]+"_graphql_error_t=FORBIDDEN_c=UNKNOWN_p=missing_n=1"),"first refusal")
+        preflight_worlds+=1;preflight_accepted+=actual
+        preflight_fp+=actual and not expected;preflight_fn+=expected and not actual
+    require(preflight_accepted==1,"preflight non-vacuity")
+    f=Fixture(ns,fault="preflight_mid_drift")
+    require(execute(ns,f)==("HOLD","base_drift") and tuple(f.preflight_stages)==STAGES and not f.writes,
+            "main changed while schema reads were in flight: fresh post-preflight ref check")
     commit_controls=(("commit_forbidden","commit_forbidden"),("commit_schema_error","commit_schema_error"),
         ("commit_unknown_error","commit_error_unknown"),("commit_mixed_error","commit_error_mixed"),
         ("commit_bad_errors","commit_errors_invalid"),("commit_missing_data","commit_data_invalid"),
@@ -409,29 +454,46 @@ def main():
         ("commit_unknown_transport","commit_transport_unverified"))
     for fault, reason in commit_controls:
         f=Fixture(ns,fault=fault)
-        require(execute(ns,f)==("HOLD",reason) and len(f.writes)==2 and f.preflight_reads==1,"commit diagnostic "+fault)
+        require(execute(ns,f)==("HOLD",reason) and len(f.writes)==2 and f.preflight_reads==7,"commit diagnostic "+fault)
         require("SECRET-PROVIDER" not in reason,"sanitized reason")
     for options,write,expected in (({},False,"PREVIEW"),({"changed":False},True,"NO_CHANGE"),({"existing":True},True,"HOLD")):
         f=Fixture(ns,**options)
         require(execute(ns,f,write)[0]==expected and not f.writes and not f.preflight_reads,"no needless preflight")
     f=Fixture(ns)
-    require(execute(ns,f)==("PR_CREATED",None) and f.preflight_reads==1 and len(f.writes)==3,"valid branchName positive")
+    require(execute(ns,f)==("PR_CREATED",None) and f.preflight_reads==7 and len(f.writes)==3,"valid branchName positive")
     require(f.writes[1][2]["variables"]["input"]["branch"]=={"repositoryNameWithOwner":REPO,"branchName":"automation/contributors-readme"},"literal named branch")
+    require(tuple(f.preflight_stages)==STAGES,"all seven reads before writes")
+    previous_writes=len(f.writes); previous_reads=f.preflight_reads
+    require(execute(ns,f)==("HOLD","automation_branch_exists") and len(f.writes)==previous_writes and f.preflight_reads==previous_reads,"same branch replay adds zero reads/writes")
     # Actual omissions with separate positive transport or exact partial-prefix witness.
-    v3_mutants=(
+    v4_mutants=(
         ('    graphql_preflight(api, repo, identity, base, sha)','',"schema_old_refname","PR_CREATED",3),
-        ('        need(observed == expected_fields, "graphql_schema_unverified")','',"schema_old_refname","PR_CREATED",3),
-        ('        need(observed == expected_fields, "graphql_schema_unverified")','        need(set(observed) == set(expected_fields), "graphql_schema_unverified")',"schema_wrong_scalar","PR_CREATED",3),
+        ('        need(observed == expected_fields, reason)','',"schema_old_refname","PR_CREATED",3),
+        ('        need(observed == expected_fields, reason)','        need(set(observed) == set(expected_fields), reason)',"schema_wrong_scalar","PR_CREATED",3),
         ('and repository["defaultBranchRef"]["target"].get("oid") == sha','and True',"schema_stale_oid","PR_CREATED",3),
-        ('    if "errors" in response:','    if False and "errors" in response:',"commit_partial_error","PR_CREATED",3),
-        ('    if "errors" in response:','    if False and "errors" in response:',"schema_partial_error","PR_CREATED",3),
+        ('    need(isinstance(response, dict), phase + "_response_invalid")\n    if "errors" in response:',
+         '    need(isinstance(response, dict), phase + "_response_invalid")\n    if False and "errors" in response:',"commit_partial_error","PR_CREATED",3),
+        ('    need(type(response) is dict and not (set(response) - {"data", "errors", "extensions"}), prefix + "_response_invalid")\n    if "errors" in response:',
+         '    need(type(response) is dict and not (set(response) - {"data", "errors", "extensions"}), prefix + "_response_invalid")\n    if False and "errors" in response:',"schema_partial_error","PR_CREATED",3),
         ('"repositoryNameWithOwner":repo,"branchName":BRANCH','"repositoryNameWithOwner":repo,"refName":"refs/heads/"+BRANCH',None,"HOLD",2),
+        ('    need(preflight_stage(api, repo, "root") == {"__typename": "Query"}, "preflight_root_mismatch")','',"root_type","PR_CREATED",3),
     )
-    selected=v3_mutants
+    selected=v4_mutants
     for anchor,replacement,fault,status,count in selected:
-        require(source().count(anchor)==1,"V3 mutation anchor")
+        require(source().count(anchor)==1,"V4 mutation anchor")
         changed=load(source().replace(anchor,replacement)); f=Fixture(changed,fault=fault)
-        require(execute(changed,f)[0]==status and len(f.writes)==count,"V3 mutation witness")
+        require(execute(changed,f)[0]==status and len(f.writes)==count,"V4 mutation witness")
+    # Omitted or reordered schema stages can receive positive data and write;
+    # the separate exact trace oracle detects those invalid traces.
+    ordering_mutants=(
+        ("for stage, (expected_name, expected_fields) in schemas.items():","for stage, (expected_name, expected_fields) in list(schemas.items())[1:]:",("root","repository","input","changes","addition","message")),
+        ("for stage, (expected_name, expected_fields) in schemas.items():","for stage, (expected_name, expected_fields) in reversed(list(schemas.items())):",("root","repository","message","addition","changes","input","branch")),
+    )
+    for anchor,replacement,trace in ordering_mutants:
+        require(source().count(anchor)==1,"trace mutant anchor")
+        changed=load(source().replace(anchor,replacement));f=Fixture(changed)
+        require(execute(changed,f)==("PR_CREATED",None) and len(f.writes)==3 and tuple(f.preflight_stages)==trace and trace!=STAGES,
+                "actual omitted/reordered trace witness")
     # Exercise the actual HTTP wrapper with an inert opener; provider text must
     # never be read or logged. This is not actual GitHub transport.
     class RefusedOpener:
@@ -439,8 +501,7 @@ def main():
             self.error=error
         def open(self, request, timeout):
             raise self.error
-    http_controls=((403,"preflight","preflight_graphql_http_403"),
-                   (422,"commit","commit_graphql_http_422"),
+    http_controls=((422,"commit","commit_graphql_http_422"),
                    (418,"commit","commit_github_http_failure"))
     for status,phase,reason in http_controls:
         api=ns["GitHub"]("synthetic-token")
@@ -453,13 +514,135 @@ def main():
     try: ns["graphql_call"](api,{"query":"query synthetic{__typename}"},"commit")
     except ns["Hold"] as error: require(str(error)=="commit_graphql_transport_failure","transport safe category")
     else: raise ValueError("transport error admitted")
-    evidence_v3={"preflight_negative":len(preflight_controls),"commit_diagnostic_negative":len(commit_controls),
+    # Dedicated read client exercised with inert responses. Literal query
+    # strings and repository scope are independent of the implementation map.
+    query_names={"branch":"CommittableBranch","input":"CreateCommitOnBranchInput","changes":"FileChanges","addition":"FileAddition","message":"CommitMessage"}
+    expected_queries={"root":"query DiagnosticRoot { __typename }",
+        "repository":'query DiagnosticRepository { repository(owner:"altsun",name:"agent-ops"){ databaseId nameWithOwner defaultBranchRef { name target { __typename oid } } } }'}
+    for stage,name in query_names.items():
+        expected_queries[stage]='query DiagnosticType { __type(name:"'+name+'"){kind name inputFields { name type { kind name ofType { kind name ofType { kind name } } } } } }'
+    class Response:
+        def __init__(self,body=b'{"data":{"__typename":"Query"}}',url="https://api.github.com/graphql",status=200,content="application/json; charset=utf-8"):
+            self.body=body;self.url=url;self.status=status;self.headers={"Content-Type":content};self.bound=None
+        def __enter__(self):return self
+        def __exit__(self,*args):return False
+        def geturl(self):return self.url
+        def read(self,bound):self.bound=bound;return self.body[:bound]
+    class ReadOpener:
+        def __init__(self,response):self.response=response;self.calls=[]
+        def open(self,request,timeout):
+            self.calls.append((request,timeout))
+            if isinstance(self.response,Exception):raise self.response
+            return self.response
+    read_positive=read_negative=0
+    for stage in STAGES:
+        api=ns["GitHub"]("synthetic-token"); response=Response();op=ReadOpener(response)
+        api.preflight_opener=op;api.opener=RefusedOpener(OSError("old transport must not be used"))
+        require(api.preflight_read(stage,REPO)=={"data":{"__typename":"Query"}},"dedicated read response")
+        req,timeout=op.calls[0]
+        require(len(op.calls)==1 and req.full_url=="https://api.github.com/graphql" and req.get_method()=="POST"
+                and timeout==15 and response.bound==262145,"bounded one read")
+        require(json.loads(req.data)=={"query":expected_queries[stage]} and req.get_header("Accept")=="application/json"
+                and req.get_header("Authorization")=="Bearer synthetic-token" and
+                req.get_header("User-agent")=="agent-ops-contributor-preflight"
+                and not req.has_header("X-github-api-version"),"exact query and dedicated headers")
+        read_positive+=1
+    for response,why in [
+        (Response(url="https://example.invalid/"),"unexpected_redirect"),
+        (Response(status=403),"http_403"), (Response(status=201),"http_unknown"),
+        (Response(content="text/html"),"invalid_content_type"), (Response(body=b"x"*262145),"response_size"),
+        (Response(body=b'{"data":{},"data":{}}'),"invalid_json"),(Response(body=b'{"data":1e999}'),"invalid_json"),
+        (Response(body=b'{"data":NaN}'),"invalid_json"),(Response(body=b'\xff'),"invalid_json"),
+        (OSError("SECRET-PROVIDER-DATA"),"transport_failure"),
+        (ns["HTTPError"]("https://api.github.com/graphql",302,"SECRET-PROVIDER-DATA",{},io.BytesIO(b"SECRET-PROVIDER-DATA")),"unexpected_redirect"),
+        (ns["HTTPError"]("https://api.github.com/graphql",401,"SECRET-PROVIDER-DATA",{},io.BytesIO(b"SECRET-PROVIDER-DATA")),"http_401"),
+    ]:
+        api=ns["GitHub"]("synthetic-token");op=ReadOpener(response);api.preflight_opener=op
+        try:ns["preflight_stage"](api,REPO,"root")
+        except ns["Hold"] as error:require(str(error)=="preflight_root_"+why,"dedicated refusal")
+        else:raise ValueError("dedicated transport negative")
+        require(len(op.calls)==1,"no retry");read_negative+=1
+    api=ns["GitHub"]("synthetic-token");op=ReadOpener(Response());api.preflight_opener=op
+    for repo,stage in (("other/repo","root"),('altsun/agent-ops"){mutation',"repository"),(REPO,"unknown")):
+        try:api.preflight_read(stage,repo)
+        except ns["Hold"] as error:require(str(error)=="invalid_query","untrusted query refused")
+        else:raise ValueError("untrusted query accepted")
+    require(not op.calls,"no arbitrary query send")
+    require(ns["PreflightNoRedirect"]().redirect_request(None,None,302,"",{},"https://example.invalid") is None,"no follow redirect")
+    api=ns["GitHub"]("synthetic-token\nINVALID");op=ReadOpener(Response());api.preflight_opener=op
+    try:api.preflight_read("root",REPO)
+    except ns["Hold"] as error:require(str(error)=="invalid_token" and not op.calls,"unsafe token refusal")
+    else:raise ValueError("unsafe token accepted")
+    read_negative+=5
+    expected_repos=("agent-ops","cv-studio","forklens","manga-reader","manga-translator","relationships","phi-calculator","dependency-updater")
+    for name in expected_repos:
+        exact=expected_queries["repository"].replace('name:"agent-ops"','name:"'+name+'"')
+        require(ns["preflight_query"]("repository","altsun/"+name)==exact,"fixed managed repo query")
+    for repo,identity,base,sha in (("altsun/phi-calculator",RID,"main",BASE),(REPO,True,"main",BASE),(REPO,RID,"fork-main",BASE),(REPO,RID,"main","bad")):
+        f=Fixture(ns)
+        try:ns["graphql_preflight"](f,repo,identity,base,sha)
+        except ns["Hold"] as error:require(str(error)=="preflight_scope" and not f.preflight_stages and not f.writes,"preflight cross scope")
+        else:raise ValueError("preflight cross scope accepted")
+    sanitized={"data":{"__type":{}}, "errors":[
+        {"type":"FORBIDDEN","extensions":{"code":"undefinedField"},"path":["__type","SECRET-PROVIDER-DATA"],"message":"SECRET-PROVIDER-DATA"},
+        {"type":"SECRET-PROVIDER-DATA","extensions":{"code":"SECRET-PROVIDER-DATA"},"path":["SECRET-PROVIDER-DATA"]},
+        {"type":{},"extensions":{"code":[]},"path":[True]},
+        {"message":"SECRET-PROVIDER-DATA"}]}
+    reason="preflight_branch_graphql_error_t=FORBIDDEN+UNKNOWN_c=UNKNOWN+undefinedField_p=invalid+missing+other+type_n=4"
+    try:ns["preflight_data"](sanitized,"branch")
+    except ns["Hold"] as error:require(str(error)==reason and "SECRET-PROVIDER" not in str(error),"exact sanitized categories")
+    else:raise ValueError("partial error admitted")
+    for response in ({"errors":[]},{"errors":[{}]*21},{"errors":[None]},{"errors":"SECRET-PROVIDER-DATA"}):
+        try:ns["preflight_data"](response,"branch")
+        except ns["Hold"] as error:require(str(error)=="preflight_branch_errors_invalid","invalid error array")
+        else:raise ValueError("invalid errors admitted")
+    # Dedicated-client source mutants: actual wrong-endpoint acceptance,
+    # removal of the size bound, and exposure of an unknown provider type.
+    transport_mutants=0
+    for anchor,replacement,response in (
+        ('need(res.geturl() == PREFLIGHT_ENDPOINT, "unexpected_redirect")','pass',Response(url="https://example.invalid/")),
+        ('PREFLIGHT_LIMIT = 262144','PREFLIGHT_LIMIT = 8388608',Response(body=b'{"data":{"large":"'+b'x'*262144+b'"}}')),
+    ):
+        require(source().count(anchor)==1,"dedicated mutation anchor")
+        changed=load(source().replace(anchor,replacement))
+        api=changed["GitHub"]("synthetic-token"); api.preflight_opener=ReadOpener(Response())
+        require(api.preflight_read("root",REPO)=={"data":{"__typename":"Query"}},"mutant valid response")
+        api.preflight_opener=ReadOpener(response)
+        require(type(api.preflight_read("root",REPO)) is dict and len(api.preflight_opener.calls)==1,"mutant admits intended invalid response")
+        transport_mutants+=1
+    anchor='kinds.add(kind if type(kind) is str and kind in PREFLIGHT_KINDS else "UNKNOWN")'
+    require(source().count(anchor)==1,"sanitization mutation anchor")
+    changed=load(source().replace(anchor,'kinds.add(kind if type(kind) is str else "UNKNOWN")'))
+    require(changed["preflight_data"]({"data":{"__typename":"Query"}},"root")=={"__typename":"Query"},"mutant valid data")
+    try:changed["preflight_data"]({"errors":[{"type":"SECRET-PROVIDER-DATA"}]},"root")
+    except changed["Hold"] as error:require("SECRET-PROVIDER-DATA" in str(error),"actual redaction omission witness")
+    else:raise ValueError("redaction mutant missed")
+    transport_mutants+=1
+    anchor='    need(type(repo) is str and repo in REPOS and type(identity) is int\n         and (identity, base) == REPOS[repo][:2] and oid(sha), "preflight_scope")'
+    require(source().count(anchor)==1,"scope mutation anchor")
+    changed=load(source().replace(anchor,""))
+    f=Fixture(changed)
+    try:changed["graphql_preflight"](f,REPO,2,"main",BASE)
+    except changed["Hold"] as error:require(str(error)=="preflight_repository_ref_unverified" and tuple(f.preflight_stages)==("root","repository") and not f.writes,"cross-scope omission sends two reads")
+    else:raise ValueError("cross-scope mutant missed")
+    transport_mutants+=1
+    anchor='    graphql_preflight(api, repo, identity, base, sha)\n    need(current(api, repo, base) == sha, "base_drift")'
+    require(source().count(anchor)==1,"post-preflight ref mutation anchor")
+    changed=load(source().replace(anchor,'    graphql_preflight(api, repo, identity, base, sha)'))
+    f=Fixture(changed,fault="preflight_mid_drift")
+    require(execute(changed,f)==("HOLD","base_drift") and tuple(f.preflight_stages)==STAGES
+            and len(f.writes)==1 and f.writes[0][1].endswith("/git/refs"),"post-preflight ref omission creates orphan branch")
+    transport_mutants+=1
+    evidence_v4={"preflight_negative":len(preflight_controls),"commit_diagnostic_negative":len(commit_controls),
                  "http_wrapper_negative":len(http_controls)+1,
-                 "no_preflight_controls":3,"branch_name_positive":1,"v3_mutants":len(selected)}
+                 "no_preflight_controls":3,"branch_name_positive":1,"v4_mutants":len(selected)+len(ordering_mutants)+transport_mutants,
+                 "preflight_worlds":preflight_worlds,"preflight_accepted":preflight_accepted,"preflight_fp":preflight_fp,"preflight_fn":preflight_fn,
+                 "dedicated_read_positive":read_positive,"dedicated_read_negative":read_negative,
+                 "transport_mutants":transport_mutants,"managed_repo_query_positive":len(expected_repos),"cross_scope_negative":4,"sanitized_error_controls":5,"replay_zero_writes":1,"post_preflight_drift_negative":1}
     evidence={"worlds":256,"oracle_fp":fp,"oracle_fn":fn,"reached":reached,"write_worlds":write_worlds,
-              "fault_controls":len(controls),"caller_negative":3,"marker_negative":3,"mutants":len(mutants)+7+len(selected),"pagination_negative":len(pagination_controls),"open_file_negative":len(open_controls),"mixed_line_ending_negative":1,"short_next_positive":1,"open_nonreadme_positive":1,"ack_negative":6,"ack_positive":2,"prior_negative":3,"prior_rename_positive":1,
+              "fault_controls":len(controls),"caller_negative":3,"marker_negative":3,"mutants":len(mutants)+7+len(selected)+len(ordering_mutants)+transport_mutants,"pagination_negative":len(pagination_controls),"open_file_negative":len(open_controls),"mixed_line_ending_negative":1,"short_next_positive":1,"open_nonreadme_positive":1,"ack_negative":6,"ack_positive":2,"prior_negative":3,"prior_rename_positive":1,
               "multipage_positive":1,"byte_preservation_positive":2,"optimized":not __debug__,"actual_network":False,"actual_remote_writes":False}
-    evidence.update(evidence_v3)
+    evidence.update(evidence_v4)
     print(json.dumps(evidence,sort_keys=True))
     if args.evidence_out: args.evidence_out.write_bytes((json.dumps(evidence,sort_keys=True)+"\n").encode())
 
