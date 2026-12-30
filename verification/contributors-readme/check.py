@@ -59,12 +59,42 @@ def ref(name, sha):
     return {"ref":"refs/heads/"+name,"object":{"type":"commit","sha":sha}}
 
 
+def introspection_fixture():
+    # Independent literal official input fields (Git and Commits references).
+    # Parse the notation here rather than reuse the implementation schema table.
+    documented = {
+        "branch": ("CommittableBranch", "branchName:String id:ID repositoryNameWithOwner:String"),
+        "input": ("CreateCommitOnBranchInput", "branch:CommittableBranch! clientMutationId:String expectedHeadOid:GitObjectID! fileChanges:FileChanges message:CommitMessage!"),
+        "changes": ("FileChanges", "additions:[FileAddition!] deletions:[FileDeletion!]"),
+        "addition": ("FileAddition", "contents:Base64String! path:String!"),
+        "message": ("CommitMessage", "body:String headline:String!"),
+    }
+
+    def type_node(text):
+        if text.endswith("!"):
+            return {"kind":"NON_NULL","name":None,"ofType":type_node(text[:-1])}
+        if text.startswith("[") and text.endswith("]"):
+            return {"kind":"LIST","name":None,"ofType":type_node(text[1:-1])}
+        kind = "SCALAR" if text in ("String","ID","GitObjectID","Base64String") else "INPUT_OBJECT"
+        return {"kind":kind,"name":text,"ofType":None}
+
+    result = {"repository":{"databaseId":RID,"nameWithOwner":REPO,"defaultBranchRef":
+                {"name":"main","target":{"__typename":"Commit","oid":BASE}}}}
+    for alias, (name, description) in documented.items():
+        fields = []
+        for pair in description.split():
+            field, notation = pair.split(":")
+            fields.append({"name":field,"type":type_node(notation)})
+        result[alias] = {"kind":"INPUT_OBJECT","name":name,"inputFields":fields}
+    return {"data":result}
+
+
 class Fixture:
     def __init__(self, ns, *, scope=True, complete=True, author=True, marker=True, changed=True,
                  existing=False, signed=True, multipage=False, fault=None, ack=None):
         self.ns=ns; self.scope=scope; self.complete=complete; self.author=author; self.marker=marker
         self.changed=changed; self.existing=existing; self.signed=signed; self.multipage=multipage; self.fault=fault
-        self.writes=[]; self.censuses=0; self.main_reads=0; self.branch=None; self.additions={}
+        self.writes=[]; self.censuses=0; self.main_reads=0; self.preflight_reads=0; self.branch=None; self.additions={}
         prefix=PREFIX if ack is None else PREFIX.replace(b"acknowledged-ids= -->", b"acknowledged-ids="+ack+b" -->")
         block=START+b"\n"+END if ack==b"333" or changed else START+b"\n"+EXPECTED+b"\n"+END
         self.raw=prefix + (block if marker else b"missing") + SUFFIX
@@ -76,6 +106,34 @@ class Fixture:
 
     def request(self, route, method="GET", body=None, missing=False):
         p=urlsplit(route); q=parse_qs(p.query); path=p.path
+        if path=="/graphql" and method=="POST" and body["query"].startswith("query ContributorPreflight("):
+            self.preflight_reads += 1
+            require(self.branch is None and not self.writes and
+                    body["variables"]=={"owner":REPO.split("/")[0],"name":REPO.split("/")[1]} and
+                    all(f'__type(name:"{name}")' in body["query"] for name in
+                        ("CommittableBranch","CreateCommitOnBranchInput","FileChanges","FileAddition","CommitMessage"))
+                    and "inputFields { name type { kind name ofType { kind name ofType { kind name } } } }" in body["query"]
+                    and "mutation" not in body["query"],"preflight is exact read-only query before branch creation")
+            info=introspection_fixture()
+            data=info["data"]
+            if self.fault=="schema_old_refname": data["branch"]["inputFields"][0]["name"]="refName"
+            if self.fault=="schema_missing_field": data["branch"]["inputFields"].pop()
+            if self.fault=="schema_extra_field": data["branch"]["inputFields"].append({"name":"other","type":{"kind":"SCALAR","name":"String","ofType":None}})
+            if self.fault=="schema_duplicate_field": data["branch"]["inputFields"].append(copy.deepcopy(data["branch"]["inputFields"][0]))
+            if self.fault=="schema_wrong_scalar": data["branch"]["inputFields"][0]["type"]["name"]="Boolean"
+            if self.fault=="schema_wrong_wrapper": data["input"]["inputFields"][0]["type"]["kind"]="LIST"
+            if self.fault=="schema_wrong_nested": data["changes"]["inputFields"][0]["type"]["ofType"]["ofType"]["kind"]="SCALAR"
+            if self.fault=="schema_null_type": data["message"]=None
+            if self.fault=="schema_missing_alias": del data["addition"]
+            if self.fault=="schema_bad_id": data["repository"]["databaseId"]=True
+            if self.fault=="schema_wrong_repo": data["repository"]["nameWithOwner"]="other/repo"
+            if self.fault=="schema_wrong_ref": data["repository"]["defaultBranchRef"]["name"]="other"
+            if self.fault=="schema_stale_oid": data["repository"]["defaultBranchRef"]["target"]["oid"]="e"*40
+            if self.fault=="schema_partial_error": info["errors"]=[{"type":"FORBIDDEN","message":"SECRET-PROVIDER-DATA"}]
+            if self.fault=="schema_unknown_error": info={"errors":[{"type":"SECRET-PROVIDER-TYPE","message":"SECRET-PROVIDER-DATA"}]}
+            if self.fault=="schema_missing_data": info={}
+            if self.fault=="schema_http": raise self.ns["Hold"]("graphql_http_403")
+            return info,""
         if method!="GET": self.writes.append((method,path,copy.deepcopy(body)))
         if path==f"/repos/{REPO}": return ({"id":RID,"full_name":REPO,"private":False if self.scope else True,
             "archived":False,"disabled":False,"fork":False,"default_branch":"main","owner":{"id":23631165}},"")
@@ -156,13 +214,24 @@ class Fixture:
             return ref("automation/contributors-readme",BASE),""
         if path=="/graphql" and method=="POST":
             q=body["variables"]["input"]
-            require(q["branch"]=={"repositoryNameWithOwner":REPO,"refName":"refs/heads/automation/contributors-readme"}
-                    and q["expectedHeadOid"]==BASE and self.branch==BASE,"commit CAS")
+            if q["branch"]!={"repositoryNameWithOwner":REPO,"branchName":"automation/contributors-readme"}:
+                return {"errors":[{"type":"UNPROCESSABLE","message":"SECRET-PROVIDER-DATA"}]},""
+            require(q["expectedHeadOid"]==BASE and self.branch==BASE,"commit CAS")
+            if self.fault=="commit_forbidden":return {"errors":[{"type":"FORBIDDEN","message":"SECRET-PROVIDER-DATA"}]},""
+            if self.fault=="commit_schema_error":return {"errors":[{"extensions":{"code":"undefinedField"},"message":"SECRET-PROVIDER-DATA"}]},""
+            if self.fault=="commit_unknown_error":return {"errors":[{"type":"SECRET-PROVIDER-TYPE","message":"SECRET-PROVIDER-DATA"}]},""
+            if self.fault=="commit_mixed_error":return {"errors":[{"type":"FORBIDDEN"},{"type":"NOT_FOUND"}]},""
+            if self.fault=="commit_http":raise self.ns["Hold"]("graphql_http_422")
+            if self.fault=="commit_unknown_transport":raise self.ns["Hold"]("SECRET-PROVIDER-DATA")
+            if self.fault=="commit_bad_errors":return {"errors":[]},""
+            if self.fault=="commit_missing_data":return {},""
             self.additions={x["path"]:base64.b64decode(x["contents"]) for x in q["fileChanges"]["additions"]}
             require(self.additions=={"README.md":PREFIX+START+b"\n"+EXPECTED+b"\n"+END+SUFFIX},"exact marker-only output")
             self.branch=COMMIT
-            if self.fault=="commit_ack":raise self.ns["Hold"]("synthetic_lost_ack")
-            return {"data":{"createCommitOnBranch":{"commit":{"oid":COMMIT}}}},""
+            if self.fault=="commit_ack":raise self.ns["Hold"]("graphql_transport_failure")
+            result={"data":{"createCommitOnBranch":{"commit":{"oid":COMMIT}}}}
+            if self.fault=="commit_partial_error":result["errors"]=[{"type":"UNPROCESSABLE","message":"SECRET-PROVIDER-DATA"}]
+            return result,""
         if path.endswith("/commits/"+COMMIT):
             files=[{"filename":name,"status":"modified","sha":blob(data)} for name,data in self.additions.items()]
             if self.fault=="extra_file":files.append({"filename":"other","status":"modified","sha":"e"*40})
@@ -210,7 +279,7 @@ def main():
               ("symlink","readme_tree_mode",0,False),("open_overlap","open_pr_readme_overlap",0,False),
               ("open_duplicate","automation_pr_exists",0,False),("base_drift","base_drift",0,False),
               ("postcommit_drift","ref_drift",2,False),("branch_ack","synthetic_lost_ack",1,False),
-              ("commit_ack","synthetic_lost_ack",2,False),("extra_file","commit_scope_unverified",2,False)]
+              ("commit_ack","commit_graphql_transport_failure",2,False),("extra_file","commit_scope_unverified",2,False)]
     for fault,reason,nw,multipage in controls:
         f=Fixture(ns,fault=fault,multipage=multipage); result=execute(ns,f)
         require(result==("HOLD",reason) and len(f.writes)==nw,"fault control "+fault+" "+str(result))
@@ -319,9 +388,78 @@ def main():
     anchor='    need(b"\\r" not in unmixed and b"\\n" not in unmixed, "mixed_readme_line_endings")'
     require(source().count(anchor)==1,"line ending mutation anchor")
     altered=load(source().replace(anchor,""));require(altered["update"](mixed,EXPECTED)!=mixed,"mixed ending mutation witness")
+    preflight_controls=(
+        ("schema_old_refname","graphql_schema_unverified"),("schema_missing_field","graphql_schema_unverified"),
+        ("schema_extra_field","graphql_schema_unverified"),("schema_duplicate_field","graphql_schema_unverified"),
+        ("schema_wrong_scalar","graphql_schema_unverified"),("schema_wrong_wrapper","graphql_schema_unverified"),
+        ("schema_wrong_nested","graphql_schema_unverified"),("schema_null_type","graphql_schema_unverified"),
+        ("schema_missing_alias","graphql_schema_unverified"),("schema_bad_id","graphql_ref_unverified"),
+        ("schema_wrong_repo","graphql_ref_unverified"),("schema_wrong_ref","graphql_ref_unverified"),
+        ("schema_stale_oid","graphql_ref_unverified"),("schema_partial_error","preflight_forbidden"),
+        ("schema_unknown_error","preflight_error_unknown"),("schema_missing_data","preflight_data_invalid"),
+        ("schema_http","preflight_graphql_http_403"),
+    )
+    for fault, reason in preflight_controls:
+        f=Fixture(ns,fault=fault)
+        require(execute(ns,f)==("HOLD",reason) and not f.writes and f.preflight_reads==1,"preflight "+fault)
+    commit_controls=(("commit_forbidden","commit_forbidden"),("commit_schema_error","commit_schema_error"),
+        ("commit_unknown_error","commit_error_unknown"),("commit_mixed_error","commit_error_mixed"),
+        ("commit_bad_errors","commit_errors_invalid"),("commit_missing_data","commit_data_invalid"),
+        ("commit_partial_error","commit_unprocessable"),("commit_http","commit_graphql_http_422"),
+        ("commit_unknown_transport","commit_transport_unverified"))
+    for fault, reason in commit_controls:
+        f=Fixture(ns,fault=fault)
+        require(execute(ns,f)==("HOLD",reason) and len(f.writes)==2 and f.preflight_reads==1,"commit diagnostic "+fault)
+        require("SECRET-PROVIDER" not in reason,"sanitized reason")
+    for options,write,expected in (({},False,"PREVIEW"),({"changed":False},True,"NO_CHANGE"),({"existing":True},True,"HOLD")):
+        f=Fixture(ns,**options)
+        require(execute(ns,f,write)[0]==expected and not f.writes and not f.preflight_reads,"no needless preflight")
+    f=Fixture(ns)
+    require(execute(ns,f)==("PR_CREATED",None) and f.preflight_reads==1 and len(f.writes)==3,"valid branchName positive")
+    require(f.writes[1][2]["variables"]["input"]["branch"]=={"repositoryNameWithOwner":REPO,"branchName":"automation/contributors-readme"},"literal named branch")
+    # Actual omissions with separate positive transport or exact partial-prefix witness.
+    v3_mutants=(
+        ('    graphql_preflight(api, repo, identity, base, sha)','',"schema_old_refname","PR_CREATED",3),
+        ('        need(observed == expected_fields, "graphql_schema_unverified")','',"schema_old_refname","PR_CREATED",3),
+        ('        need(observed == expected_fields, "graphql_schema_unverified")','        need(set(observed) == set(expected_fields), "graphql_schema_unverified")',"schema_wrong_scalar","PR_CREATED",3),
+        ('and repository["defaultBranchRef"]["target"].get("oid") == sha','and True',"schema_stale_oid","PR_CREATED",3),
+        ('    if "errors" in response:','    if False and "errors" in response:',"commit_partial_error","PR_CREATED",3),
+        ('    if "errors" in response:','    if False and "errors" in response:',"schema_partial_error","PR_CREATED",3),
+        ('"repositoryNameWithOwner":repo,"branchName":BRANCH','"repositoryNameWithOwner":repo,"refName":"refs/heads/"+BRANCH',None,"HOLD",2),
+    )
+    selected=v3_mutants
+    for anchor,replacement,fault,status,count in selected:
+        require(source().count(anchor)==1,"V3 mutation anchor")
+        changed=load(source().replace(anchor,replacement)); f=Fixture(changed,fault=fault)
+        require(execute(changed,f)[0]==status and len(f.writes)==count,"V3 mutation witness")
+    # Exercise the actual HTTP wrapper with an inert opener; provider text must
+    # never be read or logged. This is not actual GitHub transport.
+    class RefusedOpener:
+        def __init__(self, error):
+            self.error=error
+        def open(self, request, timeout):
+            raise self.error
+    http_controls=((403,"preflight","preflight_graphql_http_403"),
+                   (422,"commit","commit_graphql_http_422"),
+                   (418,"commit","commit_github_http_failure"))
+    for status,phase,reason in http_controls:
+        api=ns["GitHub"]("synthetic-token")
+        api.opener=RefusedOpener(ns["HTTPError"]("https://api.github.com/graphql",status,"SECRET-PROVIDER-DATA",{},None))
+        try: ns["graphql_call"](api,{"query":"query synthetic{__typename}"},phase)
+        except ns["Hold"] as error: require(str(error)==reason,"HTTP safe category")
+        else: raise ValueError("HTTP error admitted")
+    api=ns["GitHub"]("synthetic-token")
+    api.opener=RefusedOpener(OSError("SECRET-PROVIDER-DATA"))
+    try: ns["graphql_call"](api,{"query":"query synthetic{__typename}"},"commit")
+    except ns["Hold"] as error: require(str(error)=="commit_graphql_transport_failure","transport safe category")
+    else: raise ValueError("transport error admitted")
+    evidence_v3={"preflight_negative":len(preflight_controls),"commit_diagnostic_negative":len(commit_controls),
+                 "http_wrapper_negative":len(http_controls)+1,
+                 "no_preflight_controls":3,"branch_name_positive":1,"v3_mutants":len(selected)}
     evidence={"worlds":256,"oracle_fp":fp,"oracle_fn":fn,"reached":reached,"write_worlds":write_worlds,
-              "fault_controls":len(controls),"caller_negative":3,"marker_negative":3,"mutants":len(mutants)+7,"pagination_negative":len(pagination_controls),"open_file_negative":len(open_controls),"mixed_line_ending_negative":1,"short_next_positive":1,"open_nonreadme_positive":1,"ack_negative":6,"ack_positive":2,"prior_negative":3,"prior_rename_positive":1,
+              "fault_controls":len(controls),"caller_negative":3,"marker_negative":3,"mutants":len(mutants)+7+len(selected),"pagination_negative":len(pagination_controls),"open_file_negative":len(open_controls),"mixed_line_ending_negative":1,"short_next_positive":1,"open_nonreadme_positive":1,"ack_negative":6,"ack_positive":2,"prior_negative":3,"prior_rename_positive":1,
               "multipage_positive":1,"byte_preservation_positive":2,"optimized":not __debug__,"actual_network":False,"actual_remote_writes":False}
+    evidence.update(evidence_v3)
     print(json.dumps(evidence,sort_keys=True))
     if args.evidence_out: args.evidence_out.write_bytes((json.dumps(evidence,sort_keys=True)+"\n").encode())
 

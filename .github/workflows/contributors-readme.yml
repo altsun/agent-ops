@@ -120,9 +120,11 @@ jobs:
                   except HTTPError as error:
                       if missing and error.code == 404:
                           return None, ""
+                      if route == "/graphql" and error.code in (400,401,403,404,409,422,429,500,502,503,504):
+                          raise Hold("graphql_http_" + str(error.code)) from None
                       raise Hold("github_http_failure") from None
                   except OSError:
-                      raise Hold("github_transport_failure") from None
+                      raise Hold("graphql_transport_failure" if route == "/graphql" else "github_transport_failure") from None
 
 
           def pages(api, repo, identity, suffix, params):
@@ -301,6 +303,97 @@ jobs:
               return data
 
 
+          def graphql_data(response, phase):
+              """Only fixed diagnostic categories; never emit provider messages or payloads."""
+              need(isinstance(response, dict), phase + "_response_invalid")
+              if "errors" in response:
+                  errors = response["errors"]
+                  need(isinstance(errors, list) and 0 < len(errors) <= 20
+                       and all(isinstance(item, dict) for item in errors), phase + "_errors_invalid")
+                  categories = set()
+                  for error in errors:
+                      kind = error.get("type")
+                      extensions = error.get("extensions")
+                      code = extensions.get("code") if isinstance(extensions, dict) else None
+                      if code in ("undefinedField", "variableRequiresValidType", "argumentLiteralsIncompatible",
+                                  "variableMismatch", "argumentNotAccepted", "inputObjectFieldMismatch"):
+                          categories.add("schema_error")
+                      elif kind in ("FORBIDDEN", "NOT_FOUND", "UNPROCESSABLE", "RATE_LIMITED"):
+                          categories.add(kind.lower())
+                      else:
+                          categories.add("error_unknown")
+                  reason = next(iter(categories)) if len(categories) == 1 else "error_mixed"
+                  raise Hold(phase + "_" + reason)
+              need(isinstance(response.get("data"), dict), phase + "_data_invalid")
+              return response["data"]
+
+
+          def graphql_call(api, payload, phase):
+              try:
+                  result, _ = api.request("/graphql", "POST", payload)
+              except Hold as error:
+                  reason = str(error)
+                  fixed = ("graphql_transport_failure", "github_http_failure", "unexpected_http_status",
+                           "unexpected_redirect", "response_size", "invalid_json", "invalid_json_duplicate")
+                  http = tuple("graphql_http_" + str(code) for code in (400,401,403,404,409,422,429,500,502,503,504))
+                  raise Hold(phase + "_" + (reason if reason in fixed + http else "transport_unverified")) from None
+              return graphql_data(result, phase)
+
+
+          def shape(value, depth=0):
+              need(isinstance(value, dict) and depth <= 2, "graphql_schema_unverified")
+              kind, name = value.get("kind"), value.get("name")
+              if kind in ("NON_NULL", "LIST"):
+                  need(name is None and isinstance(value.get("ofType"), dict), "graphql_schema_unverified")
+                  return kind, shape(value["ofType"], depth + 1)
+              need(kind in ("SCALAR", "INPUT_OBJECT") and isinstance(name, str)
+                   and value.get("ofType") is None, "graphql_schema_unverified")
+              return kind, name
+
+
+          def graphql_preflight(api, repo, identity, base, sha):
+              # POST is a query, not a mutation. Introspection may be unavailable;
+              # exact schema and current repository/ref evidence are required.
+              type_fields = "kind name inputFields { name type { kind name ofType { kind name ofType { kind name } } } }"
+              query = ("query ContributorPreflight($owner:String!,$name:String!){"
+                       "repository(owner:$owner,name:$name){databaseId nameWithOwner defaultBranchRef{name target{__typename oid}}}"
+                       + "".join(f'{alias}:__type(name:"{name}"){{{type_fields}}}' for alias, name in (
+                           ("branch", "CommittableBranch"), ("input", "CreateCommitOnBranchInput"),
+                           ("changes", "FileChanges"), ("addition", "FileAddition"), ("message", "CommitMessage")))
+                       + "}")
+              owner, name = repo.split("/")
+              data = graphql_call(api, {"query":query,"variables":{"owner":owner,"name":name}}, "preflight")
+              need(set(data) == {"repository","branch","input","changes","addition","message"}, "graphql_schema_unverified")
+              repository = data["repository"]
+              need(isinstance(repository, dict) and type(repository.get("databaseId")) is int
+                   and repository["databaseId"] == identity and repository.get("nameWithOwner") == repo
+                   and isinstance(repository.get("defaultBranchRef"), dict)
+                   and repository["defaultBranchRef"].get("name") == base
+                   and isinstance(repository["defaultBranchRef"].get("target"), dict)
+                   and repository["defaultBranchRef"]["target"].get("__typename") == "Commit"
+                   and repository["defaultBranchRef"]["target"].get("oid") == sha, "graphql_ref_unverified")
+              s, i, nn, ls = "SCALAR", "INPUT_OBJECT", "NON_NULL", "LIST"
+              schemas = {
+                  "branch":("CommittableBranch", {"branchName":(s,"String"),"id":(s,"ID"),"repositoryNameWithOwner":(s,"String")}),
+                  "input":("CreateCommitOnBranchInput", {"branch":(nn,(i,"CommittableBranch")),"clientMutationId":(s,"String"),
+                      "expectedHeadOid":(nn,(s,"GitObjectID")),"fileChanges":(i,"FileChanges"),"message":(nn,(i,"CommitMessage"))}),
+                  "changes":("FileChanges", {"additions":(ls,(nn,(i,"FileAddition"))),"deletions":(ls,(nn,(i,"FileDeletion")))}),
+                  "addition":("FileAddition", {"path":(nn,(s,"String")),"contents":(nn,(s,"Base64String"))}),
+                  "message":("CommitMessage", {"body":(s,"String"),"headline":(nn,(s,"String"))}),
+              }
+              for alias, (expected_name, expected_fields) in schemas.items():
+                  info = data[alias]
+                  need(isinstance(info, dict) and info.get("kind") == "INPUT_OBJECT"
+                       and info.get("name") == expected_name and isinstance(info.get("inputFields"), list),
+                       "graphql_schema_unverified")
+                  observed = {}
+                  for field in info["inputFields"]:
+                      need(isinstance(field, dict) and isinstance(field.get("name"), str)
+                           and field["name"] not in observed, "graphql_schema_unverified")
+                      observed[field["name"]] = shape(field.get("type"))
+                  need(observed == expected_fields, "graphql_schema_unverified")
+
+
           def current(api, repo, base):
               ref, _ = api.request(f"/repos/{repo}/git/ref/heads/{base}")
               need(isinstance(ref, dict) and ref.get("ref") == "refs/heads/"+base
@@ -388,6 +481,7 @@ jobs:
                   check_open_paths(paths, detail["changed_files"], files)
               existing, _ = api.request(f"/repos/{repo}/git/ref/heads/{BRANCH}", missing=True)
               need(existing is None, "automation_branch_exists")
+              graphql_preflight(api, repo, identity, base, sha)
               need(current(api, repo, base) == sha, "base_drift")
               created, _ = api.request(f"/repos/{repo}/git/refs", "POST", {"ref":"refs/heads/"+BRANCH,"sha":sha})
               need(isinstance(created, dict) and created.get("ref") == "refs/heads/"+BRANCH
@@ -395,14 +489,13 @@ jobs:
                    and created["object"].get("sha") == sha, "branch_create_unverified")
               need(current(api, repo, base) == sha, "base_drift")
               mutation = "mutation($input:CreateCommitOnBranchInput!){createCommitOnBranch(input:$input){commit{oid}}}"
-              payload = {"input":{"branch":{"repositoryNameWithOwner":repo,"refName":"refs/heads/"+BRANCH},
+              payload = {"input":{"branch":{"repositoryNameWithOwner":repo,"branchName":BRANCH},
                                   "expectedHeadOid":sha,"message":{"headline":TITLE},"fileChanges":{"additions":[
                                       {"path":p,"contents":base64.b64encode(v).decode()} for p,v in sorted(changes.items())]}}}
-              result, _ = api.request("/graphql", "POST", {"query":mutation,"variables":payload})
-              need(isinstance(result, dict) and not result.get("errors") and isinstance(result.get("data"), dict)
-                   and isinstance(result["data"].get("createCommitOnBranch"), dict)
-                   and isinstance(result["data"]["createCommitOnBranch"].get("commit"), dict), "commit_unverified")
-              commit = result["data"]["createCommitOnBranch"]["commit"].get("oid")
+              data = graphql_call(api, {"query":mutation,"variables":payload}, "commit")
+              need(isinstance(data.get("createCommitOnBranch"), dict)
+                   and isinstance(data["createCommitOnBranch"].get("commit"), dict), "commit_unverified")
+              commit = data["createCommitOnBranch"]["commit"].get("oid")
               need(oid(commit) and commit != sha, "commit_unverified")
               check, _ = api.request(f"/repos/{repo}/commits/{commit}")
               need(isinstance(check, dict) and check.get("sha") == commit and isinstance(check.get("parents"), list)
