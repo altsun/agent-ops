@@ -1,0 +1,59 @@
+{
+  "base": "7fb965c7f614732eb986d2c99002981cbe9601b6",
+  "source_blob": "86653ca430f0d792d247169bb8cb61863900aadd",
+  "source_raw_sha256": "a36d264a58cfb8f33610bed376a641c63ffcecb1789e3692036e12f7f6b16799",
+  "native": {
+    "python": "3.12.0",
+    "commands": [
+      "python -B verification/contributors-planner/check.py",
+      "python -O -B verification/contributors-planner/check.py"
+    ],
+    "exit": [
+      0,
+      0
+    ]
+  },
+  "wsl": {
+    "python": "3.10.12",
+    "commands": [
+      "python3 -B verification/contributors-planner/check.py",
+      "python3 -O -B verification/contributors-planner/check.py"
+    ],
+    "exit": [
+      0,
+      0
+    ]
+  },
+  "receipt": {
+    "FN": 0,
+    "FP": 0,
+    "actual_provider_calls": false,
+    "cli_negative": 1,
+    "cli_positive": 1,
+    "mutants_killed": 7,
+    "negative_controls": 41,
+    "source_sha256": "1b3bcf83935ce2f042a2609afae67f452c495e1392df5c1fa86b7ef2d719c78d",
+    "survivors": 0,
+    "worlds": 64
+  },
+  "hosted_ci": "NOT_RUN",
+  "actual_schedule": false,
+  "actual_writer": false,
+  "previous_base": "2651b5e5a634947c759a4534d78b4f9a7813f5cb",
+  "previous_candidate_tree": "6230897d897e23e8ed7c7a15628eebdaec7f9e3e",
+  "current_base_rerun": true,
+  "current_base_delta_paths": [
+    "scripts/preview-grok-rules.py",
+    "verification/grok-rule-compat/README.md",
+    "verification/grok-rule-compat/check.py",
+    "verification/grok-rule-compat/evidence.json"
+  ],
+  "previous_current_tree": "8f2c872c038ec549cf38ae0bf51429781e49b8b8",
+  "correction": "typed stable PR list/detail/post-file identity",
+  "prior_v2_base": "79aa5beb6588a4d45da170fc4c8fc94d9f3923ed",
+  "prior_v2_tree": "b75ec16a3a985826d7959bcd4cd4d593748ff9c0",
+  "prior_v2_base_delta_paths": [
+    "uv.lock"
+  ],
+  "prior_v2_base_delta_description": "Merged #189 python-dotenv record only; planner/checker and pinned V4 workflow unchanged; all four native Windows/WSL normal/optimized synthetic verifier runs repeated exit 0 with identical receipt"
+}
