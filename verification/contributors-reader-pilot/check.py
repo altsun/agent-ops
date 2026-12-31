@@ -80,8 +80,10 @@ def main():
     for args,env in (([],ENV),(["--manual"],{**ENV,"PILOT_CONFIRM":"no"}),(["--worker"],{**ENV,"GITHUB_ACTOR_ID":"1"})):
         with contextlib.redirect_stdout(io.StringIO()) as out:
             need(q.main(args,env,NeverRead())==1,"inactive")
-        need(json.loads(out.getvalue())==q.HOLD,"sanitized inactive")
-    for data in (b"",b"wrong",b"ghs_"+b"a"*509,TOKEN+b"\n",TOKEN+b"\0"):
+        expected={**q.HOLD,"diagnostic_schema":"contributors-pilot-hold-v1",
+                  "failure_stage":"INVOCATION" if not args else "CONTEXT"}
+        need(json.loads(out.getvalue())==expected,"sanitized inactive")
+    for data in (b"",b"bad token",b"a"*4097,TOKEN+b"\n",TOKEN+b"\0"):
         reject(lambda:q.token_from(io.BytesIO(data)))
     need(q.token_from(io.BytesIO(TOKEN))==TOKEN,"synthetic token positive")
     sc,bind=q.context(ENV)
@@ -145,7 +147,8 @@ def main():
         return r
     with patch.object(q,"supervise",fake_supervise),contextlib.redirect_stdout(io.StringIO()) as out:
         need(q.main(["--manual"],ENV,io.BytesIO(TOKEN))==1,"synthetic cannot certify live")
-    need(json.loads(out.getvalue())==q.HOLD and TOKEN.decode() not in out.getvalue(),"entry privacy")
+    need(json.loads(out.getvalue())=={**q.HOLD,"diagnostic_schema":"contributors-pilot-hold-v1",
+         "failure_stage":"RECEIPT"} and TOKEN.decode() not in out.getvalue(),"entry privacy")
     # Artificial live-shaped receipt validates the parent boundary only;
     # never observed, persisted or presented as actual execution.
     artificial={**r,"evidence":"LIVE_READ_OBSERVATION","actual_provider_calls":True,

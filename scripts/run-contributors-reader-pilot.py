@@ -27,7 +27,7 @@ FIXED={
     "PILOT_CONFIRM":CONFIRM,
 }
 DYNAMIC=("GITHUB_SHA","GITHUB_WORKFLOW_SHA","GITHUB_RUN_ID","PILOT_CENTRAL_SHA")
-MAX_TOKEN=512
+MAX_TOKEN=4096
 MAX_RECEIPT=2048
 MAX_TIMEOUT=125.0
 KILL_WAIT=2.0
@@ -37,6 +37,38 @@ HOLD={"status":"HOLD","evidence":"NO_ACCEPTED_RECEIPT","writer_authority":False,
 
 class Hold(ValueError):
     pass
+
+
+# Closed failure vocabulary. Never copy exception messages, provider fields,
+# or arbitrary child strings into the public receipt.
+WORKER_STAGES=frozenset(("WORKER_LOAD","WORKER_TRANSPORT","WORKER_OBSERVE","RECEIPT"))
+STAGES=WORKER_STAGES | frozenset(("INVOCATION","CONTEXT","TOKEN_FORMAT",
+    "CHILD_START","CHILD_DEADLINE","CHILD_RESULT","CHILD_TERMINATION"))
+
+
+def hold_receipt(stage):
+    return {**HOLD,"diagnostic_schema":"contributors-pilot-hold-v1",
+            "failure_stage":stage if type(stage) is str and stage in STAGES else "CHILD_RESULT"}
+
+
+class DiagnosticHold(Hold):
+    def __init__(self,stage):
+        self.stage=hold_receipt(stage)["failure_stage"]
+        super().__init__("diagnostic_hold")
+
+
+def worker_stage(value):
+    """Recognize only exact fixed worker failure receipts (not arbitrary text)."""
+    if type(value) is not dict:
+        return None
+    stage=value.get("failure_stage")
+    if type(stage) is not str or stage not in WORKER_STAGES:
+        return None
+    expected=hold_receipt(stage)
+    if set(value)!=set(expected) or any(type(value[k]) is not type(v) or value[k]!=v
+                                       for k,v in expected.items()):
+        return None
+    return stage
 
 
 def need(ok,reason):
@@ -62,9 +94,16 @@ def context(env):
     return scope,{"base":sha,"central_sha":central,"run_id":run,"attempt":1}
 
 
+def token_envelope(data):
+    # Opaque authorization input: match the existing HTTPS adapter's bounded
+    # header-safe ASCII envelope, not a legacy prefix or JWT interpretation.
+    return (type(data) is bytes and 0<len(data)<=MAX_TOKEN
+            and re.fullmatch(rb"[A-Za-z0-9_.-]+",data) is not None)
+
+
 def token_from(stream):
     data=stream.read(MAX_TOKEN+1)
-    need(type(data) is bytes and re.fullmatch(rb"ghs_[A-Za-z0-9_]{16,508}",data) is not None,"token")
+    need(token_envelope(data),"token")
     return data
 
 
@@ -178,52 +217,78 @@ def sanitized_child_env(env):
 def supervise(command,env,token,binding,*,synthetic=False,timeout=MAX_TIMEOUT):
     """Known fixed trusted child; stdin token; never log command or child stderr."""
     need(type(timeout) in (float,int) and 0<timeout<=MAX_TIMEOUT,"timeout")
-    need(type(token) is bytes and 0<len(token)<=MAX_TOKEN,"token_size")
+    need(token_envelope(token),"token_size")
     deadline=time.monotonic()+timeout
     proc=None
+    stage="CHILD_START"
     try:
         proc=subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL,env=sanitized_child_env(env),shell=False)
+        stage="CHILD_DEADLINE"
         left=deadline-time.monotonic()
         need(left>0,"deadline")
         raw,_=proc.communicate(token,timeout=left)
-        need(proc.returncode==0 and time.monotonic()<=deadline and 0<len(raw)<=MAX_RECEIPT,"child_receipt")
+        need(time.monotonic()<=deadline,"deadline")
+        stage="CHILD_RESULT"
+        need(0<len(raw)<=MAX_RECEIPT,"child_receipt")
         r=json.loads(raw,object_pairs_hook=unique)
+        if proc.returncode!=0:
+            # Worker exit1 is the only fixed failure protocol. Even a valid
+            # diagnostic never permits acceptance of a nonzero child.
+            found=worker_stage(r) if proc.returncode==1 else None
+            raise DiagnosticHold(found or stage)
+        stage="RECEIPT"
         return validate_receipt(r,binding,synthetic=synthetic)
-    except (OSError,ValueError,TypeError,subprocess.TimeoutExpired,OverflowError):
-        raise Hold("supervisor_hold") from None
+    except DiagnosticHold:
+        raise
+    except subprocess.TimeoutExpired:
+        raise DiagnosticHold("CHILD_DEADLINE") from None
+    except (OSError,ValueError,TypeError,OverflowError):
+        raise DiagnosticHold(stage) from None
     finally:
         if proc is not None and proc.poll() is None:
-            proc.kill()
-            try:proc.communicate(timeout=KILL_WAIT)
-            except subprocess.TimeoutExpired:raise Hold("termination_unverified") from None
-            need(proc.poll() is not None,"termination_unverified")
+            try:
+                proc.kill()
+                proc.communicate(timeout=KILL_WAIT)
+                need(proc.poll() is not None,"termination_unverified")
+            except (OSError,ValueError,subprocess.TimeoutExpired):
+                raise DiagnosticHold("CHILD_TERMINATION") from None
 
 
 def main(argv=None,env=None,stream=None):
     argv=sys.argv[1:] if argv is None else argv
     env=os.environ if env is None else env
     stream=sys.stdin.buffer if stream is None else stream
+    stage="INVOCATION"
     try:
         need(argv in (["--manual"],["--worker"]),"inactive")
+        stage="CONTEXT"
         scope,binding=context(env)
         # Read stdin only after the exact manual context guard.
+        stage="TOKEN_FORMAT"
         token=token_from(stream)
         if argv==["--manual"]:
+            stage="CHILD_RESULT"
             result=supervise([sys.executable,"-I","-B",str(Path(__file__).resolve()),"--worker"],
                              env,token,binding)
         else:
+            stage="WORKER_LOAD"
             planner,transport,p2,ns=modules()
+            stage="WORKER_TRANSPORT"
             exchange=transport.HttpsGet(token.decode("ascii"),ns,scope)
+            stage="WORKER_OBSERVE"
             result=run_plan(planner,transport,p2,ns,scope,binding,exchange,synthetic=False)
+        stage="RECEIPT"
         validate_receipt(result,binding,synthetic=False)
         raw=json.dumps(result,sort_keys=True,separators=(",",":"))
         need(len(raw.encode())<=MAX_RECEIPT,"receipt_size")
         print(raw)
         return 0
-    except Exception:
-        # Never print exceptions, environment, token, response, or script argv.
-        print(json.dumps(HOLD,sort_keys=True,separators=(",",":")))
+    except Exception as error:
+        # Only the fixed supervisor can propagate a recognized worker stage.
+        if argv==["--manual"] and stage=="CHILD_RESULT" and type(error) is DiagnosticHold:
+            stage=error.stage
+        print(json.dumps(hold_receipt(stage),sort_keys=True,separators=(",",":")))
         return 1
 
 
