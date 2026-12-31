@@ -5,12 +5,14 @@ import importlib.util
 import io
 import itertools
 import json
+import os
 from pathlib import Path
 import sys
 import subprocess
 import tempfile
 import types
 import zipfile
+from unittest.mock import patch
 
 HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE))
@@ -137,33 +139,148 @@ def ordinary_controls(fn):
     return len(cases)
 
 
-def git_controls(mod):
+# All fixture Git calls, including the guard's actual Git subprocesses, use
+# an isolated process environment. Never alter user config or real push hooks.
+def fixture_environment(root):
+    home=root/"home";hooks=root/"hooks";templates=root/"templates";scratch=root/"tmp"
+    for directory in (home,hooks,templates,scratch):directory.mkdir()
+    config=home/"gitconfig";config.write_text("",encoding="utf-8")
+    env={k:v for k,v in os.environ.items() if k.upper() in
+         {"PATH","SYSTEMROOT","WINDIR","COMSPEC","PATHEXT"}}
+    env.update(HOME=str(home),USERPROFILE=str(home),XDG_CONFIG_HOME=str(home),
+               TMP=str(scratch),TEMP=str(scratch),TMPDIR=str(scratch),
+               GIT_CONFIG_NOSYSTEM="1",GIT_CONFIG_GLOBAL=str(config),
+               GIT_CONFIG_SYSTEM=str(config),GIT_TEMPLATE_DIR=str(templates),
+               GIT_CONFIG_COUNT="1",GIT_CONFIG_KEY_0="core.hooksPath",GIT_CONFIG_VALUE_0=str(hooks),
+               GIT_TERMINAL_PROMPT="0",LC_ALL="C")
+    return env
+
+
+def isolated(env):
+    return patch.dict(os.environ,env,clear=True)
+
+
+def git_controls(mod,context=isolated):
     with tempfile.TemporaryDirectory(prefix="synthetic-identity-") as tmp:
-        repo=Path(tmp)
-        def git(*args):
-            return subprocess.check_output(["git","-C",str(repo),*args],stderr=subprocess.DEVNULL,timeout=10)
-        git("init","-q")
-        raw=json.dumps({"lockfileVersion":3,"packages":{"":{},"node_modules/alpha":{
-          "version":"1.0.0","resolved":"https://registry.npmjs.org/alpha/-/alpha-1.0.0.tgz"}}}).encode()
-        (repo/"package-lock.json").write_bytes(raw)
-        git("add","package-lock.json")
-        git("-c","user.name=Synthetic","-c","user.email=synthetic@example.invalid","-c","commit.gpgsign=false","commit","-qm","fixture")
-        head=git("rev-parse","HEAD").decode().strip()
-        locksha=hashlib.sha256(raw).hexdigest()
-        z=archive([record([entry("npm","alpha"),{}])]).getvalue()
-        path=repo/"synthetic.zip";path.write_bytes(z);zsha=hashlib.sha256(z).hexdigest()
-        # Worktree lock deliberately changed; committed exact blob is used.
-        (repo/"package-lock.json").write_bytes(b"dirty")
-        result=mod.run(repo,head,path,zsha,{"root":locksha},NOW)
-        need(result["status"]=="IDENTITY_HOLD" and result["counts"]["root"]["delegate_entries"]==1
-             and result["lock_sha256"]=={"root":locksha} and result["archive_sha256"]==zsha
-             and result["coverage_verified"] is False and result["gate_authority"] is False,"actual lock receipt")
-        for args in [(head,path,"f"*64,{"root":locksha}),(head,path,zsha,{"root":"f"*64}),
-                     ("f"*40,path,zsha,{"root":locksha})]:
-            try:mod.run(repo,*args,NOW)
-            except ValueError:pass
-            else:raise RuntimeError("invalid binding admitted")
-        return 4
+        root=Path(tmp);repo=root/"repo";repo.mkdir();env=fixture_environment(root)
+        with context(env):
+            return git_binding_controls(mod,repo,env)
+
+
+def git_binding_controls(mod,repo,env):
+    need(dict(os.environ)==env,"fixture binding environment")
+    original=subprocess.check_output
+    def run(*args):
+        observed=[]
+        def checked(command,**kwargs):
+            need(command[0]=="git" and dict(os.environ)==env and "env" not in kwargs,
+                 "fixture guard subprocess environment")
+            observed.append(command)
+            return original(command,**kwargs)
+        with patch.object(subprocess,"check_output",side_effect=checked):
+            result=mod.run(*args)
+        need(len(observed)==4,"fixture actual Git subprocess count")
+        return result
+    def git(*args):
+        return subprocess.check_output(["git","-C",str(repo),*args],stderr=subprocess.DEVNULL,timeout=10)
+    git("init","-q")
+    raw=json.dumps({"lockfileVersion":3,"packages":{"":{},"node_modules/alpha":{
+      "version":"1.0.0","resolved":"https://registry.npmjs.org/alpha/-/alpha-1.0.0.tgz"}}}).encode()
+    (repo/"package-lock.json").write_bytes(raw)
+    git("add","package-lock.json")
+    git("-c","user.name=Synthetic","-c","user.email=synthetic@example.invalid","-c","commit.gpgsign=false","commit","-qm","fixture")
+    head=git("rev-parse","HEAD").decode().strip()
+    locksha=hashlib.sha256(raw).hexdigest()
+    z=archive([record([entry("npm","alpha"),{}])]).getvalue()
+    path=repo/"synthetic.zip";path.write_bytes(z);zsha=hashlib.sha256(z).hexdigest()
+    # Worktree lock deliberately changed; committed exact blob is used.
+    (repo/"package-lock.json").write_bytes(b"dirty")
+    result=run(repo,head,path,zsha,{"root":locksha},NOW)
+    need(result["status"]=="IDENTITY_HOLD" and result["counts"]["root"]["delegate_entries"]==1
+         and result["lock_sha256"]=={"root":locksha} and result["archive_sha256"]==zsha
+         and result["coverage_verified"] is False and result["gate_authority"] is False,"actual lock receipt")
+    for args in [(head,path,"f"*64,{"root":locksha}),(head,path,zsha,{"root":"f"*64}),
+                 ("f"*40,path,zsha,{"root":locksha})]:
+        try:run(repo,*args,NOW)
+        except ValueError:pass
+        else:raise RuntimeError("invalid binding admitted")
+    return 4
+
+
+
+def isolation_controls(make_env=fixture_environment,context=isolated):
+    # An entirely synthetic competing config/template/hook environment. The
+    # negative witness executes only a fixture hook with a literal exit code.
+    with tempfile.TemporaryDirectory(prefix="synthetic-git-isolation-") as tmp:
+        root=Path(tmp);host=root/"host";host.mkdir();poison=fixture_environment(host)
+        hook=host/"hooks"/"pre-commit";hook.write_bytes(b"#!/bin/sh\nprintf 'synthetic-hook-refusal\\n' >&2\nexit 73\n");hook.chmod(0o700)
+        # The template has a separate inert rejecting post-checkout hook.
+        template_hooks=host/"templates"/"hooks";template_hooks.mkdir()
+        injected=template_hooks/"post-checkout";injected.write_bytes(b"#!/bin/sh\nexit 74\n");injected.chmod(0o700)
+        # Simulate inherited global config, not a real machine configuration.
+        (host/"home"/"gitconfig").write_text(
+            f'[core]\n hooksPath = "{(host/"hooks").as_posix()}"\n'
+            f'[init]\n templateDir = "{(host/"templates").as_posix()}"\n',encoding="utf-8")
+        for key in ("GIT_CONFIG_COUNT","GIT_CONFIG_KEY_0","GIT_CONFIG_VALUE_0","GIT_TEMPLATE_DIR"):
+            poison.pop(key)
+        with isolated(poison):
+            repo=host/"repo";repo.mkdir()
+            subprocess.check_output(["git","-C",str(repo),"init","-q"],stderr=subprocess.DEVNULL,timeout=10)
+            bad=subprocess.run(["git","-C",str(repo),"-c","user.name=Synthetic","-c","user.email=synthetic@example.invalid",
+                 "-c","commit.gpgsign=false","commit","--allow-empty","-qm","reject"],capture_output=True,timeout=10)
+            unborn=subprocess.run(["git","-C",str(repo),"rev-parse","--verify","HEAD"],capture_output=True,timeout=10)
+            need(bad.returncode==1 and bad.stderr.strip()==b"synthetic-hook-refusal" and unborn.returncode!=0
+                 and (repo/".git"/"hooks"/"post-checkout").is_file(),"synthetic hook negative witness")
+            clean=root/"clean";clean.mkdir();env=make_env(clean)
+            # Variables are inert and entirely synthetic; no real config is read.
+            os.environ.update(GIT_DIR=str(host/"repo"/".git"),GIT_WORK_TREE=str(host/"repo"),
+                              GIT_CONFIG_PARAMETERS="'core.bare'='true'",SYNTHETIC_UNRELATED="1")
+            with context(env):
+                need(dict(os.environ)==env and not any(k in os.environ for k in
+                     ("GIT_DIR","GIT_WORK_TREE","GIT_CONFIG_PARAMETERS","SYNTHETIC_UNRELATED")),"fixture environment isolation")
+                need(os.environ.get("GIT_CONFIG_NOSYSTEM")=="1" and os.environ.get("GIT_CONFIG_GLOBAL")==str(clean/"home"/"gitconfig")
+                     and os.environ.get("GIT_CONFIG_SYSTEM")==str(clean/"home"/"gitconfig")
+                     and os.environ.get("GIT_TEMPLATE_DIR")==str(clean/"templates")
+                     and os.environ.get("GIT_CONFIG_COUNT")=="1"
+                     and os.environ.get("GIT_CONFIG_KEY_0")=="core.hooksPath"
+                     and os.environ.get("GIT_CONFIG_VALUE_0")==str(clean/"hooks"),"fixture explicit config isolation")
+                repo=clean/"repo";repo.mkdir()
+                need(git_controls_setup_probe(repo,clean),"fixture clean hook witness")
+            # Exercise the actual guard wrapper under the same synthetic poison.
+            need(git_controls(g)==4,"fixture isolated binding witness")
+            try:git_controls(g,context=lambda env:patch.dict(os.environ,{},clear=False))
+            except RuntimeError as exc:need(str(exc)=="fixture binding environment","unrelated binding mutation failure")
+            else:raise RuntimeError("surviving fixture binding context mutant")
+        return 5
+
+
+def git_controls_setup_probe(repo,clean):
+    def git(*args):
+        return subprocess.check_output(["git","-C",str(repo),*args],stderr=subprocess.DEVNULL,timeout=10)
+    git("init","-q")
+    hooks=git("config","--get","core.hooksPath").decode().strip()
+    git("-c","user.name=Synthetic","-c","user.email=synthetic@example.invalid","-c","commit.gpgsign=false",
+        "commit","--allow-empty","-qm","fixture")
+    return Path(hooks)==clean/"hooks" and not (repo/".git"/"hooks"/"post-checkout").exists()
+
+
+def isolation_mutations():
+    # Controls are checked before starting any Git under a bad candidate env.
+    def omit_clear(env):return patch.dict(os.environ,env,clear=False)
+    def omit(key):
+        def make(root):
+            env=fixture_environment(root);env.pop(key);return env
+        return make
+    n=0
+    for make,context,want in [(fixture_environment,omit_clear,"fixture environment isolation"),
+          (omit("GIT_CONFIG_GLOBAL"),isolated,"fixture explicit config isolation"),
+          (omit("GIT_TEMPLATE_DIR"),isolated,"fixture explicit config isolation"),
+          (omit("GIT_CONFIG_VALUE_0"),isolated,"fixture explicit config isolation"),
+          (omit("GIT_CONFIG_NOSYSTEM"),isolated,"fixture explicit config isolation")]:
+        try:isolation_controls(make,context)
+        except RuntimeError as exc:need(str(exc)==want,"unrelated fixture mutation failure");n+=1
+        else:raise RuntimeError("surviving fixture isolation mutant")
+    return n+1
 
 
 def mutations():
@@ -193,5 +310,5 @@ def mutations():
 
 
 if __name__=="__main__":
-    out=oracle(g.evaluate);out.update(controls=controls(g.evaluate),ordinary_controls=ordinary_controls(g.evaluate),git_controls=git_controls(g),mutants=mutations(),actual_scanner="NOT RUN")
+    out=oracle(g.evaluate);out.update(controls=controls(g.evaluate),ordinary_controls=ordinary_controls(g.evaluate),git_controls=git_controls(g),mutants=mutations(),isolation_controls=isolation_controls(),isolation_mutants=isolation_mutations(),actual_scanner="NOT RUN")
     print(json.dumps(out,sort_keys=True))

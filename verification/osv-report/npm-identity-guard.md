@@ -94,6 +94,32 @@ both pre/post guards). Native Windows and existing WSL Python3.12
 normal/optimized all pass; default WSL3.10 lacks canonical tomllib and is
 not supported. No Python install or download.
 
+The exact #231 review finding was reproduced from source: the disposable Git
+fixture inherited global Git configuration, template and hooks, and the
+actual guard's Git subprocesses inherited that same environment. The correction
+changes only the fixture, not `npm-identity-guard.py`, the existing comparator,
+actual runner, or real repository pre-push hook. Fixture subprocesses now use
+an allowlisted process environment, disposable HOME/USERPROFILE/XDG/config,
+no system config, an empty template and hooks directory, and temporary paths;
+the context covers both fixture setup and the actual guard subprocesses. No
+real hook, global setting, credential file, or user repository is modified.
+A separate entirely synthetic global config points at an inert rejecting
+pre-commit hook and an inert template hook. Its negative control requires the
+literal refusal message, absent commit, and copied template marker; the
+isolated positive control must commit successfully with the exact expected
+hook path and without the injected template. The actual binding fixture is
+also exercised with synthetic inherited Git routing/config variables, and
+real guard Git subprocesses are observed inside the isolated context. Five
+isolation controls and six omission mutants reject missing environment clear,
+global/system exclusion, template or hooks binding, and missing binding-scope
+context before any unintended Git command. The ordinary 121-world and 13
+source-mutant proofs remain unchanged. Native Windows and WSL Python3.12
+normal/optimized reruns use only these synthetic fixtures. This is isolation
+of configuration and hooks, not an operating-system sandbox or executable
+supply-chain proof; the existing Git executable is still required. Previously
+recorded full retained-archive results remain evidence of the byte-identical
+production guard, not evidence of this fixture correction or hosted acceptance.
+
 Run from repository root:
     python -B verification/osv-report/test-npm-identity-guard.py
     python -B -O verification/osv-report/test-npm-identity-guard.py
