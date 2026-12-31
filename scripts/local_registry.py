@@ -6,10 +6,7 @@ import hashlib
 import json
 import secrets
 
-# keyring names its storage API "password"; these values are high-entropy device
-# tokens, not user-chosen passwords, so the API's required SHA-256 digest is safe.
 import keyring
-from keyring import get_password as read_device_token
 
 from agentops.settings import data_root, load_settings
 
@@ -27,7 +24,7 @@ def main(include_admin: bool = False, rotate: str | None = None) -> None:
         raise ValueError("rotation_purpose_not_enabled")
     for purpose, scopes in purposes:
         username = f"{settings.device_id}:{purpose}"
-        value = read_device_token("agentops", username)
+        value = keyring.get_password("agentops", username)
         if not value or purpose == rotate:
             value = secrets.token_urlsafe(32)
             keyring.set_password("agentops", username, value)
