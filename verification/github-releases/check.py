@@ -1548,7 +1548,8 @@ class FakeGitHubHandler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
         if link is not None:
-            self.send_header("Link", link)
+            # The synthetic server echoes request pagination data into Link.
+            self.send_header("Link", link.replace("\r", "").replace("\n", ""))
         self.end_headers()
         self.wfile.write(data)
 

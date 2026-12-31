@@ -186,7 +186,7 @@ published, no push/PR/CI dispatch/deployment occurred.
   attempt. Path may be bare, or include the exact short/full tag suffix;
   branch suffixes and unrelated refs are rejected. The gate binds
   the committed checks workflow bytes to SHA-256
-  `3675fa95e326f4fa115bdcf0a92c5267efeb1077281e371cf3f914f3902e584a`
+  `1161528b252654d4755e9ae1cdc477eff0ffaff10ecd9df51b575ca360d5ccf3`
   (push branches exactly main, tags all). A v-tag is therefore not a
   branch trigger under that reviewed workflow. A new workflow byte revision
   requires re-review rather than silent acceptance. The current exact
