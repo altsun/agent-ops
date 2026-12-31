@@ -1,0 +1,46 @@
+{
+  "FN": 0,
+  "FP": 0,
+  "actual_pr_150_state_at_preflight": "OPEN_UNMERGED",
+  "actual_provider_calls": 0,
+  "admitted": 1,
+  "central_base": "200b2c6d9f04be0592d58cc5e9a13f5b119417e1",
+  "central_tree": "8f9dea139c6489258944ffa716be23d5c182fd5e",
+  "direct_dormant_negative": 1,
+  "foreign_receipt_negative": 1,
+  "hosted": "NOT_RUN",
+  "hypothetical_pr_150_only": true,
+  "installed": false,
+  "intent_match": 1,
+  "intent_negatives": 4,
+  "linux_wsl": {
+    "normal": 0,
+    "optimized": 0
+  },
+  "mock_parent_positive": 1,
+  "mutants_killed": 8,
+  "pre_token_negatives": 4,
+  "profile_blob": "7da7d0821aa43d47449721d8abb684c2badbc51a",
+  "readme_blob": "2922703bcaf2067d84175cd29f4498f3755064d0",
+  "regressions": {
+    "P2": "PASS_BOTH_OS_MODES",
+    "P3": "PASS_BOTH_OS_MODES",
+    "V2_diagnostic": "PASS_BOTH_OS_MODES",
+    "V2_token": "PASS_BOTH_OS_MODES",
+    "intent_bridge": "PASS_BOTH_OS_MODES"
+  },
+  "relationships_main": "bc4240dfe76ca7b3c1c6204f54e36738346ae8a4",
+  "risk": "L3",
+  "same_profile_results": true,
+  "schema": "relationships-dormant-reader-profile-v1",
+  "survivors": 0,
+  "template_blob": "d253b191f7e0565c3d82e3428ccd2d27bb9066e5",
+  "windows": {
+    "normal": 0,
+    "optimized": 0
+  },
+  "worker_mocked_NO_CHANGE": 2,
+  "worker_mocked_PROPOSAL_ONLY": 2,
+  "worlds": 256,
+  "writer_authority": false
+}

@@ -1,0 +1,68 @@
+# INACTIVE EXAMPLE ONLY. Do not copy into .github/workflows without separate
+# owner approval, exact post-merge central commit freeze and independent review.
+name: contributors-reader-pilot
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Owner-approved one read-only observation; no writer.
+        required: true
+        type: string
+permissions:
+  contents: read
+  pull-requests: read
+concurrency:
+  group: contributors-reader-pilot-single-repo
+  cancel-in-progress: false
+jobs:
+  observe:
+    if: >-
+      github.repository == 'altsun/relationships' &&
+      github.repository_id == 1234370048 &&
+      github.repository_owner_id == 23631165 &&
+      github.actor == 'altsun' &&
+      github.triggering_actor == 'altsun' &&
+      github.ref == 'refs/heads/main' &&
+      github.run_attempt == 1 &&
+      inputs.confirm == 'approved-one-read-only-observation'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Checkout immutable reviewed central reader (no persisted credentials)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: altsun/agent-ops
+          ref: __REVIEWED_CENTRAL_COMMIT_SHA__
+          path: pilot-source
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Verify source and debug-disabled context before token handoff
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -z "${RUNNER_DEBUG:-}${ACTIONS_STEP_DEBUG:-}${ACTIONS_RUNNER_DEBUG:-}"
+          test "$(git -C pilot-source rev-parse HEAD)" = "__REVIEWED_CENTRAL_COMMIT_SHA__"
+          test "$(git -C pilot-source status --porcelain)" = ""
+      - name: Observe only (no raw response, artifact or write)
+        shell: bash
+        env:
+          PILOT_READ_TOKEN: ${{ github.token }}
+          PILOT_CONFIRM: ${{ inputs.confirm }}
+        run: |
+          set -euo pipefail
+          set +x
+          test -z "${RUNNER_DEBUG:-}${ACTIONS_STEP_DEBUG:-}${ACTIONS_RUNNER_DEBUG:-}"
+          test "$(git -C pilot-source rev-parse HEAD)" = "__REVIEWED_CENTRAL_COMMIT_SHA__"
+          test "$(git -C pilot-source status --porcelain)" = ""
+          printf '%s' "$PILOT_READ_TOKEN" | env -i \
+            GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" \
+            GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" GITHUB_REPOSITORY="$GITHUB_REPOSITORY" \
+            GITHUB_REPOSITORY_ID="$GITHUB_REPOSITORY_ID" GITHUB_REPOSITORY_OWNER="$GITHUB_REPOSITORY_OWNER" \
+            GITHUB_REPOSITORY_OWNER_ID="$GITHUB_REPOSITORY_OWNER_ID" GITHUB_ACTOR="$GITHUB_ACTOR" \
+            GITHUB_ACTOR_ID="$GITHUB_ACTOR_ID" GITHUB_TRIGGERING_ACTOR="$GITHUB_TRIGGERING_ACTOR" \
+            GITHUB_REF="$GITHUB_REF" GITHUB_REF_TYPE="$GITHUB_REF_TYPE" GITHUB_WORKFLOW_REF="$GITHUB_WORKFLOW_REF" \
+            GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" GITHUB_SERVER_URL="$GITHUB_SERVER_URL" \
+            GITHUB_API_URL="$GITHUB_API_URL" GITHUB_SHA="$GITHUB_SHA" GITHUB_WORKFLOW_SHA="$GITHUB_WORKFLOW_SHA" \
+            GITHUB_RUN_ID="$GITHUB_RUN_ID" PILOT_CONFIRM="$PILOT_CONFIRM" \
+            PILOT_CENTRAL_SHA="__REVIEWED_CENTRAL_COMMIT_SHA__" \
+            /usr/bin/python3 -I -B pilot-source/scripts/run-relationships-contributors-reader-pilot.py --manual
