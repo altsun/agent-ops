@@ -68,3 +68,28 @@ four and beyond the bounded prior adoption inventory remains UNKNOWN; do not
 silently enroll. Current exact per-repository base, competing PR, permission
 and CI gates must be verified before any consumer PR. No retroactive issue
 labeling or definition creation.
+
+## V2 post-write completion correction
+
+Independent review found a P2 gap in the initial model: final exact attribution
+labels alone could be reported as PASS even when all unrelated labels from the
+before snapshot disappeared. Presence in a single snapshot is not confirmation
+that an authorized issue-label action completed. The new pure
+`verify_readback` requires valid unique string label sets, complete exact
+before/after observations of the same issue, nonconflicting prior reserved
+labels, exact final required labels, and preservation of **every prior
+unrelated label**. Concurrent unrelated additions are allowed. Missing prior
+labels, malformed snapshots, identity drift, ambiguity, partial writes or
+unknown scope are HOLD; do not silently restore or remove labels. The prior
+PR policy and pure PR model are unchanged.
+
+Independent literal before/after subset oracle: 2,048 worlds, 27 admitted,
+FP/FN 0/0, nine explicit completion controls (including the reported lost
+bug/help wanted/priority label case and safe additions), four actual omission
+mutants detected. The malformed-snapshot omission is witnessed by a duplicate
+unrelated label incorrectly passing, not an unrelated exception. Original
+3,072 decision worlds and eight mutants remain. Final Windows/WSL normal and
+optimized outputs byte-identical, all exit0; native candidate-local ordinary
+focused pytest 40 passed, two existing symlink skips, full src/tests Ruff
+passed. Prior evidence.json retained; exact correction receipt v2-evidence.json.
+No actual issue or label write, no hosted CI claim for this correction.

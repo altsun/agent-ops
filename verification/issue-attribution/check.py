@@ -112,10 +112,52 @@ def verify(pr, adapter):
     return worlds,fp,fn,counts,controls
 
 
+def verify_completion(pr, readback):
+    # Independent explicit before/after model: all old unrelated labels must
+    # survive; additions do not negate completion. Exact identity, complete
+    # snapshots and expected final reserved set are independent requirements.
+    extra=("bug","help wanted","priority:high")
+    worlds=fp=fn=passed=0
+    for old,new,bc,ac,bi,ai,complete_labels in itertools.product(
+            subsets(extra),subsets(extra),(False,True),(False,True),(False,True),(False,True),(False,True)):
+        before=["agent-authored",*sorted(old)]
+        after=[*sorted(E if complete_labels else E-{"model:model.x"}),*sorted(new)]
+        want=("PASS","preserved-and-present") if bc and ac and bi and ai and complete_labels and old<=new else (
+            ("HOLD","before-unverified") if not bc or not bi else
+            ("HOLD","after-unverified") if not ac or not ai or not complete_labels else
+            ("HOLD","unrelated-label-loss"))
+        got=readback(pr,"new-agent-issue",CREATOR,TARGET,TARGET if bi else OTHER,before,bc,
+                     TARGET if ai else OTHER,after,ac)
+        worlds+=1
+        fp+=int(got[0]=="PASS" and want[0]=="HOLD")
+        fn+=int(got[0]=="HOLD" and want[0]=="PASS")
+        passed+=int(got[0]=="PASS")
+        need(got==want,"literal before/after completion oracle")
+    need((worlds,fp,fn,passed)==(2048,0,0,27),"completion nonvacuity")
+    controls=0
+    cases=(
+        (UNRELATED,sorted(E),"new-agent-issue","unrelated-label-loss"),
+        (UNRELATED,sorted(E)+UNRELATED+["new-task"],"new-agent-issue","preserved-and-present"),
+        (["model:wrong"]+UNRELATED,sorted(E)+UNRELATED,"new-agent-issue","before-unverified"),
+        (UNRELATED,sorted(E)+UNRELATED+["harness:wrong"],"new-agent-issue","after-unverified"),
+        (UNRELATED,sorted(E)+UNRELATED,"unknown","before-unverified"),
+        (UNRELATED,sorted(E)+UNRELATED+["bug"],"new-agent-issue","snapshot-malformed"),
+        (None,sorted(E)+UNRELATED,"new-agent-issue","snapshot-malformed"),
+        (UNRELATED,None,"new-agent-issue","snapshot-malformed"),
+        (UNRELATED+[1],sorted(E)+UNRELATED,"new-agent-issue","snapshot-malformed"),
+    )
+    for before,after,scope,reason in cases:
+        got=readback(pr,scope,CREATOR,TARGET,TARGET,before,True,TARGET,after,True)
+        need(got==("PASS" if reason=="preserved-and-present" else "HOLD",reason),"literal completion control")
+        controls+=1
+    return worlds,fp,fn,passed,controls
+
+
 def main():
     pr=load("pr_attribution",PR)
     module=load("issue_attribution",SOURCE)
     worlds,fp,fn,counts,controls=verify(pr,module.assess_issue)
+    completion=verify_completion(pr,module.verify_readback)
     raw=SOURCE.read_text(encoding="utf-8")
     mutants=(
         ('and expected_target == observed_target','and True'),
@@ -135,17 +177,33 @@ def main():
         try:verify(pr,obj.assess_issue)
         except RuntimeError:killed+=1
         else:raise RuntimeError("surviving issue mutant: "+old)
+    completion_mutants=(
+        ("if not unrelated <= set(after_labels):","if False:"),
+        ('if before[:2] not in (("PASS", "present"), ("HOLD", "write-unavailable")):',"if False:"),
+        ('if after[:2] != ("PASS", "present"):',"if False:"),
+        ("if not valid_snapshot(before_labels) or not valid_snapshot(after_labels):","if False:"),
+    )
+    completion_killed=0
+    for old,new in completion_mutants:
+        need(raw.count(old)==1,"unique completion mutation anchor")
+        obj=types.ModuleType("completion_mutant")
+        exec(compile(raw.replace(old,new),"<completion mutant>","exec"),obj.__dict__)
+        try:verify_completion(pr,obj.verify_readback)
+        except RuntimeError:completion_killed+=1
+        else:raise RuntimeError("surviving completion mutant "+old)
     rule=(ROOT/"catalog/rules/core/git.md").read_text(encoding="utf-8")
     section=rule.split("## Agent-created issue attribution\n",1)[1].split("## Post-merge cleanup",1)[0]
     for anchor in ("agent-authored","model:unknown","harness:unknown","exact issue","HOLD",
-                   "missing-only attachment","re-read","do not","verification/issue-attribution"):
+                   "missing-only attachment","re-read","do not","verification/issue-attribution","every unrelated label","HOLD for any lost prior label"):
         need(anchor.lower() in section.lower(),"missing issue policy anchor")
     skill=(ROOT/"catalog/skills/github-pr-workflow/SKILL.md").read_text(encoding="utf-8")
     need("For a newly agent-created issue" in skill and "adopted core Git issue attribution rule" in skill
          and "opening agent-created issues" in skill and "create an issue" in skill,
          "skill routing anchor")
     print(json.dumps({"worlds":worlds,"FP":fp,"FN":fn,"counts":counts,"controls":controls,
-                      "mutants_killed":killed,"survivors":0,"live_issues":0,"live_label_writes":0,
+                      "mutants_killed":killed,"completion_worlds":completion[0],"completion_FP":completion[1],
+                      "completion_FN":completion[2],"completion_passed":completion[3],"completion_controls":completion[4],
+                      "completion_mutants_killed":completion_killed,"survivors":0,"live_issues":0,"live_label_writes":0,
                       "policy_section_sha256":hashlib.sha256(section.encode()).hexdigest()},sort_keys=True))
 
 

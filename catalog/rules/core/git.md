@@ -114,7 +114,12 @@ authorized existing definitions; creating definitions or correcting reserved
 conflicts requires separate explicit authorization. Do not silently delete
 or replace labels. Before applying, verify exact repository/issue identity and
 complete current label snapshot; attach only missing exact labels and re-read
-the actual issue afterwards. If permission, exact definitions, applicability,
+the actual issue afterwards. Completion requires both complete snapshots of
+the same exact issue: the final reserved labels must match the expected set
+and every unrelated label captured before the action must still be present.
+Allow unrelated concurrent additions; report HOLD for any lost prior label,
+without silently restoring or overwriting it. A presence-only PASS is not
+a write-completion receipt. If permission, exact definitions, applicability,
 complete labels or readback cannot be verified, report attribution incomplete
 (HOLD) and identify the blocker; partial/ambiguous writes do not count as
 completion. An explicitly approved named exception is recorded as such, not
