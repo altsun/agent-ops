@@ -1,0 +1,123 @@
+{
+  "schema": 1,
+  "scope": "synthetic:grouped-cache-misses",
+  "as_of": 10000,
+  "requirements": {
+    "host": "linux-x64",
+    "shell": "bash",
+    "lane": "combined-tests",
+    "runtimes": {
+      "node": "24.0.0",
+      "python": "3.12.0",
+      "uv": "0.14.0"
+    },
+    "runtime_sha256": {
+      "node": "1111111111111111111111111111111111111111111111111111111111111111",
+      "python": "2222222222222222222222222222222222222222222222222222222222222222",
+      "uv": "3333333333333333333333333333333333333333333333333333333333333333"
+    },
+    "lock_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "build_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "artifacts": [
+      {
+        "name": "demo-0-1.0.0-py3-none-any.whl",
+        "role": "wheel",
+        "host": "any",
+        "sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+        "size": 100,
+        "origin": {
+          "kind": "registry",
+          "identity": "https://registry.example.invalid/artifacts/demo-0-1.0.0-py3-none-any.whl"
+        },
+        "approval": "declared-approved"
+      },
+      {
+        "name": "demo-1-1.0.0-py3-none-any.whl",
+        "role": "wheel",
+        "host": "any",
+        "sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+        "size": 200,
+        "origin": {
+          "kind": "registry",
+          "identity": "https://registry.example.invalid/artifacts/demo-1-1.0.0-py3-none-any.whl"
+        },
+        "approval": "required"
+      },
+      {
+        "name": "demo-2-1.0.0-py3-none-any.whl",
+        "role": "wheel",
+        "host": "any",
+        "sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+        "size": 300,
+        "origin": {
+          "kind": "registry",
+          "identity": "https://registry.example.invalid/artifacts/demo-2-1.0.0-py3-none-any.whl"
+        },
+        "approval": "required"
+      }
+    ]
+  },
+  "observation": {
+    "host": "linux-x64",
+    "shell": "bash",
+    "lane": "combined-tests",
+    "runtimes": {
+      "node": "24.0.0",
+      "python": "3.12.0",
+      "uv": "0.14.0"
+    },
+    "runtime_sha256": {
+      "node": "1111111111111111111111111111111111111111111111111111111111111111",
+      "python": "2222222222222222222222222222222222222222222222222222222222222222",
+      "uv": "3333333333333333333333333333333333333333333333333333333333333333"
+    },
+    "lock_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "build_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "observed_at": 10000,
+    "closure": "complete",
+    "artifacts": [
+      {
+        "name": "demo-0-1.0.0-py3-none-any.whl",
+        "host": "any",
+        "state": "missing",
+        "sha256": null,
+        "size": null,
+        "origin": {
+          "kind": "registry",
+          "identity": "https://registry.example.invalid/artifacts/demo-0-1.0.0-py3-none-any.whl"
+        },
+        "observed_at": 10000,
+        "metadata_state": "available",
+        "manager_source": "missing"
+      },
+      {
+        "name": "demo-1-1.0.0-py3-none-any.whl",
+        "host": "any",
+        "state": "missing",
+        "sha256": null,
+        "size": null,
+        "origin": {
+          "kind": "registry",
+          "identity": "https://registry.example.invalid/artifacts/demo-1-1.0.0-py3-none-any.whl"
+        },
+        "observed_at": 10000,
+        "metadata_state": "available",
+        "manager_source": "missing"
+      },
+      {
+        "name": "demo-2-1.0.0-py3-none-any.whl",
+        "host": "any",
+        "state": "missing",
+        "sha256": null,
+        "size": null,
+        "origin": {
+          "kind": "registry",
+          "identity": "https://registry.example.invalid/artifacts/demo-2-1.0.0-py3-none-any.whl"
+        },
+        "observed_at": 10000,
+        "metadata_state": "available",
+        "manager_source": "missing"
+      }
+    ]
+  }
+}
