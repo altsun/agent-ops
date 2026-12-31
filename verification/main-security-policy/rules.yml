@@ -1,0 +1,42 @@
+rules:
+  - id: browser-raw-html
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Raw HTML API; review context.
+    pattern-either:
+      - pattern: $NODE.innerHTML = $VALUE
+      - pattern: $NODE.outerHTML = $VALUE
+      - pattern: $NODE.insertAdjacentHTML(...)
+      - pattern: document.write(...)
+  - id: browser-dynamic-code
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Dynamic JavaScript execution; review context.
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: new Function(...)
+      - pattern: Function(...)
+  - id: python-shell-true
+    languages: [python]
+    severity: WARNING
+    message: Prefer an argument list with the shell disabled.
+    patterns:
+      - pattern: subprocess.$RUN(..., shell=True, ...)
+      - metavariable-regex:
+          metavariable: $RUN
+          regex: '^(run|Popen|call|check_call|check_output)$'
+  - id: python-tls-verify-false
+    languages: [python]
+    severity: WARNING
+    message: Keep TLS certificate verification enabled.
+    patterns:
+      - pattern-either:
+          - pattern: requests.$SEND(..., verify=False, ...)
+          - pattern: httpx.$SEND(..., verify=False, ...)
+  - id: python-unsafe-yaml
+    languages: [python]
+    severity: WARNING
+    message: Prefer safe_load for YAML read from outside the trust boundary.
+    pattern-either:
+      - pattern: yaml.unsafe_load(...)
+      - pattern: yaml.unsafe_load_all(...)

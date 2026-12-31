@@ -1,0 +1,19 @@
+# INACTIVE: copy only after exact central commit and current main/owner approval.
+name: Main SAST advisory (one-time pilot)
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - '.github/workflows/main-sast-advisory.yml'
+permissions:
+  contents: read
+jobs:
+  advisory:
+    if: >-
+      github.repository == 'altsun/forklens' &&
+      github.repository_id == 1513733717 &&
+      github.repository_owner_id == 23631165 &&
+      github.ref == 'refs/heads/main' &&
+      github.event.before == '1540c3d301f877e0c0350b695c43910042d6faa3'
+    uses: altsun/agent-ops/.github/workflows/forklens-sast-pilot.yml@REVIEWED_CENTRAL_COMMIT_REQUIRED
