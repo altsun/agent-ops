@@ -1,0 +1,66 @@
+{
+  "base": "fcd592942e83f142142409a2067e2726da8b9f34",
+  "ci": "NOT RUN",
+  "example_exit": 1,
+  "identical_json": true,
+  "limits": "synthetic metadata only, no real cache or tool availability claim",
+  "live_acquisition": 0,
+  "live_installs": 0,
+  "native_normal_exit": 0,
+  "native_optimized_exit": 0,
+  "prior_reviewed_candidate": {
+    "base": "409b28761d83754db65cd365bc005144d156e121",
+    "patch_sha256": "79ad00c8261ab6135122d097e3a97b557097a876fcd700d8ebdfa0b73abeb543",
+    "revalidation": "only uv.lock and separate type-stub verification paths changed; source/example byte-identical",
+    "tree": "0f6dced36d5e6f9897c65d54e84e2e69a8308bc0"
+  },
+  "result": {
+    "FN": 0,
+    "FP": 0,
+    "cli_controls": 6,
+    "mutants_killed": 18,
+    "plans": 2,
+    "ready": 1,
+    "simulated_approval_comparison": {
+      "declared_preapproved": 1,
+      "explicit_missing_artifacts": 3,
+      "simulated_grouped_unapproved_approvals": 1,
+      "simulated_iterative_unapproved_approvals": 2
+    },
+    "targeted_controls": 57,
+    "worlds": 256
+  },
+  "review_counterexamples": {
+    "corrected_invalid_plan": false,
+    "corrected_invalid_status": "UNKNOWN",
+    "corrected_roles": [
+      "wheel",
+      "build-wheel"
+    ],
+    "positive_python": "3.12.0",
+    "prior_patch_sha256": "669eb95614077794d092bb02320490333f1446d0c0c9f0fc9cd8d0797922dd1b",
+    "prior_reproduced": [
+      {
+        "available_status": "READY",
+        "missing_plan": true,
+        "missing_status": "HOLD",
+        "python": "2.7.18"
+      },
+      {
+        "available_status": "READY",
+        "missing_plan": true,
+        "missing_status": "HOLD",
+        "python": "4.0.0"
+      },
+      {
+        "available_status": "READY",
+        "missing_plan": true,
+        "missing_status": "HOLD",
+        "python": null
+      }
+    ],
+    "prior_staged_tree": "8ad60b8febdd9ebacabb24c2b2b6ad30192c90d4"
+  },
+  "wsl_normal_exit": 0,
+  "wsl_optimized_exit": 0
+}
