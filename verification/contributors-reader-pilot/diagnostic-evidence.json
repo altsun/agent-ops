@@ -1,0 +1,89 @@
+{
+  "base": "e78d4afa5bad00c66084618d3064b1e4378ebb45",
+  "base_tree": "cead0d82d5486b4d1568fa973afb110876d4734e",
+  "diagnostic": {
+    "FN": 0,
+    "FP": 0,
+    "actual_child_controls": 4,
+    "actual_provider_calls": 0,
+    "entry_controls": 11,
+    "mutants_killed": 20,
+    "start_termination_controls": 2,
+    "survivors": 0,
+    "worlds": 432,
+    "wrong_stage": 0
+  },
+  "execution": {
+    "fresh_live_main": "NOT_RUN_OFFLINE_SCOPE",
+    "hosted_CI": "NOT_RUN",
+    "live_provider": "NOT_RUN",
+    "result_objects_equal": true,
+    "ubuntu_wsl": {
+      "normal": 0,
+      "optimized": 0
+    },
+    "windows_native": {
+      "normal": 0,
+      "optimized": 0
+    }
+  },
+  "old_exact_blob_controls": {
+    "actual_provider_calls": 0,
+    "blob": "1be7b5cc06531e546c1b2a32c7ecf38d92fd5b93",
+    "legacy_admitted": 1,
+    "native_exit": 0,
+    "synthetic_compatibility_refused": 3
+  },
+  "p2_regression": {
+    "actual_provider_calls": 0,
+    "mutants_killed": 8,
+    "negative_controls": 28,
+    "preview_worlds": 64,
+    "process_positive": 1,
+    "process_timeout_killed": 1,
+    "ref_FN": 0,
+    "ref_FP": 0,
+    "ref_admitted": 2,
+    "ref_worlds": 64,
+    "survivors": 0
+  },
+  "p3_regression": {
+    "FN": 0,
+    "FP": 0,
+    "actual_child_positive": 1,
+    "actual_child_timeout_killed": 1,
+    "actual_provider_calls": 0,
+    "context_admitted": 1,
+    "context_worlds": 128,
+    "mutants_killed": 6,
+    "negative_controls": 45,
+    "plan_worlds": 16,
+    "survivors": 0,
+    "workflow_mutants_killed": 14
+  },
+  "prior_hosted": {
+    "actual_provider_calls": "UNKNOWN",
+    "attempt": 1,
+    "cause": "UNKNOWN",
+    "compatibility_defect": "legacy 512-byte/prefix/charset envelope rejects newly documented opaque installation token shape; actual failing stage UNKNOWN",
+    "evidence": "NO_ACCEPTED_RECEIPT",
+    "run": 52882977545,
+    "status": "HOLD"
+  },
+  "risk": "L3",
+  "schema": "contributors-reader-diagnostic-evidence-v2",
+  "token_compatibility": {
+    "FN": 0,
+    "FP": 0,
+    "actual_child_positive": 3,
+    "actual_provider_calls": 0,
+    "actual_worker_mocked_get_positive": 3,
+    "actual_worker_negative": 1,
+    "mixed_negative": 6,
+    "mutants_killed": 8,
+    "read_mismatch": 0,
+    "supervisor_mismatch": 0,
+    "survivors": 0,
+    "worlds": 160
+  }
+}
