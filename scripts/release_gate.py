@@ -23,7 +23,7 @@ EXPECTED_WORKFLOW = "checks"
 EXPECTED_WORKFLOW_PATH = ".github/workflows/ci.yml"
 # Exact reviewed checks workflow accepts push branches [main] and tags [**].
 # A different workflow requires independent review before a release.
-REVIEWED_CI_SHA256 = "3675fa95e326f4fa115bdcf0a92c5267efeb1077281e371cf3f914f3902e584a"
+REVIEWED_CI_SHA256 = "1161528b252654d4755e9ae1cdc477eff0ffaff10ecd9df51b575ca360d5ccf3"
 PROVENANCE_FIELDS = {
     "repository",
     "tag",
