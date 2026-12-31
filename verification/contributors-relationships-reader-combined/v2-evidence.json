@@ -1,0 +1,109 @@
+{
+  "current_compatibility": "same full independent oracle executed against explicitly reviewed current pin (synthetic only)",
+  "current_compatibility_bridge_sha256": "1b734be56a33ccb48b3359d3982a9d29a3731784ed5fecf667441c03752da671",
+  "current_planner_sha256": "c88308b54abb3e7c5215f3b8d43e2e8f9f907c949e801799fd837907b2dea9e2",
+  "final_native_pytest": {
+    "command": "python -B -m pytest tests/test_contributors_intent_bridge.py tests/test_contributors_relationships_combined.py tests/test_contributors_readme.py -q -p no:cacheprovider",
+    "exit": 0,
+    "seconds": 32.36,
+    "tests": 13
+  },
+  "final_native_ruff": {
+    "exit": 0,
+    "scope": "src tests",
+    "version": "0.17.8"
+  },
+  "full_ci": "NOT RUN",
+  "historical_bridge_sha256": "5dec5eb6287fff7a8906fe6feee423560254ca1a08d914449e7d6bfdd5b308fd",
+  "historical_original_oracle": {
+    "FN": 0,
+    "FP": 0,
+    "admitted": 1,
+    "cli_negative": 4,
+    "cli_positive": 1,
+    "literal_worlds": 32,
+    "mutants_killed": 6,
+    "negative_controls": 23,
+    "survivors": 0,
+    "worlds": 128
+  },
+  "historical_planner_sha256": "8194895770ef868412e240146bca7469f8f561d94ed215f62f4d17dbb85c6ca1",
+  "native_toolchain": {
+    "PyYAML": "6.0.5",
+    "candidate_lock_sha256": "a047f7332cbbbe31d4e44df12a6df39f68ca672b73aac5d739f771b7b87966231",
+    "colorama": "0.4.6",
+    "focused_versions_match_lock": true,
+    "full_environment_lock_identical": false,
+    "iniconfig": "2.3.1",
+    "packaging": "26.3",
+    "pluggy": "1.7.0",
+    "pygments": "2.21.0",
+    "pytest": "9.2.0",
+    "ruff": "0.17.8"
+  },
+  "portable_combined_exit": {
+    "native_normal": 0,
+    "native_optimized": 0,
+    "wsl_normal": 0,
+    "wsl_optimized": 0
+  },
+  "portable_result": {
+    "FN": 0,
+    "FP": 0,
+    "actual_mock_parent_child_NO_CHANGE": 2,
+    "actual_mock_parent_child_PROPOSAL_ONLY": 10,
+    "actual_mock_parent_child_scope_HOLD": 16,
+    "actual_provider_calls": 0,
+    "admitted": 1,
+    "candidate_intent_match": 1,
+    "candidate_intent_negatives": 10,
+    "candidate_source_digest": "578a41cb1751ee854c5308b539485ffae845206b47d946c9b1683ca30005b36e",
+    "direct_cli_negatives": 3,
+    "extra_context_negatives": 6,
+    "historical_intent_pin_HOLD": 1,
+    "historical_scope_HOLD": 1,
+    "hypothetical_pr_150_only": false,
+    "mutants_killed": 3,
+    "portable_fictional_ci": true,
+    "pre_token_context_denials": 255,
+    "route_negatives": 19,
+    "survivors": 0,
+    "token_negatives": 4,
+    "worlds": 256,
+    "writer_authority": false
+  },
+  "prior_source_tree": "1319230c4044a80fbcbacf3d431de4867261b791",
+  "production_source_digest": "578a41cb1751ee854c5308b539485ffae845206b47d946c9b1683ca30005b36e",
+  "production_source_unchanged_from_v1": true,
+  "provider_calls": 0,
+  "public_combined_exit": {
+    "native_normal": 0,
+    "native_optimized": 0,
+    "wsl_normal": 0,
+    "wsl_optimized": 0
+  },
+  "schema": "relationships-combined-proof-v2",
+  "snapshot_license": "unchanged original repository source bytes, same repository license; not an executable entrypoint",
+  "standalone_compatibility": {
+    "byte_identical_outputs": true,
+    "each_actual_materialization_drift_negatives": 8,
+    "each_exact_historical_and_current_oracle": {
+      "FN": 0,
+      "FP": 0,
+      "admitted": 1,
+      "cli_negative": 4,
+      "cli_positive": 1,
+      "literal_worlds": 32,
+      "mutants_killed": 6,
+      "negative_controls": 23,
+      "survivors": 0,
+      "worlds": 128
+    },
+    "native_normal": 0,
+    "native_optimized": 0,
+    "wsl_normal": 0,
+    "wsl_optimized": 0
+  },
+  "writer_authority": false,
+  "wsl_ordinary_pytest_ruff": "NOT RUN; system pytest/Ruff/uv unavailable; same stdlib migration helper and portable/public checkers executed instead"
+}
