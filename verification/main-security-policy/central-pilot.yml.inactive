@@ -1,0 +1,62 @@
+# INACTIVE: do not install without explicit approval of one free public pilot.
+name: ForkLens exact main SAST advisory pilot
+on:
+  workflow_call:
+permissions:
+  contents: read
+concurrency:
+  group: forklens-main-sast-pilot
+  cancel-in-progress: false
+jobs:
+  advisory:
+    if: >-
+      github.repository == 'altsun/forklens' &&
+      github.repository_id == 1513733717 &&
+      github.repository_owner_id == 23631165 &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      github.event.before == '1540c3d301f877e0c0350b695c43910042d6faa3' &&
+      github.event.repository.default_branch == 'main' &&
+      github.event.repository.visibility == 'public' &&
+      github.event.repository.private == false &&
+      github.event.repository.fork == false &&
+      github.event.repository.archived == false &&
+      github.event.created == false &&
+      github.event.deleted == false &&
+      github.event.forced == false &&
+      github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SAST_ACTIVATION: approved-one-public-main-pilot
+      SAST_CENTRAL_SHA: REVIEWED_CENTRAL_COMMIT_REQUIRED
+      SAST_VISIBILITY: ${{ github.event.repository.visibility }}
+      SAST_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      SAST_PRIVATE: ${{ toJSON(github.event.repository.private) }}
+      SAST_FORK: ${{ toJSON(github.event.repository.fork) }}
+      SAST_ARCHIVED: ${{ toJSON(github.event.repository.archived) }}
+      SAST_CREATED: ${{ toJSON(github.event.created) }}
+      SAST_DELETED: ${{ toJSON(github.event.deleted) }}
+      SAST_FORCED: ${{ toJSON(github.event.forced) }}
+      SAST_BEFORE: ${{ github.event.before }}
+      SAST_AFTER: ${{ github.event.after }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          path: consumer
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: altsun/agent-ops
+          ref: REVIEWED_CENTRAL_COMMIT_REQUIRED
+          path: pilot-source
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Exact metadata and Git source preflight (no image pull)
+        run: python3 -B pilot-source/verification/main-security-policy/backend.py --preflight
+      - name: Acquire exact immutable public image (one approved pilot only)
+        run: python3 -B pilot-source/verification/main-security-policy/backend.py --acquire
+      - name: Run bounded fixture and source advisory scan
+        run: python3 -B pilot-source/verification/main-security-policy/backend.py --run
