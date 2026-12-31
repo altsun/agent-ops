@@ -134,6 +134,14 @@ def make_transcript(enroll,raw,mode):
     elif new: # early competing namespace refusal after the new initial fence
         i=next(i for i,(route,_) in enumerate(entries) if route==OPEN)
         entries.insert(i,ref)
+    # Only the fixed closed listing has the narrower width. Original
+    # historical fixture source remains unchanged; this portable test uses
+    # one literal short page in each pass, no pagination Link rewriting.
+    old_closed=ROOT_ROUTE+"/pulls?state=closed&base=main&sort=created&direction=asc&per_page=100&page=1"
+    new_closed=ROOT_ROUTE+"/pulls?state=closed&base=main&sort=created&direction=asc&per_page=50&page=1"
+    need(sum(route==old_closed for route,_ in entries)==2 and all(len(rows)<50 for route,rows in entries if route==old_closed),
+         "exact historical short closed fixture")
+    entries=[(new_closed if route==old_closed else route,rows) for route,rows in entries]
     entries=[copy.deepcopy(meta),copy.deepcopy(k)]+entries+[copy.deepcopy(k),copy.deepcopy(meta),copy.deepcopy(ref)]
     return enroll.Exchange(entries)
 

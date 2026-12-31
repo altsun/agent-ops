@@ -1,5 +1,6 @@
 """Ordinary offline gate for the fixed Relationships read-only candidate."""
 
+import hashlib
 import json
 import subprocess
 import sys
@@ -10,7 +11,10 @@ PROOF = ROOT / "verification/contributors-relationships-reader-combined"
 
 
 def test_relationships_combined_portable():
-    evidence = json.loads((PROOF / "v2-evidence.json").read_bytes())
+    evidence = json.loads((PROOF / "closed-width-evidence.json").read_bytes())
+    assert hashlib.sha256((PROOF / "v2-evidence.json").read_bytes()).hexdigest() == evidence[
+        "historical_v2_evidence_sha256"
+    ]
     for opts in ([], ["-O"]):
         result = subprocess.run(
             [sys.executable, "-I", "-B", *opts, str(PROOF / "check.py"), "--ci"],
