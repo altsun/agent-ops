@@ -165,8 +165,11 @@ def plan(value, ns):
 
 
 def plan_from_reader(ns, repo, identity, base, fork, files, sha, api, *,
-                     evidence="SYNTHETIC_ONLY", provider_calls=False, check_branch=None):
+                     evidence="SYNTHETIC_ONLY", provider_calls=False, check_branch=None,
+                     relationships_open_scope=None):
     """Shared read-only core; external reader must independently enforce scope."""
+    need(relationships_open_scope is None or (repo=="altsun/relationships"
+         and callable(relationships_open_scope)), "relationships_open_scope")
     meta, _ = api.request(f"/repos/{repo}")
     need(type(meta) is dict and meta.get("full_name") == repo and type(meta.get("id")) is int
          and meta["id"] == identity and meta.get("private") is False and meta.get("archived") is False
@@ -192,7 +195,8 @@ def plan_from_reader(ns, repo, identity, base, fork, files, sha, api, *,
             changes[path] = new
     need(ns["current"](api, repo, base) == sha, "base_drift")
     if changes:
-        open_scope(ns, api, repo, identity, base, sha, files, check_branch)
+        scope_check = open_scope if relationships_open_scope is None else relationships_open_scope
+        scope_check(ns, api, repo, identity, base, sha, files, check_branch)
         need(ns["current"](api, repo, base) == sha, "base_drift")
     api.finish()
     # Only digests and counts leave the synthetic planner, never author IDs,

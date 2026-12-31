@@ -1,0 +1,146 @@
+{
+  "actual_combined_outputs": {
+    "native_normal": {
+      "FN": 0,
+      "FP": 0,
+      "actual_mock_parent_child_NO_CHANGE": 2,
+      "actual_mock_parent_child_PROPOSAL_ONLY": 10,
+      "actual_mock_parent_child_scope_HOLD": 16,
+      "actual_provider_calls": 0,
+      "admitted": 1,
+      "candidate_intent_match": 1,
+      "candidate_intent_negatives": 10,
+      "candidate_source_digest": "578a41cb1751ee854c5308b539485ffae845206b47d946c9b1683ca30005b36e",
+      "direct_cli_negatives": 3,
+      "extra_context_negatives": 6,
+      "historical_intent_pin_HOLD": 1,
+      "historical_scope_HOLD": 1,
+      "hypothetical_pr_150_only": true,
+      "mutants_killed": 3,
+      "pre_token_context_denials": 255,
+      "route_negatives": 19,
+      "survivors": 0,
+      "token_negatives": 4,
+      "worlds": 256,
+      "writer_authority": false
+    },
+    "native_optimized": {
+      "FN": 0,
+      "FP": 0,
+      "actual_mock_parent_child_NO_CHANGE": 2,
+      "actual_mock_parent_child_PROPOSAL_ONLY": 10,
+      "actual_mock_parent_child_scope_HOLD": 16,
+      "actual_provider_calls": 0,
+      "admitted": 1,
+      "candidate_intent_match": 1,
+      "candidate_intent_negatives": 10,
+      "candidate_source_digest": "578a41cb1751ee854c5308b539485ffae845206b47d946c9b1683ca30005b36e",
+      "direct_cli_negatives": 3,
+      "extra_context_negatives": 6,
+      "historical_intent_pin_HOLD": 1,
+      "historical_scope_HOLD": 1,
+      "hypothetical_pr_150_only": true,
+      "mutants_killed": 3,
+      "pre_token_context_denials": 255,
+      "route_negatives": 19,
+      "survivors": 0,
+      "token_negatives": 4,
+      "worlds": 256,
+      "writer_authority": false
+    },
+    "wsl_normal": {
+      "FN": 0,
+      "FP": 0,
+      "actual_mock_parent_child_NO_CHANGE": 2,
+      "actual_mock_parent_child_PROPOSAL_ONLY": 10,
+      "actual_mock_parent_child_scope_HOLD": 16,
+      "actual_provider_calls": 0,
+      "admitted": 1,
+      "candidate_intent_match": 1,
+      "candidate_intent_negatives": 10,
+      "candidate_source_digest": "578a41cb1751ee854c5308b539485ffae845206b47d946c9b1683ca30005b36e",
+      "direct_cli_negatives": 3,
+      "extra_context_negatives": 6,
+      "historical_intent_pin_HOLD": 1,
+      "historical_scope_HOLD": 1,
+      "hypothetical_pr_150_only": true,
+      "mutants_killed": 3,
+      "pre_token_context_denials": 255,
+      "route_negatives": 19,
+      "survivors": 0,
+      "token_negatives": 4,
+      "worlds": 256,
+      "writer_authority": false
+    },
+    "wsl_optimized": {
+      "FN": 0,
+      "FP": 0,
+      "actual_mock_parent_child_NO_CHANGE": 2,
+      "actual_mock_parent_child_PROPOSAL_ONLY": 10,
+      "actual_mock_parent_child_scope_HOLD": 16,
+      "actual_provider_calls": 0,
+      "admitted": 1,
+      "candidate_intent_match": 1,
+      "candidate_intent_negatives": 10,
+      "candidate_source_digest": "578a41cb1751ee854c5308b539485ffae845206b47d946c9b1683ca30005b36e",
+      "direct_cli_negatives": 3,
+      "extra_context_negatives": 6,
+      "historical_intent_pin_HOLD": 1,
+      "historical_scope_HOLD": 1,
+      "hypothetical_pr_150_only": true,
+      "mutants_killed": 3,
+      "pre_token_context_denials": 255,
+      "route_negatives": 19,
+      "survivors": 0,
+      "token_negatives": 4,
+      "worlds": 256,
+      "writer_authority": false
+    }
+  },
+  "base": "8c78e40b62035a327ece133d6b7ad938a3f5bc0b",
+  "base_tree": "f8bed5c876888a3ad44d8e1a7fb9da57caccea3c",
+  "compare_v2_source_sha256": "a82c614ce70c989f844bb59e6d8b3f9bb48c683b6ddeac2767728c10421296c6",
+  "compare_v2_tree": "02a3c344feeb142f7d936d4dbb6c9c61283fb930",
+  "default_regression_exits": "native and WSL normal/optimized 0 against candidate",
+  "existing_regressions": {
+    "planner": {
+      "mutants": 7,
+      "negative_controls": 41,
+      "worlds": 64
+    },
+    "reader_diagnostic": {
+      "mutants": 20,
+      "worlds": 432
+    },
+    "reader_p2": {
+      "mutants": 8,
+      "preview_worlds": 64,
+      "ref_worlds": 64
+    },
+    "reader_p3": {
+      "context_worlds": 128,
+      "mutants": 6,
+      "plan_worlds": 16,
+      "workflow_mutants": 14
+    },
+    "reader_token": {
+      "mutants": 8,
+      "worlds": 160
+    },
+    "transport": {
+      "admission_worlds": 64,
+      "mutants": 8,
+      "negative_controls": 120,
+      "worlds": 64
+    }
+  },
+  "exit_codes": {
+    "native_normal": 0,
+    "native_optimized": 0,
+    "wsl_normal": 0,
+    "wsl_optimized": 0
+  },
+  "full_ci": "NOT RUN",
+  "historical_intent": "candidate exact pin HOLD; retained exact old source native and WSL normal/optimized 0, 128 worlds, 32 literal, FP/FN0, 6 mutants",
+  "scope": "offline synthetic only; actual provider requests 0, no writer, no authority or completeness claim; no active caller or live run"
+}

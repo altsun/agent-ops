@@ -93,8 +93,11 @@ class HttpsGet:
         self._token=token
         self._scope=(repo,base,files,sha)
 
-    def __call__(self, route, timeout, cap):
+    def _validate_route(self, route):
         allowed_route(route,*self._scope)
+
+    def __call__(self, route, timeout, cap):
+        self._validate_route(route)
         need(type(timeout) is float and 0 < timeout <= TIMEOUT and type(cap) is int and 0 < cap <= MAX_RESPONSE, "wire_budget")
         deadline=time.monotonic()+timeout
         conn=http.client.HTTPSConnection(HOST,443,timeout=timeout,context=tls_context())
@@ -157,9 +160,12 @@ class BoundedReads:
             # Do not expose provider content, credentials, paths, or exception strings.
             raise Hold("reader_hold") from None
 
+    def _validate_route(self, route):
+        allowed_route(route,self.repo,self.base,self.files,self.sha)
+
     def _request(self, route, method, body, missing):
         need(not self._failed and method=="GET" and body is None and type(missing) is bool,"method")
-        allowed_route(route,self.repo,self.base,self.files,self.sha)
+        self._validate_route(route)
         root="/repos/"+self.repo
         need(not missing or route==root+"/git/ref/heads/"+BRANCH,"missing_scope")
         need(self._metadata is not None or route==root,"initial_identity")
