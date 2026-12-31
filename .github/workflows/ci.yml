@@ -5,6 +5,10 @@ on:
     branches: [main]
     tags: ['**']
 
+# All jobs only read the checked-out source and upload no repository artifacts.
+permissions:
+  contents: read
+
 # Each PR keeps only its current revision. Main and tag runs keep their own groups.
 concurrency:
   group: checks-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
