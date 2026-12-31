@@ -1,0 +1,90 @@
+{
+  "base": "16f31278cfba635fb4770d369ee252f9edb7d95c",
+  "source_sha256": {
+    "scripts/run-contributors-reader-pilot.py": "716d441b5907b56af638da330275c48b6c5485d7c147989cbdfbcd70769ceb7b",
+    "verification/contributors-reader-pilot/check.py": "5ae14f8dfd6b75490bd0befec4906cf7179016a69fdf347c6180ba91a1ccaccc",
+    "verification/contributors-reader-pilot/manual-workflow.yml.example": "785e2a66f49ff03614abfeab18a2642862be27efff9b7fb5d4bca249cb7033d2"
+  },
+  "native": {
+    "python": "3.12.0",
+    "pyyaml": "6.0.4",
+    "exit": [
+      0,
+      0
+    ]
+  },
+  "wsl": {
+    "python": "3.10.12",
+    "pyyaml": "5.4.1",
+    "exit": [
+      0,
+      0
+    ]
+  },
+  "p3": {
+    "context_worlds": 128,
+    "context_admitted": 1,
+    "FP": 0,
+    "FN": 0,
+    "plan_worlds": 16,
+    "negative_controls": 45,
+    "mutants_killed": 6,
+    "workflow_mutants_killed": 14,
+    "survivors": 0,
+    "actual_child_positive": 1,
+    "actual_child_timeout_killed": 1,
+    "actual_provider_calls": 0
+  },
+  "native_regression": {
+    "p2": {
+      "exit": [
+        0,
+        0
+      ],
+      "worlds": 128,
+      "negative_controls": 28,
+      "mutants_killed": 8
+    },
+    "p1": {
+      "exit": [
+        0,
+        0
+      ],
+      "worlds": 128,
+      "negative_controls": 120,
+      "mutants_killed": 8
+    },
+    "v2": {
+      "exit": [
+        0,
+        0
+      ],
+      "worlds": 64,
+      "negative_controls": 41,
+      "mutants_killed": 7
+    }
+  },
+  "hosted_ci": "NOT_RUN",
+  "actual_authenticated_caller": "HOLD",
+  "actual_matching_ref_completeness": "HOLD",
+  "actual_token_used": false,
+  "actual_schedule": false,
+  "actual_writer": false,
+  "prior_p3_tree": "e330a498d58a9eb142b32f9188bf06819ebae094",
+  "prior_base": "4fcc290ab8b2c1f1b3a458ff846e52cfa75b5cf7",
+  "prior_p3_receipt": {
+    "context_worlds": 128,
+    "context_admitted": 1,
+    "FP": 0,
+    "FN": 0,
+    "plan_worlds": 16,
+    "negative_controls": 45,
+    "mutants_killed": 6,
+    "workflow_mutants_killed": 5,
+    "survivors": 0,
+    "actual_child_positive": 1,
+    "actual_child_timeout_killed": 1,
+    "actual_provider_calls": 0
+  },
+  "base_delta_scope": "Only #203 governance/catalog and review-template proof; prior reader sources/evidence and V4 workflow unchanged"
+}
