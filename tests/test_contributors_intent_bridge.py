@@ -1,8 +1,8 @@
 """Ordinary regression wrapper for the disconnected contributor intent proof."""
 import json
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PROOF = ROOT / "verification/contributors-intent-bridge"
