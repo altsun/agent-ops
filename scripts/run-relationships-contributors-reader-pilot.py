@@ -120,7 +120,9 @@ def modules():
     p2=module("pilot_refs","preview-contributors-reader-p2.py")
     fixed=module("relationships_fixed_transport","read-relationships-contributors-transport.py")
     open_scope=module("relationships_open_scope","check-relationships-contributors-open-prs.py")
-    return planner,transport,p2,planner.load_pure(planner.SOURCE.read_bytes()),fixed,open_scope
+    raw=planner.SOURCE.read_bytes()
+    ns=fixed.relationships_pages(planner.load_pure(raw),raw)
+    return planner,transport,p2,ns,fixed,open_scope
 
 
 def known_default(p2,api,scope):
