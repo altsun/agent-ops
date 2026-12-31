@@ -1,0 +1,42 @@
+{
+  "actual_issue_creation": 0,
+  "actual_label_writes": 0,
+  "existing_pr_reference_unchanged": true,
+  "full_src_tests_ruff_exit": 0,
+  "hosted_v2_ci": "NOT RUN",
+  "native_focused_pytest": {
+    "candidate_local_src": true,
+    "exit": 0,
+    "passed": 40,
+    "seconds": 65.09,
+    "skipped": 2
+  },
+  "native_normal_exit": 0,
+  "native_optimized_exit": 0,
+  "parent": "310cbe3e312a5c14ba4d389027e2ba1299f24893",
+  "prior_tree": "ccdcf235260b29629fe0b98bbfd0af6df2987dd8",
+  "result": {
+    "FN": 0,
+    "FP": 0,
+    "completion_FN": 0,
+    "completion_FP": 0,
+    "completion_controls": 9,
+    "completion_mutants_killed": 4,
+    "completion_passed": 27,
+    "completion_worlds": 2048,
+    "controls": 30,
+    "counts": {
+      "APPLY": 103,
+      "HOLD": 2905,
+      "PASS": 64
+    },
+    "live_issues": 0,
+    "live_label_writes": 0,
+    "mutants_killed": 8,
+    "policy_section_sha256": "fa96b3fc55b1f34aef33ba983e737814de30dfc1c1241634a23a4ff473f80418",
+    "survivors": 0,
+    "worlds": 3072
+  },
+  "wsl_normal_exit": 0,
+  "wsl_optimized_exit": 0
+}
