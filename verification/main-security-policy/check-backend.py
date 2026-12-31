@@ -1,5 +1,7 @@
 """Actual subprocess mock executable and disposable Git, never Docker."""
 import itertools
+import inspect
+from functools import wraps
 from contextlib import contextmanager
 import hashlib
 import json
@@ -9,6 +11,7 @@ import sys
 import tempfile
 import types
 from pathlib import Path
+from unittest.mock import patch
 
 import backend as b
 import hosted as h
@@ -137,6 +140,72 @@ def process_cases(cases,raw,root,argv):
     return len(cases)
 
 
+# Fixture-only environment: no real host hooks, templates, config or Git
+# overrides enter fixture setup or the production wrapper's Git reads.
+def fixture_environment(root):
+    home=root/"home"; hooks=root/"hooks"; templates=root/"templates"; scratch=root/"tmp"
+    for directory in (home,hooks,templates,scratch):
+        directory.mkdir()
+    config=home/"gitconfig"; config.write_text("",encoding="utf-8")
+    env={k:v for k,v in os.environ.items() if k.upper() in
+         {"PATH","SYSTEMROOT","WINDIR","COMSPEC","PATHEXT"}}
+    env.update(HOME=str(home),USERPROFILE=str(home),XDG_CONFIG_HOME=str(home),
+               TMP=str(scratch),TEMP=str(scratch),TMPDIR=str(scratch),
+               GIT_CONFIG_NOSYSTEM="1",GIT_CONFIG_GLOBAL=str(config),
+               GIT_CONFIG_SYSTEM=str(config),GIT_TEMPLATE_DIR=str(templates),
+               GIT_CONFIG_COUNT="1",GIT_CONFIG_KEY_0="core.hooksPath",GIT_CONFIG_VALUE_0=str(hooks),
+               GIT_TERMINAL_PROMPT="0",LC_ALL="C")
+    return env
+
+
+def verify_fixture_environment(root,env):
+    # Literal path/key oracle, independent of environment construction.
+    required={"HOME":str(root/"home"),"USERPROFILE":str(root/"home"),
+              "XDG_CONFIG_HOME":str(root/"home"),"TMP":str(root/"tmp"),
+              "TEMP":str(root/"tmp"),"TMPDIR":str(root/"tmp"),
+              "GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":str(root/"home/gitconfig"),
+              "GIT_CONFIG_SYSTEM":str(root/"home/gitconfig"),"GIT_TEMPLATE_DIR":str(root/"templates"),
+              "GIT_CONFIG_COUNT":"1","GIT_CONFIG_KEY_0":"core.hooksPath",
+              "GIT_CONFIG_VALUE_0":str(root/"hooks"),"GIT_TERMINAL_PROMPT":"0","LC_ALL":"C"}
+    allowed={"PATH","SYSTEMROOT","WINDIR","COMSPEC","PATHEXT"}
+    require(all(env.get(k)==v for k,v in required.items()),"fixture explicit config isolation")
+    require(all(k in required or k.upper() in allowed for k in env)
+            and dict(os.environ)==env,"fixture environment isolation")
+
+
+@contextmanager
+def isolated_git(root):
+    env=fixture_environment(root)
+    with patch.dict(os.environ,env,clear=True):
+        verify_fixture_environment(root,env)
+        yield env
+
+
+def record_git(command,kwargs,env,seen):
+    if command[0]=="git":
+        require(dict(os.environ)==env and kwargs.get("env") in (None,env),
+                "fixture child environment")
+        role="wrapper" if "--no-replace-objects" in command else "setup"
+        seen[role]+=1
+
+
+def isolated_fixture_git(fn):
+    @wraps(fn)
+    def wrapped():
+        with tempfile.TemporaryDirectory(prefix="synthetic-sast-git-env-") as folder:
+            with isolated_git(Path(folder)) as env:
+                seen={"setup":0,"wrapper":0}
+                original=subprocess.Popen
+                def checked(command,*args,**kwargs):
+                    record_git(command,kwargs,env,seen)
+                    return original(command,*args,**kwargs)
+                with patch.object(subprocess,"Popen",side_effect=checked):
+                    result=fn()
+                require(seen["setup"]>0 and seen["wrapper"]>0,"fixture Git nonvacuity")
+                return result
+    return wrapped
+
+
 def git(repo,*args):
     r=subprocess.run(["git","-C",str(repo),*args],capture_output=True,timeout=15)
     require(r.returncode==0,"synthetic git")
@@ -149,6 +218,7 @@ def commit(repo,msg):
     return git(repo,"rev-parse","HEAD")
 
 
+@isolated_fixture_git
 def pipeline_controls():
     n=0
     with tempfile.TemporaryDirectory() as folder:
@@ -190,6 +260,7 @@ def pipeline_controls():
     return n
 
 
+@isolated_fixture_git
 def language_controls():
     n=0
     for names in (("a.js","other.py","other.ts"),("other.py",),("other.ts",),("a.js","other.tsx")):
@@ -207,6 +278,117 @@ def language_controls():
                     and not (root/"state.json").exists(),"pilot pipeline language")
             n+=1
     return n
+
+
+def isolation_controls():
+    # All poisoning and any intentionally rejecting hook are disposable inert
+    # fixtures. The unwrapped historical path must fail for the exact hook.
+    with tempfile.TemporaryDirectory(prefix="synthetic-sast-git-host-") as folder:
+        root=Path(folder); host=root/"host"; host.mkdir()
+        for name in ("home","hooks","templates","tmp"):
+            (host/name).mkdir()
+        # Build the hostile fixture independently of the helper under test.
+        config=host/"home/gitconfig"
+        poison={k:v for k,v in os.environ.items() if k.upper() in
+                {"PATH","SYSTEMROOT","WINDIR","COMSPEC","PATHEXT"}}
+        poison.update(HOME=str(host/"home"),USERPROFILE=str(host/"home"),
+                      XDG_CONFIG_HOME=str(host/"home"),TMP=str(host/"tmp"),
+                      TEMP=str(host/"tmp"),TMPDIR=str(host/"tmp"),
+                      GIT_CONFIG_NOSYSTEM="1",GIT_CONFIG_GLOBAL=str(config),
+                      GIT_CONFIG_SYSTEM=str(config),GIT_TERMINAL_PROMPT="0",LC_ALL="C")
+        hook=host/"hooks/pre-commit"
+        hook.write_bytes(b"#!/bin/sh\nprintf 'synthetic-hook-refusal\\n' >&2\nexit 73\n")
+        hook.chmod(0o700)
+        template_hooks=host/"templates/hooks"; template_hooks.mkdir()
+        injected=template_hooks/"post-checkout"; injected.write_bytes(b"#!/bin/sh\nexit 74\n"); injected.chmod(0o700)
+        (host/"home/gitconfig").write_text(
+            f'[core]\n hooksPath = "{(host/"hooks").as_posix()}"\n'
+            f'[init]\n templateDir = "{(host/"templates").as_posix()}"\n',encoding="utf-8")
+        with patch.dict(os.environ,poison,clear=True):
+            # Reproduce actual old pipeline path, not a substituted process.
+            seen=[]; original=subprocess.run
+            def observe(command,**kwargs):
+                result=original(command,**kwargs)
+                if command[0]=="git" and "commit" in command:
+                    seen.append((result.returncode,result.stderr))
+                return result
+            with patch.object(subprocess,"run",side_effect=observe):
+                try: pipeline_controls.__wrapped__()
+                except RuntimeError as exc:
+                    require(str(exc)=="synthetic git" and seen==[(1,b"synthetic-hook-refusal\n")],
+                            "synthetic hook negative witness")
+                else: raise RuntimeError("historical fixture admitted rejecting hook")
+            # Template and hook positive/negative witness under entirely fake
+            # inherited repo, config and unrelated variables, restored after.
+            repo=host/"repo"; repo.mkdir()
+            git(repo,"init","-q")
+            require((repo/".git/hooks/post-checkout").is_file(),"synthetic template witness")
+            os.environ.update(GIT_DIR=str(repo/".git"),GIT_WORK_TREE=str(repo),
+                              GIT_CONFIG_PARAMETERS="'core.bare'='true'",SYNTHETIC_UNRELATED="1")
+            outer=dict(os.environ)
+            clean=root/"clean"; clean.mkdir()
+            with isolated_git(clean) as env:
+                new=clean/"repo"; new.mkdir()
+                git(new,"init","-q")
+                require(Path(git(new,"config","--get","core.hooksPath"))==clean/"hooks",
+                        "synthetic clean hooks witness")
+                require(not (new/".git/hooks/post-checkout").exists(),"synthetic clean template witness")
+                (new/"x").write_text("synthetic",encoding="utf-8")
+                git(new,"add","."); require(len(commit(new,"clean"))==40,"synthetic clean commit")
+                try: record_git(["git","--no-replace-objects","-C",str(new),"rev-parse","HEAD"],
+                                {"env":poison},env,{"setup":0,"wrapper":0})
+                except RuntimeError as exc:
+                    require(str(exc)=="fixture child environment","child override reason")
+                else: raise RuntimeError("fixture child override admitted")
+            require(dict(os.environ)==outer,"fixture environment restoration")
+            require(pipeline_controls()==(7 if os.name=="posix" else 4),"isolated pipeline witness")
+            require(language_controls()==4,"isolated language witness")
+            require(dict(os.environ)==outer,"fixture environment restoration")
+    return 7
+
+
+def isolation_mutants():
+    # Only mutate actual environment construction/context/child guards. All
+    # malformed candidate environments are rejected before a Git invocation.
+    global fixture_environment,isolated_git,record_git
+    original=(fixture_environment,isolated_git,record_git)
+    changes=[
+        (0,'GIT_CONFIG_GLOBAL=str(config),','',"fixture explicit config isolation"),
+        (0,'GIT_CONFIG_SYSTEM=str(config),','',"fixture explicit config isolation"),
+        (0,'GIT_TEMPLATE_DIR=str(templates),','',"fixture explicit config isolation"),
+        (0,'GIT_CONFIG_NOSYSTEM="1",','',"fixture explicit config isolation"),
+        (0,'GIT_CONFIG_VALUE_0=str(hooks),','',"fixture explicit config isolation"),
+        (0,'HOME=str(home),','',"fixture explicit config isolation"),
+        (0,'USERPROFILE=str(home),','',"fixture explicit config isolation"),
+        (0,'XDG_CONFIG_HOME=str(home),','',"fixture explicit config isolation"),
+        (1,'clear=True','clear=False',"fixture environment isolation"),
+        (2,'and kwargs.get("env") in (None,env)','',"fixture child override admitted"),
+    ]
+    killed=0
+    try:
+        for index,old,new,reason in changes:
+            source=inspect.getsource(original[index])
+            # HOME anchor must not match XDG_CONFIG_HOME or USERPROFILE.
+            if old=='HOME=str(home),':
+                old='env.update(HOME=str(home),'; new='env.update('
+            require(source.count(old)==1,"isolation mutation anchor drift")
+            scope=dict(globals())
+            # Functions need the current module globals, not a copied stale
+            # environment; compile actual mutated function into that scope.
+            target=original[index].__name__
+            exec(compile(source.replace(old,new,1),"<isolation-mutant>","exec"),scope)
+            mutated=scope[target]
+            if index==0: fixture_environment=mutated
+            if index==1: isolated_git=mutated
+            if index==2: record_git=mutated
+            try: isolation_controls()
+            except RuntimeError as exc:
+                require(str(exc)==reason,"unrelated isolation mutation failure"); killed+=1
+            else: raise RuntimeError("surviving isolation mutant")
+            fixture_environment,isolated_git,record_git=original
+    finally:
+        fixture_environment,isolated_git,record_git=original
+    return killed
 
 
 def restoration_control():
@@ -311,5 +493,6 @@ if __name__=="__main__":
     out=oracle(b.project)
     out.update(controls=controls(),actual_process=actual_process(),pipeline=pipeline_controls(),
                mutants=mutants(),template_controls=template_controls(),language_controls=language_controls(),
-               restoration_controls=restoration_control(),actual_docker="NOT RUN")
+               restoration_controls=restoration_control(),isolation_controls=isolation_controls(),
+               isolation_mutants=isolation_mutants(),actual_docker="NOT RUN")
     print(json.dumps(out,sort_keys=True))

@@ -103,5 +103,51 @@
     "actual_docker": "NOT RUN",
     "actual_scanner": "NOT RUN",
     "hosted_candidate_ci": "NOT RUN"
+  },
+  "git_fixture_isolation_correction": {
+    "parent": "14ec33693377de46ec899ea5fb6f8ee3bf770d3c",
+    "underlying_base": "1e34e22cdb69d4cfefab25c20260a54924270818",
+    "review_comment": 5109555965,
+    "prior_tree": "7198e2a08b7d0528c5d11422acc6e1bc13dc09de",
+    "old_synthetic_reject_commit_exit": 1,
+    "old_literal_marker_matched": true,
+    "actual_user_config": false,
+    "native_normal_exit": 0,
+    "native_optimized_exit": 0,
+    "wsl_normal_exit": 0,
+    "wsl_optimized_exit": 0,
+    "isolation_controls": 7,
+    "isolation_mutants": 10,
+    "existing_mutants": 13,
+    "worlds": 1024,
+    "FP": 0,
+    "FN": 0,
+    "native_pipeline": 4,
+    "wsl_pipeline": 7,
+    "actual_docker": "NOT RUN",
+    "runtime_current_source": true,
+    "pytest": {
+      "passed": 862,
+      "skipped": 21,
+      "deselected": 3,
+      "warnings": 1,
+      "seconds": 445.05,
+      "exit": 0
+    },
+    "mypy_exit": 0,
+    "ruff_exit": 0,
+    "logs": {
+      "mypy.log": "14f7b3e492c65485e65612ef5dcf9681b8c12755889c4514a2474a4510f74a10",
+      "native-normal.log": "d275e1cd5eb57d626ba6622d86cce6f98968307dce4bfa58f7bfe05ffb71a5f1",
+      "native-optimized.log": "d275e1cd5eb57d626ba6622d86cce6f98968307dce4bfa58f7bfe05ffb71a5f1",
+      "native-pytest.log": "5447661cd72d39fde1bb5f0cb23a5d135021435777b08b93f8cf805e954ef42f",
+      "old-inert-hook-reproduction.log": "fddca7b1b2ac3be2bf2081ddb9336164569112629f2ad79f353946a5d5b44f23",
+      "ruff.log": "a4443afdcfb6d7363adb285762515ccf7cf50473b1a05c20c1a50f6bed4d26b0",
+      "runtime-identity.log": "9c7200b308477de238ba48ca052db0a940a48261a6b50c3829608aacb513e67a",
+      "targeted-isolation-final.log": "fcad132a65390584235d627e5ce0a6438620091d12756bfc12adc70f571ea643",
+      "targeted-isolation-first.log": "e933dccc1686159cad6dd39304410f5e46c2957e20c62241d5e6a34490c3b88f",
+      "wsl-normal.log": "0d378f3b15216306b49ef756ce2cc5b3fbef50af6807983098a307bedc2fcf05",
+      "wsl-optimized.log": "0d378f3b15216306b49ef756ce2cc5b3fbef50af6807983098a307bedc2fcf05"
+    }
   }
 }

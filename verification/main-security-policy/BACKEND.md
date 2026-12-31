@@ -206,3 +206,54 @@ live provider, Docker/image pull, scanner, hosted caller, workflow
 activation, remote mutation or deployment. Existing package/runtime
 identity and native proof do not substitute for exact candidate hosted
 Linux/Windows/API/ordinary CI or authorize actual ForkLens pilot.
+
+## P1 synthetic Git fixture isolation correction
+
+Exact reviewed parent 14ec33693377de46ec899ea5fb6f8ee3bf770d3c, underlying
+main 1e34e22cdb69d4cfefab25c20260a54924270818. The actual Codex P1
+finding (comment 5109555965) was reproduced on the original executable
+pipeline under a wholly disposable synthetic global config containing an
+inert rejecting pre-commit hook: exact Git commit exit 1 and literal
+synthetic-hook-refusal marker. No real user's configuration or hooks were
+read or executed in the negative witness. Previous original-stage and
+current-base receipts remain historical.
+
+Only check-backend.py's test harness changed. Both disposable pipeline and
+language Git fixtures run inside a fresh allowlisted environment with
+isolated HOME, USERPROFILE, XDG, TMP, explicit empty global/system config,
+system-config opt-out, empty template and hooks directory, no inherited
+Git override or unrelated variables. This scope includes actual wrapper
+Git reads (which inherit process environment). A Popen observation checks
+the exact environment for each fixture setup and wrapper Git process;
+both roles must be reached. A literal oracle independently checks expected
+key/path identity and exact environment before any malformed candidate
+can launch Git. Context exit restores the previous environment. No
+production wrapper/backend/CI/workflow changes, no alteration to user
+config, global config or real push hooks.
+
+Seven independent isolation controls include the actual old unwrapped
+rejection, synthetic template injection witness, current clean commit and
+empty hook/template positive, inherited fake Git repo/config and unrelated
+variables, unsafe explicit child environment refusal, verified fixture
+and wrapper read lifecycle, and outer environment restoration. Ten actual
+source omission mutants challenge explicit global/system/nosystem,
+template, hooks path, HOME, USERPROFILE, XDG, clearing inherited values,
+and unsafe child environment override. Each refused for its intended
+reason under safe synthetic inputs. The initial targeted harness typo
+(str.as_posix) failed before the final replay and is retained in the
+local receipt; no skipped test or runtime change.
+
+Actual native Windows and WSL normal/optimized executions of the existing
+check-backend.py command all exit0. Each: 1024 projection worlds, one
+admitted, FP/FN0/0, 23 existing targeted controls, eight mock subprocess,
+four language, five template, one restoration, 13 prior actual mutants,
+seven new fixture-isolation controls and ten new real omission mutants.
+Native pipeline4, WSL7. Docker NOT RUN. Existing proof command unchanged.
+
+Same verified previous installed60 runtime, process-bound actual current
+source, no acquisition/install. Actual full native pytest 862 passed,
+21 skipped, three deselected, one existing warning, 445.05s exit0;
+normal mypy25 and Ruff src/tests exit0. Exact log hashes in the JSON
+receipt. These bounded tests establish the specified synthetic isolation
+property; not guaranteed hostile host isolation or actual hosted runner,
+Docker or scanner acceptance. No CI or remote publication during correction.
