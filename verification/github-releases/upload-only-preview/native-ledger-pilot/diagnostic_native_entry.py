@@ -19,6 +19,7 @@ from expiring_diagnostic_prepare import Diagnostic, ReadObserver
 import expiring_preview as old
 import hosted_cli as h
 import ruleset_diagnostic as ruleset_diag
+import ruleset_semantic as ruleset_semantic
 from native_adapter import explicit_tls, strict_json
 
 WORKFLOW_SHA256="c2880b2649331c96e332d2efaa28f4a42da98f08ba1c8e1a4e9f2444085438e9"
@@ -160,13 +161,13 @@ def environment(reader,s):
            "prevent_self_review":s["environment_prevent_self_review"],"source_branch":"main"}
     need(b.digest(proof)==s["environment_sha256"],"environment-drift")
 
-def snapshot(reader,s,run_id):
+def snapshot(reader,s,o,run_id):
     repo=reader.get("repo")
     need(repo.get("id")==b.REPO_ID and repo.get("full_name")==b.REPO
          and repo.get("private") is False and repo.get("archived") is False
          and repo.get("fork") is False and repo.get("owner",{}).get("id")==s["owner_id"],"repo-identity")
     one_prepare_job(reader,s,run_id)
-    ruleset_diag.read_rules(reader,s)
+    _,ruleset_comparison=ruleset_semantic.read_rules(reader,s,o)
     environment(reader,s)
     need(b.current_ref(reader)==s["genesis"],"genesis-head")
     genesis=reader.get("commit",s["genesis"])
@@ -181,6 +182,7 @@ def snapshot(reader,s,run_id):
     wf=reader.get("workflow_source")
     need(type(wf) is dict and wf.get("path")==b.WF and oid(wf.get("sha")),"workflow-path")
     need(sha(b.strict_blob(wf,wf["sha"]))==s["workflow_blob"],"workflow-source")
+    return ruleset_comparison
 
 def execute(env,*,read_connection,clock=None):
     d=Diagnostic()
@@ -207,11 +209,14 @@ def execute(env,*,read_connection,clock=None):
         reader=TimedReadObserver(native,d,inner.tick)
         d.enter("live-fence-before");live_fence(reader,s,actual["run_id"])
         d.enter("clock");inner.tick()
-        d.enter("prepare-snapshot");snapshot(reader,s,actual["run_id"])
+        d.enter("prepare-snapshot");comparison=snapshot(reader,s,o,actual["run_id"])
         d.enter("live-fence-after");live_fence(reader,s,actual["run_id"])
         d.enter("clock");inner.tick()
-        return {"result":"DIAGNOSTIC_READ_ONLY","write_authority":False,
+        result={"result":"DIAGNOSTIC_READ_ONLY","write_authority":False,
                 "stage":"complete","route":"none","reason":"none"}
+        if comparison is not None:
+            result["ruleset_comparison"]=comparison
+        return result
     except Exception as error:
         return ruleset_diag.receipt(error,d.stage,d.route) or d.held(error)
 
