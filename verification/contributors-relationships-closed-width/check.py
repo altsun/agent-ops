@@ -304,7 +304,7 @@ def main():
     # Positive short nonterminal; strict actual terminal cap.
     expect(build(widths=(49,50,45),sizes=None,rich=False),True)
     terminal=build(widths=(50,),sizes=None,rich=False)
-    expect(terminal,False,"full_terminal_page_unverified")
+    expect(terminal,False,"closed_terminal_unverified")
     negatives=1
     cases={"wrong-width":"pagination_link_identity","foreign":"pagination_link_identity",
            "forged-last":"pagination_link_identity","missing-terminal":"missing_previous_page_evidence",
@@ -338,7 +338,7 @@ def main():
     obj=mutant('type(raw) is bytes and hashlib.sha256(raw).hexdigest() == PINNED_PAGER_SOURCE','True')
     obj.relationships_pages(canonical,bad_pin)
     killed=1
-    obj=mutant("('len(values) < 100', 'len(values) < 50')","('len(values) < 100', 'len(values) < 100')")
+    obj=mutant("prove_full_terminal(api, repo, identity, path, alternate, query, page, MAX_PAGES)', 1)","pass', 1)")
     override=(planner,transport,p2,obj.relationships_pages(canonical,planner.SOURCE.read_bytes()),obj,open_scope)
     expect(terminal,True,picked=override);killed+=1
     obj=mutant("('len(values) <= 100', 'len(values) <= 50')","('len(values) <= 100', 'len(values) <= 100')")
