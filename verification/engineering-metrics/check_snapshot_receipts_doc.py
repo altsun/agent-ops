@@ -29,12 +29,15 @@ def check_note(text):
             failures.append("broken link: " + target)
     if not any("engineering-intelligence.md" in t for t in links(text)):
         failures.append("missing snapshot contract link")
-    if not any("engineering-metrics/ACTIONS.md" in t for t in links(text)):
+    if not any(t.endswith("/ACTIONS.md") for t in links(text)):
         failures.append("missing Actions receipt link")
     if not any("engineering-metrics/AUDIT-STATUS.md" in t for t in links(text)):
         failures.append("missing status-axis audit link")
     for section in REQUIRED_SECTIONS:
-        if "## " + section not in text:
+        heading = re.compile(
+            r"^##[ \t]+" + re.escape(section) + r"[ \t]*$", re.MULTILINE
+        )
+        if not heading.search(text):
             failures.append("missing section: " + section)
     if re.search(r"(?i)overall (clean|security) (pass|approved)", text):
         failures.append("claims an overall security PASS")
@@ -44,11 +47,35 @@ def check_note(text):
 
 
 # Deliberately wrong variants are injected into a known-good copy of the note.
+# The broken-link control points at a nonexistent directory but keeps the
+# required "engineering-metrics/ACTIONS.md" target substring, so only link
+# resolution can reject it; every control additionally names the diagnostic
+# it must trigger so one failure cause cannot mask another.
 MUTANTS = (
-    ("broken_link", lambda t: t.replace("ACTIONS.md)", "ACTIONS-missing.md)", 1)),
-    ("contradictory_pass_label", lambda t: t + "\nOverall security PASS.\n"),
-    ("duration_is_cost", lambda t: t + "\nWorkflow duration is cost.\n"),
-    ("missing_scope_section", lambda t: t.replace("## Scope and limits", "## Notes", 1)),
+    (
+        "broken_link",
+        lambda t: t.replace(
+            "../verification/engineering-metrics/ACTIONS.md)",
+            "../verification/engineering-metrics-missing/ACTIONS.md)",
+            1,
+        ),
+        "broken link:",
+    ),
+    (
+        "contradictory_pass_label",
+        lambda t: t + "\nOverall security PASS.\n",
+        "claims an overall security PASS",
+    ),
+    (
+        "duration_is_cost",
+        lambda t: t + "\nWorkflow duration is cost.\n",
+        "equates duration with cost",
+    ),
+    (
+        "missing_scope_section",
+        lambda t: t.replace("## Scope and limits", "## Notes", 1),
+        "missing section: Scope and limits",
+    ),
 )
 
 
@@ -58,9 +85,10 @@ def main():
     if base:
         print("FAIL:", "; ".join(base))
         return 1
-    for name, mutate in MUTANTS:
-        if not check_note(mutate(text)):
-            print("FAIL: control not rejected:", name)
+    for name, mutate, expected in MUTANTS:
+        found = check_note(mutate(text))
+        if not any(expected in failure for failure in found):
+            print("FAIL: control not rejected with expected diagnostic:", name)
             return 1
     required = (
         "as_of",
