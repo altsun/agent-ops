@@ -13,7 +13,8 @@ to dispatch a request.
 ## Trust boundary
 
 - Inputs are the two JSON documents in `fixtures/`, read-only, bounded to 262,144 canonical
-  bytes each. Unknown keys are rejected where the schema pins an exact shape.
+  bytes each and to nesting depth 32 (iterative check, no interpreter stack dependence).
+  Unknown keys are rejected where the schema pins an exact shape.
 - Outputs are canned strings. The scorer compares text; it never evaluates, imports or runs
   candidate output. `tool_call_description` tasks describe inert calls and carry no executor.
 - No network, credential lookup, filesystem discovery, logging sink, clock or random source
@@ -99,23 +100,23 @@ Both commands are offline and read only the repository.
   the shipped fixture results.
 - Schema: both the admitted and a rejected receipt must validate against Draft-07.
 - Controls (25): tampered digest, duplicate fixture id, unknown category/rubric, invalid
-  expected, oversized document, non-serializable (deeply nested) document, unsupported
-  schema, empty `corpus_version`, duplicate attempt id, second attempt for one fixture,
-  unknown fixture, invalid status, negative/float/bool tokens, negative latency, duplicate
-  JSON keys, non-object JSON, empty JSON output, deeply nested JSON output, whitespace
-  trim, leading zero, JSON type strictness, case sensitivity. Each asserts the intended
-  rejection code or verdict, not just a non-zero exit.
-- Mutations (12, compiled in memory from `benchmark.py` source): flipped comparison, removed
+  expected, oversized document, deeply nested document (`document_nesting_exceeded`),
+  unsupported schema, empty `corpus_version`, duplicate attempt id, second attempt for one
+  fixture, unknown fixture, invalid status, negative/float/bool tokens, negative latency,
+  duplicate JSON keys, non-object JSON, empty JSON output, deeply nested JSON output,
+  whitespace trim, leading zero, JSON type strictness, case sensitivity. Each asserts the
+  intended rejection code or verdict, not just a non-zero exit.
+- Mutations (13, compiled in memory from `benchmark.py` source): flipped comparison, removed
   trim, capacity/timeout reported as AVAILABLE, disabled digest check, missing result as
   INCORRECT, unknown token coerced to zero, disabled duplicate detection, malformed mapped
   to INCORRECT, disabled duplicate-key guard, empty version accepted, recursion guard
-  removed. Every mutant must change the observed result.
+  removed, nesting guard disabled. Every mutant must change the observed result.
 - `fixture-metadata.json` marks every fixture, checker and test file as synthetic
   (`"synthetic": true`), outside the production envelope.
 
 ## Observed results (2027-01-01, Windows, Python 3.12.16, repository venv)
 
-- `check.py`: PASS — 13 fixtures, 25 controls, 12/12 source mutants killed, deterministic
+- `check.py`: PASS — 13 fixtures, 25 controls, 13/13 source mutants killed, deterministic
   replay and schema verified.
 - `pytest tests/test_capability_benchmark.py`: 5 passed.
 - Linux replay: NOT RUN in this session (stdlib-only code; the GitHub workflows run it).

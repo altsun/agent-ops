@@ -191,7 +191,7 @@ def control_cases(
         cursor = child
     deep_document = copy.deepcopy(responses)
     deep_document["nested"] = nested
-    add_reject("document_not_serializable", corpus, deep_document, "document_not_serializable")
+    add_reject("document_nesting_exceeded", corpus, deep_document, "document_nesting_exceeded")
     return cases
 
 
@@ -309,6 +309,9 @@ def main() -> int:
         ("recursion_guard_removed",
          "except (ValueError, TypeError, RecursionError):",
          "except (ValueError, TypeError):"),
+        ("nesting_guard_disabled",
+         "    if nesting_exceeds(document):\n        return \"document_nesting_exceeded\"\n",
+         "    if False:\n        return \"document_nesting_exceeded\"\n"),
         ("duplicate_json_key_guard_disabled",
          "if len(set(keys)) != len(keys):\n            raise ValueError(\"duplicate key\")",
          "if False:\n            raise ValueError(\"duplicate key\")"),

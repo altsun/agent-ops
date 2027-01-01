@@ -19,6 +19,7 @@
           "responses_schema_unsupported",
           "document_too_large",
           "document_not_serializable",
+          "document_nesting_exceeded",
           "duplicate_fixture_id",
           "unknown_category",
           "unknown_rubric",

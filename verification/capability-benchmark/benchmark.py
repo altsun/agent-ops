@@ -19,6 +19,7 @@ RESPONSES_SCHEMA = "capability-benchmark-responses.v1"
 RECEIPT_SCHEMA = "capability-benchmark-receipt.v1"
 EVIDENCE = "synthetic_only"
 MAX_BYTES = 262_144
+MAX_DEPTH = 32
 
 CATEGORIES = ("arithmetic", "data_transform", "instruction_compliance", "tool_call_description")
 RUBRICS = ("exact", "json")
@@ -53,6 +54,7 @@ VIOLATIONS = (
     "responses_schema_unsupported",
     "document_too_large",
     "document_not_serializable",
+    "document_nesting_exceeded",
     "duplicate_fixture_id",
     "unknown_category",
     "unknown_rubric",
@@ -125,15 +127,39 @@ def _bounded_canonical(document: Any) -> bytes | None:
         return None
 
 
+def nesting_exceeds(document: Any, limit: int = MAX_DEPTH) -> bool:
+    """Iterative depth bound so deep input never depends on the interpreter stack."""
+    stack: list[tuple[Any, int]] = [(document, 0)]
+    while stack:
+        node, depth = stack.pop()
+        if depth > limit:
+            return True
+        if isinstance(node, dict):
+            for value in node.values():
+                stack.append((value, depth + 1))
+        elif isinstance(node, list):
+            for item in node:
+                stack.append((item, depth + 1))
+    return False
+
+
+def document_rejection(document: Any) -> str | None:
+    if nesting_exceeds(document):
+        return "document_nesting_exceeded"
+    encoded = _bounded_canonical(document)
+    if encoded is None:
+        return "document_not_serializable"
+    if len(encoded) > MAX_BYTES:
+        return "document_too_large"
+    return None
+
+
 def verify_corpus(corpus: Any) -> list[str]:
     """Structural, digest and identity checks for a corpus document (closed reasons only)."""
     violations: list[str] = []
-    encoded = _bounded_canonical(corpus)
-    if encoded is None:
-        return ["document_not_serializable"]
-    if len(encoded) > MAX_BYTES:
-        _add(violations, "document_too_large")
-        return violations
+    rejection = document_rejection(corpus)
+    if rejection:
+        return [rejection]
     if not isinstance(corpus, dict) or corpus.get("schema") != CORPUS_SCHEMA:
         return ["corpus_schema_unsupported"]
     if not corpus_version_ok(corpus.get("corpus_version")) or not _is_count(corpus.get("seed")):
@@ -175,12 +201,9 @@ def verify_corpus(corpus: Any) -> list[str]:
 def verify_responses(responses: Any, corpus: dict[str, Any]) -> list[str]:
     """Identity, shape and value-domain checks for a canned-response document."""
     violations: list[str] = []
-    encoded = _bounded_canonical(responses)
-    if encoded is None:
-        return ["document_not_serializable"]
-    if len(encoded) > MAX_BYTES:
-        _add(violations, "document_too_large")
-        return violations
+    rejection = document_rejection(responses)
+    if rejection:
+        return [rejection]
     if not isinstance(responses, dict) or responses.get("schema") != RESPONSES_SCHEMA:
         return ["responses_schema_unsupported"]
     records = responses.get("responses")
@@ -248,7 +271,7 @@ def _score_output(rubric: str, output: Any, expected: Any) -> tuple[str, str]:
         return "INCORRECT", "exact_mismatch"
     try:
         parsed = _strict_json(output)
-        if not isinstance(parsed, dict):
+        if not isinstance(parsed, dict) or nesting_exceeds(parsed):
             return "MALFORMED", "malformed_json"
         if _canonical(parsed) == _canonical(expected):
             return "CORRECT", "json_match"
