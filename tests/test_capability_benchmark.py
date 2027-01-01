@@ -210,6 +210,26 @@ def test_mixed_key_expected_reports_invalid_expected() -> None:
     assert receipt["violations"] == ["invalid_expected"]
 
 
+def test_mixed_key_with_other_failures_stays_document_not_serializable() -> None:
+    module = _load()
+    base_corpus, responses = _documents()
+    base_corpus["tasks"][6]["expected"] = {"a": 1, 1: 2}
+    nan_prompt = copy.deepcopy(base_corpus)
+    nan_prompt["tasks"][0]["prompt"] = float("nan")
+    nan_value = copy.deepcopy(base_corpus)
+    nan_value["tasks"][6]["expected"] = {"a": 1, 1: float("nan")}
+    nan_token = copy.deepcopy(responses)
+    nan_token["responses"][0]["tokens"]["input"] = float("nan")
+    for case_corpus, case_responses in (
+        (nan_prompt, responses),
+        (nan_value, responses),
+        (base_corpus, nan_token),
+    ):
+        receipt = module.score_run(case_corpus, case_responses, RUNNER)
+        assert receipt["admitted"] is False
+        assert receipt["violations"] == ["document_not_serializable"]
+
+
 def test_checker_reports_pass_offline() -> None:
     result = subprocess.run(
         [sys.executable, str(BENCH / "check.py")],

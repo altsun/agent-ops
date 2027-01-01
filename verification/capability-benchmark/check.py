@@ -238,6 +238,51 @@ def control_cases(
     mixed_expected_key["tasks"][6]["expected"] = {"a": 1, 1: 2}
     add_reject("mixed_expected_key", mixed_expected_key, responses, "invalid_expected")
 
+    mixed_nan_prompt = copy.deepcopy(mixed_expected_key)
+    mixed_nan_prompt["tasks"][0]["prompt"] = float("nan")
+    add_reject(
+        "mixed_key_with_nan_prompt",
+        mixed_nan_prompt,
+        responses,
+        "document_not_serializable",
+    )
+
+    mixed_nan_value = copy.deepcopy(corpus)
+    mixed_nan_value["tasks"][6]["expected"] = {"a": 1, 1: float("nan")}
+    add_reject(
+        "mixed_key_with_nan_value",
+        mixed_nan_value,
+        responses,
+        "document_not_serializable",
+    )
+
+    mixed_inf_value = copy.deepcopy(corpus)
+    mixed_inf_value["tasks"][6]["expected"] = {"a": 1, 1: float("inf")}
+    add_reject(
+        "mixed_key_with_infinity_value",
+        mixed_inf_value,
+        responses,
+        "document_not_serializable",
+    )
+
+    mixed_nan_token = copy.deepcopy(responses)
+    mixed_nan_token["responses"][0]["tokens"]["input"] = float("nan")
+    add_reject(
+        "mixed_key_with_nan_token",
+        mixed_expected_key,
+        mixed_nan_token,
+        "document_not_serializable",
+    )
+
+    mixed_object_prompt = copy.deepcopy(mixed_expected_key)
+    mixed_object_prompt["tasks"][0]["prompt"] = object()
+    add_reject(
+        "mixed_key_with_nonserializable_prompt",
+        mixed_object_prompt,
+        responses,
+        "document_not_serializable",
+    )
+
     nan_corpus = copy.deepcopy(corpus)
     nan_corpus["tasks"][0]["prompt"] = float("nan")
     add_reject("nan_in_corpus_document", nan_corpus, responses, "document_not_serializable")
@@ -454,7 +499,8 @@ def main() -> int:
          "if not isinstance(tokens, dict) or set(tokens) != TOKEN_FIELDS:",
          "if not isinstance(tokens, dict) or set(tokens) - {\"input\", \"output\"}:"),
         ("mixed_key_mapping_removed",
-         "if rejection == \"document_not_serializable\" and _invalid_json_expected(corpus):",
+         "if violations == [\"document_not_serializable\"] "
+         "and _mixed_key_only_failure(corpus, responses):",
          "if False:"),
     ]
     killed = 0

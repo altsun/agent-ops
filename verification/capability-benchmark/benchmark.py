@@ -218,28 +218,43 @@ def _contains_non_string_key(value: Any) -> bool:
     return False
 
 
-def _invalid_json_expected(corpus: Any) -> bool:
-    """True when a json-rubric expected object carries non-string keys."""
+def _json_expected_has_non_string_key(corpus: Any) -> bool:
+    """True when a json-rubric expected object carries a non-string key."""
     if not isinstance(corpus, dict) or not isinstance(corpus.get("tasks"), list):
         return False
     for task in corpus["tasks"]:
         if isinstance(task, dict) and task.get("rubric") == "json":
             expected = task.get("expected")
-            if (
-                isinstance(expected, dict)
-                and not _is_json_value(expected)
-                and _contains_non_string_key(expected)
-            ):
+            if isinstance(expected, dict) and _contains_non_string_key(expected):
                 return True
     return False
+
+
+def _stringify_keys(value: Any) -> Any:
+    """Probe copy that replaces non-string dict keys with their string form."""
+    if isinstance(value, dict):
+        return {
+            (key if isinstance(key, str) else str(key)): _stringify_keys(item)
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_stringify_keys(item) for item in value]
+    return value
+
+
+def _mixed_key_only_failure(corpus: Any, responses: Any) -> bool:
+    """Serialization fails solely because a json expected object has non-string keys."""
+    if not _json_expected_has_non_string_key(corpus):
+        return False
+    if document_rejection(_stringify_keys(corpus)) is not None:
+        return False
+    return document_rejection(_stringify_keys(responses)) is None
 
 
 def verify_corpus(corpus: Any) -> list[str]:
     """Structural, digest and identity checks for a corpus document (closed reasons only)."""
     violations: list[str] = []
     rejection = document_rejection(corpus)
-    if rejection == "document_not_serializable" and _invalid_json_expected(corpus):
-        rejection = "invalid_expected"
     if rejection:
         return [rejection]
     if not isinstance(corpus, dict) or corpus.get("schema") != CORPUS_SCHEMA:
@@ -423,6 +438,8 @@ def score_run(
         violations = verify_responses(responses, corpus)
     if not violations:
         violations = verify_runner(runner)
+    if violations == ["document_not_serializable"] and _mixed_key_only_failure(corpus, responses):
+        violations = ["invalid_expected"]
     if violations:
         return rejected_receipt(violations)
 

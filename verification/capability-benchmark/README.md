@@ -107,9 +107,12 @@ Both commands are offline and read only the repository.
 - Non-vacuity: every verdict code, availability state and correctness state must occur in
   the shipped fixture results.
 - Schema: both the admitted and a rejected receipt must validate against Draft-07.
-- Controls (50): tampered digest, duplicate fixture id, unknown category/rubric, invalid
+- Controls (55): tampered digest, duplicate fixture id, unknown category/rubric, invalid
   expected, non-string expected key, mixed string/non-string expected key
-  (`invalid_expected`, not `document_not_serializable`), oversized document, deeply nested document
+  (`invalid_expected`, not `document_not_serializable`), mixed-key combined with NaN prompt,
+  NaN/Infinity expected value or NaN response token (all stay `document_not_serializable`),
+  mixed-key plus a non-serializable prompt object (stays `document_not_serializable`),
+  oversized document, deeply nested document
   (`document_nesting_exceeded`), unsupported schema, empty `corpus_version`, duplicate
   attempt id, second attempt for one fixture, unknown fixture, invalid status,
   negative/float/bool tokens, empty/partial/extra/missing tokens, negative/missing latency,
@@ -132,9 +135,9 @@ Both commands are offline and read only the repository.
 
 ## Observed results (2027-01-01, Windows, Python 3.12.0, repository venv)
 
-- `check.py`: PASS — 13 fixtures, 50 controls, 18/18 source mutants killed, deterministic
+- `check.py`: PASS — 13 fixtures, 55 controls, 18/18 source mutants killed, deterministic
   replay and schema verified.
-- `pytest tests/test_capability_benchmark.py`: 9 passed.
+- `pytest tests/test_capability_benchmark.py`: 10 passed.
 - Linux replay: NOT RUN in this session (stdlib-only code; the GitHub workflows run it).
 
 ## Limits
