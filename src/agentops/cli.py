@@ -25,6 +25,8 @@ telemetry = typer.Typer(no_args_is_help=True)
 app.add_typer(telemetry, name="telemetry")
 config = typer.Typer(no_args_is_help=True)
 app.add_typer(config, name="config")
+catalog = typer.Typer(no_args_is_help=True)
+app.add_typer(catalog, name="catalog")
 hooks = typer.Typer(no_args_is_help=True)
 scheduler = typer.Typer(no_args_is_help=True)
 app.add_typer(hooks, name="hooks")
@@ -340,6 +342,36 @@ def config_sync(catalog: Path, project: Path = Path("."), dry_run: bool = True,
 def configuration_status(project: Path = Path(".")) -> None:
     from agentops.catalog import config_status
     typer.echo(json.dumps(config_status(project)))
+
+
+@catalog.command("fetch")
+def catalog_fetch(
+    release: Annotated[str, typer.Option("--release", help="Exact pinned tag, e.g. v0.1.0")],
+    sha256: Annotated[str, typer.Option("--sha256", help="Trusted archive SHA-256 pin")],
+    output: Annotated[Path, typer.Option("--output", help="New directory for package")],
+    repository: Annotated[str, typer.Option("--repository")] = "altsun/agent-ops",
+    base_url: Annotated[str, typer.Option("--base-url")] = "https://github.com",
+    allow_loopback_http: Annotated[bool, typer.Option("--allow-loopback-http")] = False,
+    timeout_seconds: Annotated[float, typer.Option("--timeout")] = 60.0,
+) -> None:
+    """Fetch and verify a pinned release package into a new local directory."""
+    from agentops.catalog_release import FetchError, fetch_release
+
+    try:
+        result = fetch_release(
+            release=release,
+            sha256=sha256,
+            output=output,
+            repository=repository,
+            base_url=base_url,
+            allow_loopback_http=allow_loopback_http,
+            timeout_seconds=timeout_seconds,
+        )
+    except FetchError as error:
+        raise typer.BadParameter(str(error)) from None
+    except OSError:
+        raise typer.BadParameter("output_write_failed") from None
+    typer.echo(json.dumps(result))
 
 
 @config.command("rollback")

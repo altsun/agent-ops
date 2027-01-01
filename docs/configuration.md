@@ -73,6 +73,75 @@ distributed configuration, not proof that the agent read or invoked a skill.
 Model policy labels in `config/model-policies.yaml` are preferences only. No model
 selection or effort control is performed.
 
+## Opt-in verified release package fetch
+
+Distribution remains git-commit based by default. An explicit, opt-in command can
+fetch a pinned release package and verify it into a new local directory for a
+later offline `sync`:
+
+```powershell
+uv run agentops catalog fetch --release v0.1.0 --sha256 <64-hex-digits> --output C:/Work/agent-ops-release
+uv run agentops sync C:/Work/agent-ops-release --project C:/Work/my-project
+uv run agentops sync C:/Work/agent-ops-release --project C:/Work/my-project --adopt --no-dry-run
+```
+
+The operator must supply the exact release tag and the expected archive SHA-256
+from a trusted pin. `latest`, moving tags, branches and arbitrary URLs are
+rejected. The default release host is `https://github.com/altsun/agent-ops`;
+`--base-url` exists for an explicit mirror and `--allow-loopback-http` is only
+for offline loopback tests. Only HTTPS is accepted outside that explicit loopback
+case. Redirects that leave the trusted host are rejected (GitHub's release asset
+CDN hosts `objects.githubusercontent.com` and `release-assets.githubusercontent.com`
+are accepted only when the release host is `github.com`). Responses are bounded
+in size and time, and the command uses no token, credential, proxy environment
+or telemetry; public release assets need no token. It downloads only the archive
+and the `.manifest.json` sidecar, never the `.sha256` sidecar.
+
+Verification happens before anything is extracted and fails closed:
+
+- the archive SHA-256 equals the trusted `--sha256` pin (not merely the release
+  `.sha256` sidecar, which only detects corruption and is not an independent
+  signature);
+- the manifest `schema_version` is the supported version; the manifest archive
+  hash and size match the downloaded archive; the manifest binds package,
+  `version` equal to the tag version, the exact tag, a full commit, repository,
+  annotated tag object and the CI/provenance references recorded by the release
+  build;
+- each file's path, role, mode, size and SHA-256 match; only the allowlisted
+  paths documented in [github-releases.md](github-releases.md) are accepted;
+  required paths and role groups are present; extra or missing members,
+  absolute paths, traversal, links, duplicates, non-deterministic tar metadata
+  and unknown manifest schema versions are rejected;
+- the inner `manifest.json` is byte-identical to the canonical manifest data
+  bound to that archive.
+
+A failed fetch exits nonzero with a specific reason code (for example
+`archive_sha256_mismatch`, `unsupported_manifest_schema_version`,
+`manifest_version_mismatch`, `manifest_tag_mismatch`, `manifest_commit_invalid`,
+`allowlist_violation:<path>`, `unsafe_path:<path>`,
+`archive_member_hash_mismatch:<path>`, `archive_duplicate_member`,
+`untrusted_release_host`, `response_too_large`, `download_timeout` or
+`output_exists`) and leaves no output directory. Verified files are written to a
+temporary directory beside `--output` and atomically renamed; `--output` must
+not already exist.
+
+A successful fetch writes `.agentops-release.json` beside the extracted files.
+It records the archive and manifest digests/sizes, `version`, `tag`, `commit`,
+`tag_object`, `repository`, the CI/provenance references from the manifest and
+the per-file list. When `sync` resolves a directory containing this record it
+requires the record, re-verifies every extracted file and `manifest.json`
+against it (rejecting tampering, extra/missing files, symlinks and junctions),
+uses the recorded full commit as the catalog commit, and accepts `catalog.ref`
+only when it equals that commit or the exact tag. A directory with a tampered or
+incomplete record is rejected fail closed; deleting the record does not make the
+directory syncable because it is not a Git checkout. `sync` does not use the
+network. The record is a local trust record like the lock and snapshots, not a
+signature or attestation; signed tag/provenance verification beyond the
+manifest's recorded references, automatic updates and CLI/wheel distribution
+remain out of scope. `.agentops.yaml` still cannot choose a URL or remote source,
+and git-checkout resolution, `sync`, status, rollback and capture behavior are
+unchanged.
+
 ## Agent reviewer designations
 
 `catalog/agents.yaml` is the catalog-owned registry of independent reviewer

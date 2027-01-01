@@ -13,6 +13,7 @@ from uuid import uuid4
 import yaml
 from platformdirs import user_data_path
 
+from agentops.catalog_release import RELEASE_RECORD, verify_release_source
 from agentops.contract import validator
 
 BEGIN = "<!-- agentops:begin -->"
@@ -150,16 +151,33 @@ def resolve(source: Path, project: Path, allow_dirty: bool = False,
     selection = manifest.get("catalog", {})
     if set(selection) - {"ref", "profile"}:
         raise ValueError("unknown_catalog_key")
-    commit = git(source, "rev-parse", "HEAD")
-    dirty = bool(git(source, "status", "--porcelain", "--", "catalog", "config"))
+    release = None
+    record_path = source / RELEASE_RECORD
+    if record_path.exists() or record_path.is_symlink():
+        # An extracted, fetch-verified release directory is not a Git checkout.
+        # Require and re-verify its local record; never fall back to Git here.
+        release = verify_release_source(source)
+        commit = release["commit"]
+        dirty = False
+    elif (source / "manifest.json").exists() or (source / "manifest.json").is_symlink():
+        # A release-like directory without its verification record is incomplete
+        # (for example interrupted extraction) and must not be accepted by sync.
+        raise ValueError("release_record_missing")
+    else:
+        commit = git(source, "rev-parse", "HEAD")
+        dirty = bool(git(source, "status", "--porcelain", "--", "catalog", "config"))
     if dirty and not allow_dirty:
         raise ValueError("catalog_dirty")
     lockpath = safe_path(project, LOCK)
     previous = json.loads(lockpath.read_text(encoding="utf-8")) if lockpath.exists() else None
     ref = selection.get("ref")
-    if ref and git(source, "rev-parse", "--verify", "--end-of-options",
-                   f"{ref}^{{commit}}") != commit:
-        raise ValueError("checkout_does_not_match_ref")
+    if ref:
+        if release is not None:
+            if ref not in (release["commit"], release["tag"]):
+                raise ValueError("checkout_does_not_match_ref")
+        elif git(source, "rev-parse", "--verify", "--end-of-options",
+                 f"{ref}^{{commit}}") != commit:
+            raise ValueError("checkout_does_not_match_ref")
     if previous and not update and previous["catalog_commit"] != commit:
         raise ValueError("checkout_does_not_match_lock_use_update")
     profile = selection.get("profile", "default")

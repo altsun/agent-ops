@@ -1,0 +1,57 @@
+{
+  "controls": {
+    "negative": 48,
+    "positive": 3
+  },
+  "limits": "Bounded offline synthetic controls only; no live GitHub API, signed-tag or provenance verification. The oracle re-implements the documented release format independently from production code but shares the same specification and Python stdlib tar/gzip.",
+  "mutants": {
+    "items": [
+      {
+        "expected": "archive_sha256_mismatch",
+        "killed": true,
+        "name": "hash-pin-binding",
+        "observed": "manifest_archive_pin_mismatch"
+      },
+      {
+        "expected": "manifest_version_mismatch",
+        "killed": true,
+        "name": "version-binding",
+        "observed": "manifest_inner_mismatch"
+      },
+      {
+        "expected": "manifest_tag_mismatch",
+        "killed": true,
+        "name": "tag-binding",
+        "observed": "manifest_inner_mismatch"
+      },
+      {
+        "expected": "manifest_commit_invalid",
+        "killed": true,
+        "name": "commit-binding",
+        "observed": "archive_inner_manifest_size_mismatch"
+      },
+      {
+        "expected": "allowlist_violation:evil.txt",
+        "killed": true,
+        "name": "allowlist-binding",
+        "observed": "archive_missing_member:agent-ops-0.1.0/evil.txt"
+      },
+      {
+        "expected": "unsafe_member_path:agent-ops-0.1.0/../evil",
+        "killed": true,
+        "name": "path-safety-binding",
+        "observed": "archive_extra_member:agent-ops-0.1.0/../evil"
+      }
+    ],
+    "killed": 6,
+    "survived": 0,
+    "total": 6
+  },
+  "oracle": {
+    "compared": 32,
+    "false_negative": 0,
+    "false_positive": 0
+  },
+  "schema_version": 1,
+  "tool": "verification/catalog-fetch/check.py"
+}
