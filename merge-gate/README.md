@@ -52,15 +52,27 @@ only the trusted canonical policy and evaluator.
 
 The bridge first resolves the event's PR HEAD in a read-only job and immediately
 publishes an `in_progress` `agent-ops / quality-gate` check on that exact HEAD.
-Only then does the trusted reusable workflow collect evidence. Collection,
-evidence and policy-consistency errors after that publication produce a
-terminal HOLD/BLOCK on the same resolved head. Early failures before the
-in-progress publication, cancellation and checkout/runner failure leave the
-new in-progress check pending (which still blocks a required check); they do
-not restore the old success. If GitHub's API is unavailable before even the
-in-progress check can be created, no client-side design can revoke the previous
-check; that availability window is an explicit limitation of the GitHub check
-API.
+Only then does the trusted reusable workflow run the evaluator. Failure behavior
+depends on when the failure occurs:
+
+- **Before the in-progress publication** (resolve-job failure or cancellation,
+  checkout/runner failure before the resolver publishes, or GitHub API
+  unavailability while creating the check): the bridge does not replace the
+  previous check. A previous completed `success` on that HEAD can therefore
+  remain the latest check until the next evaluation; that API availability
+  window is an explicit limitation of the GitHub check API. Once the
+  in-progress publication succeeds, no later failure path restores an older
+  success.
+- **After the in-progress publication but before terminal publication** (early
+  evaluator validation or policy-consistency exit in `run.py`, reusable-workflow
+  checkout/runner failure, or cancellation): no terminal check is posted and
+  the in-progress check remains pending as the latest check. Pending still
+  blocks a required check, but it is not completed as HOLD/BLOCK.
+- **Collection, evidence and decision evaluation** (after the evaluator has
+  loaded its validated policy and created the GitHub client): collection,
+  evidence and decision-policy errors publish a terminal `HOLD` or `BLOCK`
+  check on the same resolved head. If publishing that terminal check itself
+  fails or is cancelled, the in-progress check remains pending.
 
 The evaluator:
 

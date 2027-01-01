@@ -11,15 +11,12 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 USES = re.compile(
-    r"uses:\s+altsun/agent-ops/\.github/workflows/merge-gate\.yml@([0-9a-f]{40})"
+    r"^altsun/agent-ops/\.github/workflows/merge-gate\.yml@([0-9a-f]{40})$"
 )
-REVISION = re.compile(r"policy-revision:\s*([0-9a-f]{40})")
-HEAD_SHA = re.compile(r"head-sha:\s*\$\{\{\s*needs\.resolve\.outputs\.head_sha\s*\}\}")
-WORKFLOWS_INLINE = re.compile(r"^\s*workflows:\s*(\[[^\n]*\])\s*$", re.MULTILINE)
-WORKFLOWS_BLOCK = re.compile(
-    r"^\s*workflows:\s*\n((?:[ \t]*-[ \t]*[^\n]+\n?)+)", re.MULTILINE
-)
+HEAD_SHA = re.compile(r"^\$\{\{\s*needs\.resolve\.outputs\.head_sha\s*\}\}$")
 BRIDGE = Path(".github/workflows/merge-gate-trigger.yml")
 LOCAL = Path(".github/merge-gate/profile.v1.json")
 CANONICAL = Path(".github/merge-gate/canonical-profile.v1.json")
@@ -42,35 +39,73 @@ def fail(message: str) -> None:
     raise SystemExit(1)
 
 
-def _workflow_names(bridge: str) -> list[Any]:
-    inline = WORKFLOWS_INLINE.search(bridge)
-    if inline:
-        try:
-            value = json.loads(inline.group(1))
-        except json.JSONDecodeError as error:
-            raise ValueError("workflow list is not a JSON-style array") from error
-        return value if isinstance(value, list) else []
-    block = WORKFLOWS_BLOCK.search(bridge)
-    if not block:
+def _load_bridge(bridge: str) -> dict[str, Any]:
+    try:
+        parsed = yaml.safe_load(bridge)
+    except yaml.YAMLError as error:
+        raise ValueError("bridge is not valid YAML") from error
+    if not isinstance(parsed, dict):
+        raise ValueError("bridge root is not a mapping")
+    return parsed
+
+
+def _trigger_section(bridge: dict[str, Any]) -> dict[str, Any]:
+    value = bridge.get("on")
+    if value is None:
+        value = bridge.get(True)
+    return value if isinstance(value, dict) else {}
+
+
+def _workflow_names(bridge: dict[str, Any]) -> list[Any]:
+    workflow_run = _trigger_section(bridge).get("workflow_run")
+    if not isinstance(workflow_run, dict):
+        raise ValueError("workflow_run trigger is absent")
+    names = workflow_run.get("workflows")
+    if not isinstance(names, list):
         raise ValueError("workflow_run workflow list is absent")
-    names: list[str] = []
-    for line in block.group(1).splitlines():
-        token = re.sub(r"^\s*-\s*", "", line).strip()
-        if not token:
-            continue
-        if token.startswith('"'):
-            try:
-                value = json.loads(token)
-            except json.JSONDecodeError as error:
-                raise ValueError("quoted workflow name is malformed") from error
-            if not isinstance(value, str):
-                raise ValueError("workflow name is not a string")
-            names.append(value)
-        elif token.startswith("'") and token.endswith("'") and len(token) >= 2:
-            names.append(token[1:-1].replace("''", "'"))
-        else:
-            names.append(token)
     return names
+
+
+def _reusable_workflow_pin(bridge: dict[str, Any]) -> str:
+    jobs = bridge.get("jobs")
+    if not isinstance(jobs, dict):
+        raise ValueError("bridge does not contain a jobs mapping")
+    calls: list[tuple[str, dict[str, Any]]] = []
+    invalid_agent_ops_use = False
+    for job in jobs.values():
+        if not isinstance(job, dict):
+            continue
+        uses = job.get("uses")
+        if not isinstance(uses, str):
+            continue
+        match = USES.fullmatch(uses)
+        if match:
+            calls.append((match.group(1), job))
+        elif "agent-ops" in uses:
+            invalid_agent_ops_use = True
+    if invalid_agent_ops_use or len(calls) != 1:
+        raise ValueError(
+            "bridge does not contain a full-SHA reusable workflow pin and matching revision"
+        )
+    pin, job = calls[0]
+    with_section = job.get("with")
+    if not isinstance(with_section, dict):
+        raise ValueError(
+            "bridge does not contain a full-SHA reusable workflow pin and matching revision"
+        )
+    revision = with_section.get("policy-revision")
+    if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{40}", revision):
+        raise ValueError(
+            "bridge does not contain a full-SHA reusable workflow pin and matching revision"
+        )
+    if pin != revision:
+        raise ValueError("bridge workflow pin and policy revision differ")
+    head_sha = with_section.get("head-sha")
+    if not isinstance(head_sha, str) or not HEAD_SHA.fullmatch(head_sha.strip()):
+        raise ValueError(
+            "bridge does not pass the trusted resolved head-sha to the reusable workflow"
+        )
+    return pin
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -99,19 +134,12 @@ def main(argv: list[str] | None = None) -> int:
         or any(not isinstance(item, str) or not item.strip() for item in commands)
     ):
         fail("local profile has an empty or malformed inventory")
-    pin_match = USES.search(bridge)
-    revision_match = REVISION.search(bridge)
-    if not pin_match or not revision_match:
-        fail("bridge does not contain a full-SHA reusable workflow pin and matching revision")
-    pin = pin_match.group(1)
-    if pin != revision_match.group(1):
-        fail("bridge workflow pin and policy revision differ")
-    if not HEAD_SHA.search(bridge):
-        fail("bridge does not pass the trusted resolved head-sha to the reusable workflow")
     try:
-        bridge_workflows = _workflow_names(bridge)
+        bridge_data = _load_bridge(bridge)
+        pin = _reusable_workflow_pin(bridge_data)
+        bridge_workflows = _workflow_names(bridge_data)
     except ValueError as error:
-        fail(f"bridge workflow_run list is invalid: {error}")
+        fail(str(error))
     if (
         not isinstance(bridge_workflows, list)
         or not bridge_workflows

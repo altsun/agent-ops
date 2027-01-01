@@ -638,3 +638,36 @@ def test_consumer_check_requires_all_required_workflows(tmp_path: Path) -> None:
         consumer_check_main(
             ["--repo-root", str(tmp_path), "--canonical-profile", str(canonical_path)]
         )
+    decoy_head = bridge_text.replace(
+        "      head-sha: ${{ needs.resolve.outputs.head_sha }}\n", ""
+    ) + (
+        "  decoy:\n"
+        "    env:\n"
+        "      head-sha: ${{ needs.resolve.outputs.head_sha }}\n"
+    )
+    bridge.write_text(decoy_head, encoding="utf-8")
+    with pytest.raises(SystemExit):
+        consumer_check_main(
+            ["--repo-root", str(tmp_path), "--canonical-profile", str(canonical_path)]
+        )
+    decoy_workflows = bridge_text.replace('["CI", "Windows CI"]', '["CI"]') + (
+        "  decoy:\n"
+        "    env:\n"
+        '      workflows: ["CI", "Windows CI"]\n'
+    )
+    bridge.write_text(decoy_workflows, encoding="utf-8")
+    with pytest.raises(SystemExit):
+        consumer_check_main(
+            ["--repo-root", str(tmp_path), "--canonical-profile", str(canonical_path)]
+        )
+    bridge.write_text(
+        bridge_text.replace(
+            "      policy-revision: " + "a" * 40,
+            "      policy-revision: " + "b" * 40,
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(SystemExit):
+        consumer_check_main(
+            ["--repo-root", str(tmp_path), "--canonical-profile", str(canonical_path)]
+        )
