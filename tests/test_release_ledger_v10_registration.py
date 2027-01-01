@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CHECK = (
     ROOT
     / "verification/github-releases/upload-only-preview/native-ledger-pilot"
-    / "check-v14-dual-timestamp.py"
+    / "check-v15-registration.py"
 )
 
 
@@ -177,9 +177,9 @@ def test_v13_exact_rfc3339_instant_only_correction():
         "writer_calls": 0,
     }
 
-def test_exact_v14_dual_timestamp_read_only_registration():
+def test_exact_historical_v14_dual_timestamp_read_only_registration():
     result = subprocess.run(
-        [sys.executable, "-I", "-B", str(CHECK)],
+        [sys.executable, "-I", "-B", str(CHECK), "--historical-v14"],
         cwd=ROOT,
         capture_output=True,
         text=True,
