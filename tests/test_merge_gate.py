@@ -639,3 +639,179 @@ def test_consumer_check_requires_all_required_workflows(tmp_path: Path) -> None:
         consumer_check_main(
             ["--repo-root", str(tmp_path), "--canonical-profile", str(canonical_path)]
         )
+    decoy_head = bridge_text.replace(
+        "      head-sha: ${{ needs.resolve.outputs.head_sha }}\n", ""
+    ) + (
+        "  decoy:\n"
+        "    env:\n"
+        "      head-sha: ${{ needs.resolve.outputs.head_sha }}\n"
+    )
+    bridge.write_text(decoy_head, encoding="utf-8")
+    with pytest.raises(SystemExit):
+        consumer_check_main(
+            ["--repo-root", str(tmp_path), "--canonical-profile", str(canonical_path)]
+        )
+    decoy_workflows = bridge_text.replace('["CI", "Windows CI"]', '["CI"]') + (
+        "  decoy:\n"
+        "    env:\n"
+        '      workflows: ["CI", "Windows CI"]\n'
+    )
+    bridge.write_text(decoy_workflows, encoding="utf-8")
+    with pytest.raises(SystemExit):
+        consumer_check_main(
+            ["--repo-root", str(tmp_path), "--canonical-profile", str(canonical_path)]
+        )
+    bridge.write_text(
+        bridge_text.replace(
+            "      policy-revision: " + "a" * 40,
+            "      policy-revision: " + "b" * 40,
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(SystemExit):
+        consumer_check_main(
+            ["--repo-root", str(tmp_path), "--canonical-profile", str(canonical_path)]
+        )
+
+
+REMOVE = object()
+
+
+def _consumer_fixture(root: Path) -> tuple[dict[str, Any], Path]:
+    workflows = root / ".github" / "workflows"
+    gate_dir = root / ".github" / "merge-gate"
+    workflows.mkdir(parents=True)
+    gate_dir.mkdir(parents=True)
+    ci = workflows / "ci.yml"
+    ci.write_text("name: CI\n", encoding="utf-8")
+    bridge = workflows / "merge-gate-trigger.yml"
+    bridge.write_text(
+        "on:\n  workflow_run:\n    workflows: [\"CI\", \"Windows CI\"]\n"
+        "jobs:\n  q:\n    uses: altsun/agent-ops/.github/workflows/merge-gate.yml@"
+        + "a" * 40
+        + "\n    with:\n      policy-revision: "
+        + "a" * 40
+        + "\n      head-sha: ${{ needs.resolve.outputs.head_sha }}\n",
+        encoding="utf-8",
+    )
+    local = {
+        "schema_version": 1,
+        "repository": REPO,
+        "required_jobs": [
+            {"workflow_path": ".github/workflows/ci.yml", "name": "test"},
+            {"workflow_path": ".github/workflows/ci.yml", "name": "windows"},
+        ],
+        "test_commands": ["npm test"],
+    }
+    canonical = {
+        "schema_version": 1,
+        "repository": REPO,
+        "base_branch": "main",
+        "enforcement_mode": "WORKFLOW_READY",
+        "gate_check_name": "agent-ops / quality-gate",
+        "required_workflows": [
+            {
+                "id": "ci",
+                "workflow_id": 1,
+                "name": "CI",
+                "path": ".github/workflows/ci.yml",
+                "file_sha256": hashlib.sha256(ci.read_bytes()).hexdigest(),
+                "required_jobs": ["test"],
+            },
+            {
+                "id": "windows-ci",
+                "workflow_id": 2,
+                "name": "Windows CI",
+                "path": ".github/workflows/ci.yml",
+                "file_sha256": hashlib.sha256(ci.read_bytes()).hexdigest(),
+                "required_jobs": ["windows"],
+            },
+        ],
+        "required_review": {
+            "enabled": True,
+            "allowed_associations": ["OWNER"],
+            "allow_same_account_reviewer": True,
+        },
+        "advisory_workflows": [],
+        "local_profile": {
+            "path": ".github/merge-gate/profile.v1.json",
+            "required": True,
+        },
+    }
+    (gate_dir / "profile.v1.json").write_text(json.dumps(local), encoding="utf-8")
+    canonical_path = gate_dir / "canonical-profile.v1.json"
+    canonical_path.write_text(json.dumps(canonical), encoding="utf-8")
+    return canonical, canonical_path
+
+
+def test_consumer_check_requires_readable_canonical_profile(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    canonical, canonical_path = _consumer_fixture(tmp_path)
+    assert consumer_check_main(["--repo-root", str(tmp_path)]) == 0
+    output = json.loads(capsys.readouterr().out)
+    expected_digest = hashlib.sha256(
+        json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    assert output["ok"] is True
+    assert output["canonical_profile_sha256"] == expected_digest
+
+    canonical_path.unlink()
+    with pytest.raises(SystemExit) as exc:
+        consumer_check_main(["--repo-root", str(tmp_path)])
+    assert exc.value.code == 1
+    assert "canonical profile is required" in capsys.readouterr().err
+
+    missing = tmp_path / "missing.json"
+    with pytest.raises(SystemExit) as exc:
+        consumer_check_main(
+            ["--repo-root", str(tmp_path), "--canonical-profile", str(missing)]
+        )
+    assert exc.value.code == 1
+    assert "canonical profile is unreadable" in capsys.readouterr().err
+
+    malformed = tmp_path / "malformed.json"
+    malformed.write_text("{not-json", encoding="utf-8")
+    with pytest.raises(SystemExit) as exc:
+        consumer_check_main(
+            ["--repo-root", str(tmp_path), "--canonical-profile", str(malformed)]
+        )
+    assert exc.value.code == 1
+    assert "canonical profile is unreadable" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("bad_name", [REMOVE, None, "", 7])
+def test_consumer_check_rejects_malformed_canonical_workflow_name(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    bad_name: Any,
+) -> None:
+    canonical, canonical_path = _consumer_fixture(tmp_path)
+    if bad_name is REMOVE:
+        del canonical["required_workflows"][0]["name"]
+    else:
+        canonical["required_workflows"][0]["name"] = bad_name
+    canonical_path.write_text(json.dumps(canonical), encoding="utf-8")
+    bridge = tmp_path / ".github" / "workflows" / "merge-gate-trigger.yml"
+    bridge.write_text(
+        bridge.read_text(encoding="utf-8").replace(
+            '["CI", "Windows CI"]', '["Unrelated"]'
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(SystemExit) as exc:
+        consumer_check_main(["--repo-root", str(tmp_path)])
+    assert exc.value.code == 1
+    assert "missing a non-empty string name" in capsys.readouterr().err
+
+
+def test_consumer_check_rejects_malformed_canonical_job_entry(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    canonical, canonical_path = _consumer_fixture(tmp_path)
+    canonical["required_workflows"][0]["required_jobs"] = [{}]
+    canonical_path.write_text(json.dumps(canonical), encoding="utf-8")
+    with pytest.raises(SystemExit) as exc:
+        consumer_check_main(["--repo-root", str(tmp_path)])
+    assert exc.value.code == 1
+    assert "invalid identity or job list" in capsys.readouterr().err
