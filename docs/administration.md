@@ -7,13 +7,38 @@ code or uses the network. Never seed synthetic fixtures into production.
 ## Credentials and cloud gates
 
 `python scripts/local_registry.py --include-admin` creates/reuses separate upload,
-report and admin secrets in the OS keyring and prints only hashes for the registry.
+report and admin secrets generated from 32 random bytes in the OS keyring
+and prints only hashes for the registry. Reuse requires the canonical
+generated-token encoding and exact matching nonsecret provenance marker
+under service `agentops-provisioning-v1`, bound to the installation device,
+purpose and token SHA-256. The marker is a local OS-keyring trust record,
+not a cryptographic entropy proof or another secret. Token shape alone does
+not establish entropy. The API's SHA-256 bearer-token protocol is unchanged.
 The admin token has `admin:write`; upload and report tokens cannot import or reprice.
 The admin keyring username is `<device-id>:admin`; `AGENTOPS_ADMIN_TOKEN` is an
 explicit process-local override. Do not put these secrets in committed files.
 
-Use `--rotate upload|report|admin` explicitly to replace that local token. Update the
-server registry deliberately: replace the old entry or set it `revoked:true`.
+Legacy/unmarked existing tokens continue to work for normal client reads
+against their established registry. They are not silently enrolled or
+automatically rotated; registry emission refuses an unmarked, malformed,
+wrong-device/purpose or mismatched credential unless that purpose is
+explicitly selected for rotation. Do not create or edit provenance markers
+manually. Schedule coordinated owner maintenance for deliberate migration:
+use `--rotate upload`, `--rotate report` or `--include-admin --rotate admin`
+as appropriate, repeating `--rotate` for each enabled legacy purpose (for
+example `--rotate upload --rotate report`). Record the complete registry
+output and update the server registry deliberately: replace old entries or
+set them `revoked:true`. Do not rotate merely to inspect an existing credential.
+No server revocation is performed by this script.
+
+All requested purposes are preflighted before any write, with exact readback
+before registry output. On observed write failure, compensation attempts to
+restore only values still matching this invocation's attempted writes.
+OS keyring has no portable transactional compare-and-swap; process death,
+concurrent writers or backend rollback failure can leave inconsistent local
+state. On `credential_provisioning_recovery_required`, stop, preserve the
+server registry, and arrange deliberate owner recovery without printing
+tokens. Do not run concurrent provisioning or credential edits.
 The script prints entries for this installation only: merge them with other devices
 rather than overwriting a multi-device registry. Rotation can interrupt delivery
 until server configuration is updated; it never deletes local pending events.

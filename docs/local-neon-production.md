@@ -20,8 +20,12 @@ uv run python scripts/local_registry.py
 ```
 
 The registry script generates random upload/report tokens in the OS keyring for
-this device, reuses existing tokens, and prints only their SHA-256 hashes. It does
-not connect to Neon. An unavailable keyring is an error; there is no plaintext
+this device, reuses only matching locally generated provenance, and prints
+only their SHA-256 hashes. It does not connect to Neon. Legacy or manually
+entered credentials still work for existing normal client reads but cannot
+be silently enrolled into a newly emitted registry. See
+[Administration and recovery](administration.md) before any deliberate
+rotation or migration; no token is automatically rotated. An unavailable keyring is an error; there is no plaintext
 fallback. Do not set AGENTOPS_UPLOAD_TOKEN or AGENTOPS_REPORT_TOKEN overrides
 unless they match the registry.
 
