@@ -107,8 +107,9 @@ Both commands are offline and read only the repository.
 - Non-vacuity: every verdict code, availability state and correctness state must occur in
   the shipped fixture results.
 - Schema: both the admitted and a rejected receipt must validate against Draft-07.
-- Controls (49): tampered digest, duplicate fixture id, unknown category/rubric, invalid
-  expected, non-string expected key, oversized document, deeply nested document
+- Controls (50): tampered digest, duplicate fixture id, unknown category/rubric, invalid
+  expected, non-string expected key, mixed string/non-string expected key
+  (`invalid_expected`, not `document_not_serializable`), oversized document, deeply nested document
   (`document_nesting_exceeded`), unsupported schema, empty `corpus_version`, duplicate
   attempt id, second attempt for one fixture, unknown fixture, invalid status,
   negative/float/bool tokens, empty/partial/extra/missing tokens, negative/missing latency,
@@ -119,21 +120,21 @@ Both commands are offline and read only the repository.
   output, deeply nested JSON output, whitespace trim, leading zero, JSON type strictness,
   case sensitivity. Each asserts the intended rejection code, admission or verdict, not
   just a non-zero exit.
-- Mutations (17, compiled in memory from `benchmark.py` source): flipped comparison, removed
+- Mutations (18, compiled in memory from `benchmark.py` source): flipped comparison, removed
   trim, capacity/timeout reported as AVAILABLE, disabled digest check, missing result as
   INCORRECT, unknown token coerced to zero, disabled duplicate detection, malformed mapped
   to INCORRECT, disabled duplicate-key guard, empty version accepted, recursion guard
   removed, nesting guard disabled, runner validation disabled, non-finite serialization
-  allowed, unknown corpus key guard disabled, token shape guard disabled. Every mutant must
-  change the observed result.
+  allowed, unknown corpus key guard disabled, token shape guard disabled, mixed-key mapping
+  removed. Every mutant must change the observed result.
 - `fixture-metadata.json` marks every fixture, checker and test file as synthetic
   (`"synthetic": true`), outside the production envelope.
 
 ## Observed results (2027-01-01, Windows, Python 3.12.0, repository venv)
 
-- `check.py`: PASS — 13 fixtures, 49 controls, 17/17 source mutants killed, deterministic
+- `check.py`: PASS — 13 fixtures, 50 controls, 18/18 source mutants killed, deterministic
   replay and schema verified.
-- `pytest tests/test_capability_benchmark.py`: 8 passed.
+- `pytest tests/test_capability_benchmark.py`: 9 passed.
 - Linux replay: NOT RUN in this session (stdlib-only code; the GitHub workflows run it).
 
 ## Limits

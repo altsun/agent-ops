@@ -234,6 +234,10 @@ def control_cases(
         "non_string_expected_key", non_string_expected_key, responses, "invalid_expected"
     )
 
+    mixed_expected_key = copy.deepcopy(corpus)
+    mixed_expected_key["tasks"][6]["expected"] = {"a": 1, 1: 2}
+    add_reject("mixed_expected_key", mixed_expected_key, responses, "invalid_expected")
+
     nan_corpus = copy.deepcopy(corpus)
     nan_corpus["tasks"][0]["prompt"] = float("nan")
     add_reject("nan_in_corpus_document", nan_corpus, responses, "document_not_serializable")
@@ -449,6 +453,9 @@ def main() -> int:
         ("token_shape_guard_disabled",
          "if not isinstance(tokens, dict) or set(tokens) != TOKEN_FIELDS:",
          "if not isinstance(tokens, dict) or set(tokens) - {\"input\", \"output\"}:"),
+        ("mixed_key_mapping_removed",
+         "if rejection == \"document_not_serializable\" and _invalid_json_expected(corpus):",
+         "if False:"),
     ]
     killed = 0
     for name, old, new in mutants:

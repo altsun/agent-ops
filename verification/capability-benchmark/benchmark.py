@@ -204,10 +204,42 @@ def document_rejection(document: Any) -> str | None:
     return None
 
 
+def _contains_non_string_key(value: Any) -> bool:
+    stack = [value]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            for key, item in node.items():
+                if not isinstance(key, str):
+                    return True
+                stack.append(item)
+        elif isinstance(node, list):
+            stack.extend(node)
+    return False
+
+
+def _invalid_json_expected(corpus: Any) -> bool:
+    """True when a json-rubric expected object carries non-string keys."""
+    if not isinstance(corpus, dict) or not isinstance(corpus.get("tasks"), list):
+        return False
+    for task in corpus["tasks"]:
+        if isinstance(task, dict) and task.get("rubric") == "json":
+            expected = task.get("expected")
+            if (
+                isinstance(expected, dict)
+                and not _is_json_value(expected)
+                and _contains_non_string_key(expected)
+            ):
+                return True
+    return False
+
+
 def verify_corpus(corpus: Any) -> list[str]:
     """Structural, digest and identity checks for a corpus document (closed reasons only)."""
     violations: list[str] = []
     rejection = document_rejection(corpus)
+    if rejection == "document_not_serializable" and _invalid_json_expected(corpus):
+        rejection = "invalid_expected"
     if rejection:
         return [rejection]
     if not isinstance(corpus, dict) or corpus.get("schema") != CORPUS_SCHEMA:

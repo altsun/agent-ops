@@ -201,6 +201,15 @@ def test_unknown_keys_and_partial_tokens_are_rejected() -> None:
         assert receipt["violations"] == ["invalid_tokens"]
 
 
+def test_mixed_key_expected_reports_invalid_expected() -> None:
+    module = _load()
+    corpus, responses = _documents()
+    corpus["tasks"][6]["expected"] = {"a": 1, 1: 2}
+    receipt = module.score_run(corpus, responses, RUNNER)
+    assert receipt["admitted"] is False
+    assert receipt["violations"] == ["invalid_expected"]
+
+
 def test_checker_reports_pass_offline() -> None:
     result = subprocess.run(
         [sys.executable, str(BENCH / "check.py")],
