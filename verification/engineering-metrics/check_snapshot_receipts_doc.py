@@ -8,6 +8,16 @@ ROOT = Path(__file__).resolve().parents[2]
 NOTE = ROOT / "docs" / "pr-snapshots-vs-actions-receipts.md"
 LINK = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 
+# The security-claim check is a lexical guard, not semantic proof: it flags an
+# unnegated "overall clean/security pass" phrase. Explicit disclaimers such as
+# "This is not an overall security PASS." are allowed. Paraphrased claims and
+# implied clearance are outside what this offline checker can establish.
+SECURITY_CLAIM = re.compile(r"(?i)overall (?:clean|security) (?:pass|approved)")
+NEGATED_CLAIM = re.compile(
+    r"(?i)\b(?:not|no|never|without|isn't|aren't|doesn't|don't|cannot|can't|nor)\b"
+    r"[^.;:!?,]{0,24}$"
+)
+
 # Distinct expected H2 sections for the comparison note. A label that promises
 # another document's scope, or a section that goes missing, is a contradiction.
 REQUIRED_SECTIONS = (
@@ -20,6 +30,17 @@ REQUIRED_SECTIONS = (
 
 def links(text):
     return [target for target in LINK.findall(text) if "://" not in target]
+
+
+def affirmative_security_claims(text):
+    """Return unnegated overall-clean/security-pass phrases (lexical only)."""
+    claims = []
+    for match in SECURITY_CLAIM.finditer(text):
+        before = text[max(0, match.start() - 48):match.start()]
+        if NEGATED_CLAIM.search(before):
+            continue
+        claims.append(match.group(0))
+    return claims
 
 
 def check_note(text):
@@ -39,12 +60,22 @@ def check_note(text):
         )
         if not heading.search(text):
             failures.append("missing section: " + section)
-    if re.search(r"(?i)overall (clean|security) (pass|approved)", text):
+    if affirmative_security_claims(text):
         failures.append("claims an overall security PASS")
     if re.search(r"(?i)duration equal[sc] cost|is\s+(billed\s+)?cost", text):
         failures.append("equates duration with cost")
     return failures
 
+
+# Known-valid variants must still be accepted. The disclaimer control is the
+# positive counterpart to contradictory_pass_label below: an explicit negation
+# is not an overall-clean/security-pass claim.
+ACCEPTED_VARIANTS = (
+    (
+        "explicit_security_disclaimer",
+        lambda t: t + "\nThis is not an overall security PASS.\n",
+    ),
+)
 
 # Deliberately wrong variants are injected into a known-good copy of the note.
 # The broken-link control points at a nonexistent directory but keeps the
@@ -85,6 +116,11 @@ def main():
     if base:
         print("FAIL:", "; ".join(base))
         return 1
+    for name, mutate in ACCEPTED_VARIANTS:
+        found = check_note(mutate(text))
+        if found:
+            print("FAIL: accepted control rejected:", name, "; ".join(found))
+            return 1
     for name, mutate, expected in MUTANTS:
         found = check_note(mutate(text))
         if not any(expected in failure for failure in found):
@@ -99,8 +135,12 @@ def main():
     if not all(needle in text for needle in required):
         print("FAIL: required comparison content absent")
         return 1
-    print("PASS: %d links, %d required sections, %d mutants rejected"
-          % (len(links(text)), len(REQUIRED_SECTIONS), len(MUTANTS)))
+    n_links = len(links(text))
+    n_variants = len(ACCEPTED_VARIANTS)
+    print(
+        f"PASS: {n_links} links, {len(REQUIRED_SECTIONS)} required sections, "
+        f"{n_variants} accepted variants, {len(MUTANTS)} mutants rejected"
+    )
     return 0
 
 

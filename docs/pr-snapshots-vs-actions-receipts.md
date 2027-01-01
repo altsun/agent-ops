@@ -56,9 +56,10 @@ receipts, snapshots or provider data and must not be treated as telemetry.
    the PR is not marked as passing; a producer that omits the runs entirely
    records zero matching observations, which is also not a pass.
 3. **UNVERIFIED advisory.** A run reproduces exactly and its workflow outcome is a
-   verified failure. The single stable status line the filter read carries the
-   scoped advisory label and reports no observed findings. Expected reading:
-   verified workflow failure plus unverified advisory coverage. Neither earlier
+   verified failure. The single stable status line the filter read records
+   `UNVERIFIED; observed_findings=no`, the scoped advisory label with no observed
+   findings. Expected reading: verified workflow failure plus unverified advisory
+   coverage. Neither earlier
    fact converts the advisory label into a clean result, and duration for the run
    is still not a cost.
 
@@ -66,6 +67,8 @@ receipts, snapshots or provider data and must not be treated as telemetry.
 
 This comparison is documentation only. It uses no telemetry, private snapshot or
 receipt, paid API, scanner, runtime, CI, deployment or merge-gate change, and it
-does not restate or extend either contract. Where this note and a linked document
-disagree, the linked document governs. Related but separate issues cover the
-contributor quickstart and the local-development documentation.
+does not restate or extend either contract. The local checker is a lexical link,
+heading and wording check, not semantic proof of this note's claims. Where this
+note and a linked document disagree, the linked document governs. Related but
+separate issues cover the contributor quickstart and the local-development
+documentation.
