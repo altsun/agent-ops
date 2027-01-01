@@ -452,6 +452,127 @@ def post_owner_binding_controls():
     return controls,1
 
 
+# Actual public rule metadata and environment UTC timestamp observed on the
+# approved setup, reused only as literal synthetic fixtures. The alternate
+# environment offset pair below is constructed for a raw-binding regression,
+# not an observed provider value. No endpoint or credentials.
+OBS_CREATED="2027-01-01T09:51:55.327+07:00"
+OBS_UPDATED="2027-01-01T09:51:55.357+07:00"
+OBS_HISTORY="2027-01-01T09:51:55.427+07:00"
+OBS_ENV_UTC="2027-01-01T02:47:56Z"
+SYNTH_ENV="2027-01-01T09:52:25.123+07:00"
+EQUIV_CREATED="2027-01-01T02:51:55.327Z"
+EQUIV_UPDATED="2027-01-01T02:51:55.357Z"
+EQUIV_ENV="2027-01-01T02:52:25.123Z"
+
+
+def timestamp_oracle():
+    # Independent literal date/calendar, clock, offset and precision columns.
+    # UTC range uses independent whole-second comparisons solely at the two
+    # representable calendar endpoints (no regex/datetime from implementation).
+    dates=(("0000-01-01",False,""),("0001-01-01",True,"min"),
+           ("0001-01-02",True,""),("2024-02-29",True,""),("2023-02-29",False,""),
+           ("1900-02-29",False,""),("2000-02-29",True,""),("2027-04-31",False,""),
+           ("2027-01-01",True,""),("2027-13-01",False,""),("2027-01-00",False,""),
+           ("9999-12-31",True,"max"))
+    times=(("00:00:00",True,0),("00:00:01",True,1),("09:51:55",True,35515),
+           ("23:59:59",True,86399),("24:00:00",False,0),("00:60:00",False,0),
+           ("23:59:60",False,0))
+    zones=(("Z",True,0),("+00:00",True,0),("-00:00",False,0),
+           ("+07:00",True,25200),("-05:30",True,-19800),("+23:59",True,86340),
+           ("-23:59",True,-86340),("+24:00",False,0),("+01:60",False,0),
+           ("+0700",False,0),("",False,0))
+    fractions=(("",True),(".0",True),(".327",True),(".999999999",True),
+               (".1234567890",False),(".",False),(".x",False))
+    worlds=admit=fp=fn=0
+    for (day,dok,edge),(clock,cok,sec),(zone,zok,offset),(fraction,fok) in itertools.product(dates,times,zones,fractions):
+        expected=dok and cok and zok and fok and (edge!="min" or sec-offset>=0) and (edge!="max" or sec-offset<86400)
+        actual=b.valid_provider_timestamp(day+"T"+clock+fraction+zone)
+        worlds+=1;admit+=actual;fp+=actual and not expected;fn+=expected and not actual
+    need(worlds==6468 and 0<admit<worlds and fp==fn==0,"provider timestamp independent bounded oracle")
+    return worlds,admit,fp,fn
+
+
+def raw_provider_fixture():
+    s=Service()
+    s.created=OBS_CREATED
+    s.updated=SYNTH_ENV
+    s.public_rule["created_at"]=OBS_CREATED;s.public_rule["updated_at"]=OBS_UPDATED
+    s.s["ruleset_public_sha256"]=digest(s.public_rule)
+    s.s["ruleset_updated_at"]=OBS_UPDATED;s.s["environment_updated_at"]=SYNTH_ENV
+    return s
+
+
+def timestamp_controls():
+    for value in (OBS_CREATED,OBS_UPDATED,OBS_HISTORY,OBS_ENV_UTC,SYNTH_ENV,"2027-01-01T02:51:55.357Z",
+                  "2027-01-01T02:51:55.357000000+00:00","2027-01-01T00:00:00-05:30"):
+        need(b.valid_provider_timestamp(value),"literal positive timestamp")
+    invalid=(None,True,7,[],{},"2027-01-01T09:51:55","2027-01-01 09:51:55Z",
+             "2027-01-01t09:51:55z","2027-01-01T9:51:55Z","2027-01-01T09:51:55Z ",
+             "２０２７-01-01T09:51:55Z","2027-01-01T09:51:55.1234567890Z",
+             "2027-01-01T09:51:55-00:00","0001-01-01T00:00:00+00:01","9999-12-31T23:59:59-00:01")
+    for value in invalid:need(not b.valid_provider_timestamp(value),"literal invalid timestamp")
+    controls=8+len(invalid)
+    s=raw_provider_fixture();s.mode="hidden-both";s.s["allow_hidden_bypass_probe"]=True;a=s.admitted()
+    m=b.strict_json(s.raw);pr=a["protection"]
+    need(m["setup"]["ruleset_updated_at"]==OBS_UPDATED and m["setup"]["environment_updated_at"]==SYNTH_ENV
+         and m["protection"]==pr and pr["rules"]["ruleset_public_sha256"]==digest(s.public_rule)
+         and pr["rules"]["ruleset_updated_at"]==OBS_UPDATED and pr["environment"]["environment_updated_at"]==SYNTH_ENV,
+         "exact raw provider input survives manifest and admission")
+    r=call(s,a);request=r["post_owner_request"]
+    need(r["result"]=="DISCOVERY_HOLD" and r["write_authority"] is False and len(s.writes)==2
+         and request["ruleset_updated_at"]==OBS_UPDATED and request["environment_updated_at"]==SYNTH_ENV
+         and request["protection"]==pr,"exact raw receipt no authority")
+    controls+=2
+    fields=("request_sha256","repository_id","setup_sha256","owner_id","run_id","pilot_job_id","target_ref","winner","rule_id","environment_id",
+            "ruleset_public_sha256","ruleset_updated_at","environment_sha256","environment_updated_at")
+    att={k:request[k] for k in fields};att.update(checked_at=123,evidence_sha256="a"*64,bypass_actors=[],admin_bypass_disabled=True)
+    need(b.verify_post_owner_observation(request,att,True)["result"]=="POST_OWNER_OBSERVATION_PREVIEW","post-owner accepts exact fraction/offset")
+    need(b.verify_post_owner_observation(request,dict(att,ruleset_updated_at=EQUIV_UPDATED),True)["result"]=="HOLD","owner attestation representation drift");controls+=2
+    # Unknown encoding even for equal instant and actual one-digit fractional drift
+    # cannot alter the independent owner-observed raw digest/timestamp authority.
+    for field,value in (("created_at",EQUIV_CREATED),("updated_at",EQUIV_UPDATED),("updated_at","2027-01-01T09:51:55.358+07:00"),
+                        ("updated_at","2027-01-01T09:51:55.3570+07:00")):
+        s=raw_provider_fixture();s.public_rule[field]=value
+        try:s.prepared()
+        except ValueError:controls+=1
+        else:raise RuntimeError("raw ruleset timestamp drift accepted")
+        need(not s.writes and not s.claims,"drift before write")
+    for value in (EQUIV_ENV,"2027-01-01T09:52:25.124+07:00"):
+        s=raw_provider_fixture();s.prepared();s.updated=value
+        try:b.admit(s.reader(),s.s,s.c,s.raw,83,sha(s.raw),s.operator,121)
+        except ValueError:controls+=1
+        else:raise RuntimeError("raw env timestamp drift accepted")
+        need(not s.writes and not s.claims,"env drift before write")
+    for key in ("ruleset_updated_at","environment_updated_at"):
+        s=raw_provider_fixture();s.s[key]="2027-01-01T09:51:55.1234567890Z"
+        try:b.validate_setup(s.s)
+        except ValueError:controls+=1
+        else:raise RuntimeError("invalid timestamp setup accepted")
+        need(not s.reads and not s.writes,"setup failure no access")
+    src=(HERE/"bridge.py").read_text()
+    mutations=(('    if type(value) is not str or not 20<=len(value)<=35:return False','    return True',"invalid-setup"),
+               ('[0-9]{1,9}','[0-9]{1,10}',"fraction"),
+               ('civil-delta if zone[0]=="+" else civil+delta','pass',"overflow"),
+               ('and e["updated_at"]==s["environment_updated_at"]','and True',"raw-env"))
+    for old,new,kind in mutations:
+        need(src.count(old)==1,"provider timestamp mutant anchor")
+        ns={"__file__":str(HERE/"bridge.py"),"__name__":"inert_timestamp_mutant"}
+        exec(compile(src.replace(old,new),str(HERE/"bridge.py"),"exec"),ns)
+        s=raw_provider_fixture()
+        if kind=="invalid-setup":
+            s.s["ruleset_updated_at"]="not-a-time";ns["validate_setup"](s.s)
+            need(not s.reads and not s.writes,"invalid setup omission exposed")
+        elif kind=="fraction":
+            need(ns["valid_provider_timestamp"]("2027-01-01T09:51:55.1234567890Z"),"precision omission exposed")
+        elif kind=="overflow":
+            need(ns["valid_provider_timestamp"]("0001-01-01T00:00:00+00:01"),"UTC overflow omission exposed")
+        else:
+            s.updated=EQUIV_ENV
+            need(ns["read_environment"](s.reader(),s.s)["environment_updated_at"]==EQUIV_ENV,"raw equality omission exposed")
+    return controls,len(mutations)
+
+
 def visibility_mutants():
     src=(HERE/"bridge.py").read_text()
     cases=(('rule["bypass_actors"]==[]','True',"visible-bypass"),
@@ -534,8 +655,8 @@ def check():
     proc=subprocess.run([sys.executable,"-I","-B",str(HERE/"bridge.py")],capture_output=True,text=True,timeout=5)
     need(proc.returncode==2 and proc.stdout.strip()=="HOLD: native operator setup and source activation not independently established","bridge CLI hold")
     w,a,fp,fn=approval_oracle();tc=temporal_controls();tm=temporal_mutants();hc=hidden_visibility_controls();vw,va,vfp,vfn=visibility_oracle();vm=visibility_mutants()
-    nc,nm=post_owner_binding_controls()
-    print(json.dumps({"nested_binding_controls":nc,"nested_binding_mutants":nm,"approval_worlds":w,"admitted":a,"FP":fp,"FN":fn,"bridge_mutants":bridge_mutants(),"bridge_direct_controls":controls,"visibility_controls":hc,"visibility_worlds":vw,"visibility_admitted":va,"visibility_FP":vfp,"visibility_FN":vfn,"visibility_mutants":vm,"temporal_controls":tc,"temporal_mutants":tm,"bridge_projection_mutants":workflow_controls(),"integrated_fake_mutation_calls":2,
+    nc,nm=post_owner_binding_controls();pw,pa,pfp,pfn=timestamp_oracle();pc,pm=timestamp_controls()
+    print(json.dumps({"provider_timestamp_worlds":pw,"provider_timestamp_admitted":pa,"provider_timestamp_FP":pfp,"provider_timestamp_FN":pfn,"provider_timestamp_controls":pc,"provider_timestamp_mutants":pm,"nested_binding_controls":nc,"nested_binding_mutants":nm,"approval_worlds":w,"admitted":a,"FP":fp,"FN":fn,"bridge_mutants":bridge_mutants(),"bridge_direct_controls":controls,"visibility_controls":hc,"visibility_worlds":vw,"visibility_admitted":va,"visibility_FP":vfp,"visibility_FN":vfn,"visibility_mutants":vm,"temporal_controls":tc,"temporal_mutants":tm,"bridge_projection_mutants":workflow_controls(),"integrated_fake_mutation_calls":2,
                       "actual_reads":"inert-only","bridge_cli_hold":True,"hosted":False,"write_authority":False},sort_keys=True))
 
 
