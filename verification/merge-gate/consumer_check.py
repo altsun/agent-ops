@@ -15,7 +15,11 @@ USES = re.compile(
     r"uses:\s+altsun/agent-ops/\.github/workflows/merge-gate\.yml@([0-9a-f]{40})"
 )
 REVISION = re.compile(r"policy-revision:\s*([0-9a-f]{40})")
-WORKFLOWS = re.compile(r"^\s*workflows:\s*(\[[^\n]*\])\s*$", re.MULTILINE)
+HEAD_SHA = re.compile(r"head-sha:\s*\$\{\{\s*needs\.resolve\.outputs\.head_sha\s*\}\}")
+WORKFLOWS_INLINE = re.compile(r"^\s*workflows:\s*(\[[^\n]*\])\s*$", re.MULTILINE)
+WORKFLOWS_BLOCK = re.compile(
+    r"^\s*workflows:\s*\n((?:[ \t]*-[ \t]*[^\n]+\n?)+)", re.MULTILINE
+)
 BRIDGE = Path(".github/workflows/merge-gate-trigger.yml")
 LOCAL = Path(".github/merge-gate/profile.v1.json")
 CANONICAL = Path(".github/merge-gate/canonical-profile.v1.json")
@@ -36,6 +40,37 @@ def blob(root: Path, path: str) -> bytes:
 def fail(message: str) -> None:
     print(f"FAIL: {message}", file=sys.stderr)
     raise SystemExit(1)
+
+
+def _workflow_names(bridge: str) -> list[Any]:
+    inline = WORKFLOWS_INLINE.search(bridge)
+    if inline:
+        try:
+            value = json.loads(inline.group(1))
+        except json.JSONDecodeError as error:
+            raise ValueError("workflow list is not a JSON-style array") from error
+        return value if isinstance(value, list) else []
+    block = WORKFLOWS_BLOCK.search(bridge)
+    if not block:
+        raise ValueError("workflow_run workflow list is absent")
+    names: list[str] = []
+    for line in block.group(1).splitlines():
+        token = re.sub(r"^\s*-\s*", "", line).strip()
+        if not token:
+            continue
+        if token.startswith('"'):
+            try:
+                value = json.loads(token)
+            except json.JSONDecodeError as error:
+                raise ValueError("quoted workflow name is malformed") from error
+            if not isinstance(value, str):
+                raise ValueError("workflow name is not a string")
+            names.append(value)
+        elif token.startswith("'") and token.endswith("'") and len(token) >= 2:
+            names.append(token[1:-1].replace("''", "'"))
+        else:
+            names.append(token)
+    return names
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -71,13 +106,12 @@ def main(argv: list[str] | None = None) -> int:
     pin = pin_match.group(1)
     if pin != revision_match.group(1):
         fail("bridge workflow pin and policy revision differ")
-    workflow_match = WORKFLOWS.search(bridge)
-    if not workflow_match:
-        fail("bridge does not declare a workflow_run workflow list")
+    if not HEAD_SHA.search(bridge):
+        fail("bridge does not pass the trusted resolved head-sha to the reusable workflow")
     try:
-        bridge_workflows = json.loads(workflow_match.group(1))
-    except json.JSONDecodeError:
-        fail("bridge workflow_run list is not a JSON/YAML-style workflow name array")
+        bridge_workflows = _workflow_names(bridge)
+    except ValueError as error:
+        fail(f"bridge workflow_run list is invalid: {error}")
     if (
         not isinstance(bridge_workflows, list)
         or not bridge_workflows

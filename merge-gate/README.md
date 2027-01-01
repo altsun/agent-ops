@@ -52,12 +52,15 @@ only the trusted canonical policy and evaluator.
 
 The bridge first resolves the event's PR HEAD in a read-only job and immediately
 publishes an `in_progress` `agent-ops / quality-gate` check on that exact HEAD.
-Only then does the trusted reusable workflow collect evidence. Collection or
-validation errors publish a terminal HOLD/BLOCK on the same resolved head, so
-an old successful check is superseded while re-evaluation is running and on the
-normal error paths. If GitHub's API is unavailable before even the in-progress
-check can be created, no client-side design can revoke the previous check;
-that availability window is an explicit limitation of the GitHub check API.
+Only then does the trusted reusable workflow collect evidence. Collection,
+evidence and policy-consistency errors after that publication produce a
+terminal HOLD/BLOCK on the same resolved head. Early failures before the
+in-progress publication, cancellation and checkout/runner failure leave the
+new in-progress check pending (which still blocks a required check); they do
+not restore the old success. If GitHub's API is unavailable before even the
+in-progress check can be created, no client-side design can revoke the previous
+check; that availability window is an explicit limitation of the GitHub check
+API.
 
 The evaluator:
 

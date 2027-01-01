@@ -17,6 +17,7 @@ merged commit SHA and pass that same SHA as `policy-revision`:
 uses: altsun/agent-ops/.github/workflows/merge-gate.yml@<40-hex-merged-sha>
 with:
   policy-revision: <same-40-hex-merged-sha>
+  head-sha: ${{ needs.resolve.outputs.head_sha }}
 ```
 
 Never use a branch, tag, short SHA or mutable reference. The bridge must not
@@ -27,7 +28,9 @@ check out pull-request code, use secrets, or grant write permissions beyond
 `workflow_run.workflows` must list the exact name of **every** canonical
 required workflow. A multi-workflow consumer that lists only one name can miss
 the final completion event; `consumer_check.py` rejects that bridge before
-rollout.
+rollout. The bridge must also pass the trusted resolver's resolved `head-sha`
+to the reusable workflow. `consumer_check.py` accepts inline and block-style
+workflow lists but requires the complete set and the resolved `head-sha` input.
 
 The canonical profile records the expected workflow ID, path, SHA-256 of the
 workflow file and every mandatory job display name. For a matrix job, list every

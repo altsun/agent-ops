@@ -560,7 +560,7 @@ def test_consumer_check_requires_all_required_workflows(tmp_path: Path) -> None:
         + "a" * 40
         + "\n    with:\n      policy-revision: "
         + "a" * 40
-        + "\n"
+        + "\n      head-sha: ${{ needs.resolve.outputs.head_sha }}\n"
     )
     bridge.write_text(bridge_text, encoding="utf-8")
     local = {
@@ -613,7 +613,27 @@ def test_consumer_check_requires_all_required_workflows(tmp_path: Path) -> None:
     assert consumer_check_main(
         ["--repo-root", str(tmp_path), "--canonical-profile", str(canonical_path)]
     ) == 0
-    bridge.write_text(bridge_text.replace('["CI", "Windows CI"]', '["CI"]'), encoding="utf-8")
+    block_bridge = bridge_text.replace(
+        '    workflows: ["CI", "Windows CI"]',
+        '    workflows:\n      - "CI"\n      - "Windows CI"',
+    )
+    bridge.write_text(block_bridge, encoding="utf-8")
+    assert consumer_check_main(
+        ["--repo-root", str(tmp_path), "--canonical-profile", str(canonical_path)]
+    ) == 0
+    bridge.write_text(
+        bridge_text.replace('["CI", "Windows CI"]', '["CI"]'), encoding="utf-8"
+    )
+    with pytest.raises(SystemExit):
+        consumer_check_main(
+            ["--repo-root", str(tmp_path), "--canonical-profile", str(canonical_path)]
+        )
+    bridge.write_text(
+        bridge_text.replace(
+            "      head-sha: ${{ needs.resolve.outputs.head_sha }}\n", ""
+        ),
+        encoding="utf-8",
+    )
     with pytest.raises(SystemExit):
         consumer_check_main(
             ["--repo-root", str(tmp_path), "--canonical-profile", str(canonical_path)]
