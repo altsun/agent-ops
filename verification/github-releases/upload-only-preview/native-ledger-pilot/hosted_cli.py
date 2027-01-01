@@ -21,7 +21,8 @@ ENABLE="AGENT_OPS_LEDGER_PILOT_ENABLED"
 SETUP_VAR="LEDGER_PILOT_SETUP_B64"
 MANIFEST="ledger-cas-pilot-manifest.json"
 OPERATOR_FIELDS={"repository_id","owner_id","environment_id","target_ref","workflow_sha",
-                 "rules_sha256","environment_sha256","checked_at","evidence_sha256",
+                 "rules_sha256","environment_sha256","ruleset_public_sha256","ruleset_updated_at","environment_updated_at",
+                 "allow_hidden_bypass_probe","pre_bypass_actors_empty","checked_at","evidence_sha256",
                  "admin_bypass_disabled","exact_setup_readback_confirmed","source_reviewed",
                  "native_token_scope_confirmed","no_unexpected_triggers_confirmed",
                  "single_nonreentrant_job_confirmed","free_budget_confirmed"}
@@ -35,10 +36,10 @@ def setup_from_input(encoded,now):
     need(type(d) is dict and set(d)=={"setup","operator"} and raw==enc(d),"setup-canonical")
     s,o=d["setup"],d["operator"];b.validate_setup(s)
     need(type(o) is dict and set(o)==OPERATOR_FIELDS,"operator-shape")
-    need(all(type(o[k]) is type(s[k]) and o[k]==s[k] for k in ("repository_id","owner_id","environment_id","target_ref","workflow_sha","rules_sha256","environment_sha256"))
+    need(all(type(o[k]) is type(s[k]) and o[k]==s[k] for k in ("repository_id","owner_id","environment_id","target_ref","workflow_sha","rules_sha256","environment_sha256","ruleset_public_sha256","ruleset_updated_at","environment_updated_at","allow_hidden_bypass_probe"))
          and positive(o["checked_at"]) and positive(now) and s["issued_at"]<=o["checked_at"]<=now<s["expires_at"]
          and hex64(o["evidence_sha256"]) and digest(o)==s["operator_setup_sha256"],"operator-binding")
-    need(all(o[k] is True for k in ("admin_bypass_disabled","exact_setup_readback_confirmed","source_reviewed",
+    need(all(o[k] is True for k in ("admin_bypass_disabled","pre_bypass_actors_empty","exact_setup_readback_confirmed","source_reviewed",
         "native_token_scope_confirmed","no_unexpected_triggers_confirmed","single_nonreentrant_job_confirmed","free_budget_confirmed")),"operator-unverified")
     # Actual independent operator settings witness is approved by the owner
     # digest comment; no claim of automatic verification of undocumented
@@ -185,7 +186,7 @@ def run(phase,env,reader_factory=real_reader,transport_factory=real_transport,cl
         raw=raw_manifest(root,True);artifact_id,artifact_sha=artifact_values(env)
         # Exact typed operator attestation is bound by manifest and actual
         # owner digest approval in admit. No fabricated provider setting.
-        operator={"operator_no_bypass_confirmed":o["admin_bypass_disabled"] and o["exact_setup_readback_confirmed"],
+        operator={"operator_no_bypass_confirmed":o["admin_bypass_disabled"] and o["pre_bypass_actors_empty"] and o["exact_setup_readback_confirmed"],
                   "exact_registered_source_reviewed":o["source_reviewed"],
                   "native_job_token_scope_confirmed":o["native_token_scope_confirmed"],
                   "no_unexpected_triggers_confirmed":o["no_unexpected_triggers_confirmed"],

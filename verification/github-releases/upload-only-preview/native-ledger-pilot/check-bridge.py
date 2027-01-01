@@ -23,10 +23,15 @@ class Service:
         self.wf=b"synthetic reviewed workflow"
         self.rules={"ruleset_id":71,"ref":REF,"types":sorted({"deletion","non_fast_forward","required_linear_history","required_signatures"}),"bypass":[]}
         self.env={"id":72,"name":ENV,"owner":73,"prevent_self_review":True,"source_branch":"main"}
+        self.updated="2026-12-31T00:01:00Z";self.created="2026-12-31T00:00:00Z"
+        self.public_rule={"id":71,"name":"Synthetic pilot","source":REPO,"source_type":"Repository","target":"branch",
+                          "enforcement":"active","conditions":{"ref_name":{"include":[REF],"exclude":[]}},
+                          "created_at":self.created,"updated_at":self.updated,"types":self.rules["types"]}
         self.s={"repository":REPO,"repository_id":REPO_ID,"owner_id":73,"environment_id":72,"target_ref":REF,
                 "environment":ENV,"workflow_sha":"1"*40,"workflow_blob":sha(self.wf),"workflow_ref":f"{REPO}/{WF}@refs/heads/main",
                 "genesis":"2"*40,"genesis_tree":"3"*40,"genesis_blob":"4"*40,"rule_id":71,"rules_sha256":digest(self.rules),
                 "environment_sha256":digest(self.env),"operator_setup_sha256":"5"*64,"issued_at":100,"expires_at":200,
+                "ruleset_public_sha256":digest(self.public_rule),"ruleset_updated_at":self.updated,"environment_updated_at":self.updated,"allow_hidden_bypass_probe":False,
                 "exact_two_synthetic_writes_accepted":True,"signer_discovery_accepted":True,"error_discovery_accepted":True,"allow_owner_self_review":False}
         self.c={k:self.s[k] for k in ("repository","repository_id","workflow_sha","workflow_ref")}
         self.c.update(sha=self.s["workflow_sha"],ref="refs/heads/main",event="workflow_dispatch",run_id=74,attempt=1,job="prepare")
@@ -81,17 +86,26 @@ class Service:
                     "size_in_bytes":len(self.raw),"workflow_run":{"id":74,"head_sha":s["workflow_sha"],
                     "repository_id":REPO_ID,"head_repository_id":REPO_ID if self.mode!="artifact-repo" else 999}}
         if path==prefix+"/environments/"+ENV:
-            return {"id":72,"name":ENV,"deployment_branch_policy":{"protected_branches":False,"custom_branch_policies":True},
+            e={"id":72,"name":ENV,"updated_at":self.updated,"can_admins_bypass":False,
+                    "deployment_branch_policy":{"protected_branches":False,"custom_branch_policies":True},
                     "protection_rules":[{"type":"required_reviewers","prevent_self_review":not s["allow_owner_self_review"],
                       "reviewers":[{"type":"User","reviewer":{"id":73}}]},{"type":"branch_policy"}]}
+            if self.mode in ("hidden-both","hidden-env"):del e["can_admins_bypass"]
+            if self.mode=="env-bypass":e["can_admins_bypass"]=True
+            if self.mode=="env-timestamp":e["updated_at"]="2026-12-31T00:02:00Z"
+            return e
         if path==prefix+"/environments/"+ENV+"/deployment-branch-policies?per_page=10&page=1":
             return {"total_count":1,"branch_policies":[{"name":"main","type":"branch"}]}
         if path==prefix+"/rules/branches/"+REF.removeprefix("refs/heads/")+"?per_page=20&page=1":
-            return [{"type":x,"ruleset_id":71,"ruleset_source":REPO} for x in self.rules["types"]]
+            return [{"type":x,"ruleset_id":71,"ruleset_source":REPO,"ruleset_source_type":"Repository"} for x in self.rules["types"]]
         if path==prefix+"/rulesets/71":
-            r={"id":71,"source":REPO,"target":"branch","enforcement":"active","bypass_actors":[],
-               "conditions":{"ref_name":{"include":[REF],"exclude":[]}},"rules":[{"type":x} for x in self.rules["types"]]}
-            if self.mode=="unknown-bypass":del r["bypass_actors"]
+            r={k:v for k,v in self.public_rule.items() if k!="types"}
+            r["rules"]=[{"type":x} for x in self.rules["types"]];r["bypass_actors"]=[]
+            if self.mode in ("unknown-bypass","hidden-both"):del r["bypass_actors"]
+            if self.mode=="nonempty-bypass":r["bypass_actors"]=[{}]
+            if self.mode=="null-bypass":r["bypass_actors"]=None
+            if self.mode=="rule-timestamp":r["updated_at"]="2026-12-31T00:02:00Z"
+            if self.mode=="post-drift" and self.winner is not None:r["updated_at"]="2026-12-31T00:02:00Z"
             return r
         if path==prefix+"/git/ref/heads/"+REF.removeprefix("refs/heads/"):
             return {"ref":REF,"object":{"type":"commit","sha":self.head}}
@@ -210,7 +224,7 @@ def approval_oracle():
 def bridge_mutants():
     source=(HERE/"bridge.py").read_text(encoding="utf-8")
     cases=(('r.get("comment")=="ledger-cas-pilot-grant:"+approval','True',"wrong-review"),
-           ('rule.get("bypass_actors")==[]','True',"unknown-bypass"),
+           ('s["allow_hidden_bypass_probe"] is True,"ruleset-bypass-hidden"','True,"ruleset-bypass-hidden"',"unknown-bypass"),
            ('a["workflow_run"].get("head_repository_id")==REPO_ID','True',"artifact-repo"),
            ('all(operator[k] is True for k in GUARDS)','True',"operator"),
            ('sig["valid"] is True','True',"unsigned"))
@@ -327,6 +341,148 @@ def temporal_mutants():
     return 5
 
 
+def hidden_visibility_controls():
+    count=0
+    for mode in ("unknown-bypass","hidden-env","hidden-both","nonempty-bypass","null-bypass","env-bypass","rule-timestamp","env-timestamp"):
+        s=Service();s.mode=mode
+        if mode in ("nonempty-bypass","null-bypass","env-bypass","rule-timestamp","env-timestamp"):
+            s.s["allow_hidden_bypass_probe"]=True
+        try:s.prepared()
+        except ValueError:count+=1
+        else:raise RuntimeError("unsafe hidden/protection setup "+mode)
+        need(not s.writes,"prepare no writes")
+    for mode in ("unknown-bypass","hidden-env","hidden-both"):
+        s=Service();s.mode=mode;s.s["allow_hidden_bypass_probe"]=True;a=s.admitted()
+        pr=a["protection"];need("owner-attested-not-job-visible" in (pr["rules"]["bypass_visibility"],pr["environment"]["admin_bypass_visibility"]),"no fabricated visibility")
+        r=call(s,a)
+        need(r["result"]=="DISCOVERY_HOLD" and r["post_owner_attestation_required"] is True
+             and r["write_authority"] is False and len(s.writes)==2,"hidden probe HOLD even explicit conflict")
+        request=r["post_owner_request"]
+        fields=("request_sha256","repository_id","setup_sha256","owner_id","run_id","pilot_job_id","target_ref","winner","rule_id","environment_id",
+                "ruleset_public_sha256","ruleset_updated_at","environment_sha256","environment_updated_at")
+        att={k:request[k] for k in fields};att.update(checked_at=123,evidence_sha256="a"*64,bypass_actors=[],admin_bypass_disabled=True)
+        need(b.verify_post_owner_observation(request,att,True)=={"result":"POST_OWNER_OBSERVATION_PREVIEW","write_authority":False},"post-owner exact preview only")
+        need(b.verify_post_owner_observation(request,att,False)["result"]=="HOLD","unverified post owner")
+        for field,value in (("repository_id",99),("run_id",99),("target_ref","refs/heads/main"),("winner","9"*40),
+                            ("bypass_actors",[{}]),("admin_bypass_disabled",False),("checked_at",99)):
+            need(b.verify_post_owner_observation(request,dict(att,**{field:value}),True)["result"]=="HOLD","post-owner mismatch "+field)
+        count+=9
+        need(call(s,a)["result"]=="HOLD" and len(s.writes)==2,"no hidden replay")
+        count+=2
+    s=Service();s.s["allow_hidden_bypass_probe"]=True;s.prepared();s.mode="hidden-both"
+    try:b.admit(s.reader(),s.s,s.c,s.raw,83,sha(s.raw),s.operator,121)
+    except ValueError:count+=1
+    else:raise RuntimeError("visibility drift admitted")
+    s=Service();a=s.admitted();s.mode="post-drift"
+    need(call(s,a)["result"]=="HOLD" and len(s.writes)==2,"post rules drift HOLD");count+=1
+    return count
+
+
+def visibility_oracle():
+    worlds=admit=fp=fn=0
+    # Independent literal domains: visible safe, hidden, visible unsafe/malformed.
+    for rv,ev,opt in itertools.product(("empty","hidden","nonempty","null"),("disabled","hidden","enabled"),(False,True)):
+        s=Service();s.s["allow_hidden_bypass_probe"]=opt;original=s.response
+        def response(method,path,body):
+            d=original(method,path,body)
+            if path==b.PREFIX+"/rulesets/71":
+                if rv=="hidden":del d["bypass_actors"]
+                elif rv=="nonempty":d["bypass_actors"]=[{}]
+                elif rv=="null":d["bypass_actors"]=None
+            elif path==b.PREFIX+"/environments/"+ENV:
+                if ev=="hidden":del d["can_admins_bypass"]
+                elif ev=="enabled":d["can_admins_bypass"]=True
+            return d
+        s.response=response
+        expected=(rv=="empty" or (rv=="hidden" and opt)) and (ev=="disabled" or (ev=="hidden" and opt))
+        try:
+            p=b.read_rules(s.reader(),s.s);q=b.read_environment(s.reader(),s.s);actual=True
+            need((p["bypass_visibility"]=="job-observed-empty")== (rv=="empty")
+                 and (q["admin_bypass_visibility"]=="job-observed-disabled")== (ev=="disabled"),"visibility identity")
+        except ValueError:actual=False
+        fp+=actual and not expected;fn+=expected and not actual;admit+=actual;worlds+=1
+    need((worlds,admit,fp,fn)==(24,5,0,0),"visibility oracle")
+    return worlds,admit,fp,fn
+
+
+def post_owner_binding_controls():
+    s=Service();s.mode="unknown-bypass";s.s["allow_hidden_bypass_probe"]=True;a=s.admitted()
+    r=call(s,a);request=r["post_owner_request"]
+    fields=("request_sha256","repository_id","setup_sha256","owner_id","run_id","pilot_job_id","target_ref","winner","rule_id","environment_id",
+            "ruleset_public_sha256","ruleset_updated_at","environment_sha256","environment_updated_at")
+    def bind(q):
+        q["request_sha256"]=digest({k:v for k,v in q.items() if k!="request_sha256"})
+        att={k:q[k] for k in fields};att.update(checked_at=123,evidence_sha256="a"*64,bypass_actors=[],admin_bypass_disabled=True)
+        return att
+    need(b.verify_post_owner_observation(request,bind(request),True)["result"]=="POST_OWNER_OBSERVATION_PREVIEW","known valid nested receipt")
+    changes=(("rules","ruleset_public_sha256","f"*64),("rules","ruleset_updated_at","2026-12-30T00:00:00Z"),
+             ("environment","environment_sha256","f"*64),("environment","environment_updated_at","2026-12-30T00:00:00Z"),
+             ("rules","bypass_visibility","unknown"),("environment","admin_bypass_visibility","unknown"),
+             ("rules","bypass_visibility","job-observed-empty"),("rules","extra",True),
+             ("environment","extra",True),("rules","ruleset_public_sha256",None),
+             ("environment","admin_bypass_visibility",[]))
+    controls=1
+    bad=[]
+    for group,key,value in changes:
+        q=copy.deepcopy(request);q["protection"][group][key]=value
+        bad.append(q)
+    q=copy.deepcopy(request);del q["protection"]["rules"]["bypass_visibility"];bad.append(q)
+    q=copy.deepcopy(request);q["protection"]["environment"]=[];bad.append(q)
+    q=copy.deepcopy(request);q["protection"]["extra"]={};bad.append(q)
+    q=copy.deepcopy(request);q["protection"]["rules"]["ruleset_public_sha256"]="f"*64
+    q["protection"]["rules"]["ruleset_updated_at"]="2026-12-30T00:00:00Z"
+    q["protection"]["environment"]["admin_bypass_visibility"]="unknown";bad.append(q)
+    for q in bad:
+        att=bind(q)
+        need(b.verify_post_owner_observation(q,att,True)=={"result":"HOLD","write_authority":False},"rehashed contradictory nested receipt")
+        controls+=1
+    # Rehashed malformed admission must not enter pair or claim.
+    u=Service();u.s["allow_hidden_bypass_probe"]=True;u.mode="unknown-bypass";a=u.admitted()
+    a["protection"]["rules"]["ruleset_public_sha256"]="f"*64
+    a["admission_sha256"]=digest({k:v for k,v in a.items() if k!="admission_sha256"})
+    try:b.envelopes(u.s,a)
+    except ValueError:controls+=1
+    else:raise RuntimeError("rehashed admission accepted")
+    need(not u.writes,"admission no writes")
+    src=(HERE/"bridge.py").read_text()
+    old='valid_protection(request["protection"],request,require_hidden=True)'
+    need(src.count(old)==1,"nested omission anchor")
+    ns={"__file__":str(HERE/"bridge.py"),"__name__":"inert_nested_mutant"};exec(compile(src.replace(old,"True"),str(HERE/"bridge.py"),"exec"),ns)
+    q=bad[-1];need(ns["verify_post_owner_observation"](q,bind(q),True)["result"]=="POST_OWNER_OBSERVATION_PREVIEW","prior nested false preview omission witness")
+    return controls,1
+
+
+def visibility_mutants():
+    src=(HERE/"bridge.py").read_text()
+    cases=(('rule["bypass_actors"]==[]','True',"visible-bypass"),
+           ('e["can_admins_bypass"] is False','True',"env-bypass"),
+           ('digest(public)==s["ruleset_public_sha256"]','True',"public-digest"),
+           ('rule["updated_at"]==s["ruleset_updated_at"]','True',"rule-time"),
+           ('jobs["protection"]==m["protection"]','True',"prepare-drift"),
+           ('exact and not hidden','exact',"post-hidden-hold"))
+    for old,new,kind in cases:
+        need(src.count(old)==1,"visibility mutant anchor")
+        ns={"__file__":str(HERE/"bridge.py"),"__name__":"inert_visibility_mutant"};exec(compile(src.replace(old,new),str(HERE/"bridge.py"),"exec"),ns)
+        s=Service();s.s["allow_hidden_bypass_probe"]=True
+        if kind=="visible-bypass":
+            s.mode="nonempty-bypass";need(ns["read_rules"](s.reader(),s.s)["bypass_visibility"]=="job-observed-empty","visible-bypass omission")
+        elif kind=="env-bypass":
+            s.mode="env-bypass";need(ns["read_environment"](s.reader(),s.s)["admin_bypass_visibility"]=="job-observed-disabled","env-bypass omission")
+        elif kind=="public-digest":
+            s.public_rule["name"]="changed"
+            need(ns["read_rules"](s.reader(),s.s)["bypass_visibility"]=="job-observed-empty","public digest omission")
+        elif kind=="rule-time":
+            s.s["ruleset_updated_at"]="2026-12-31T00:02:00Z"
+            need(ns["read_rules"](s.reader(),s.s)["bypass_visibility"]=="job-observed-empty","timestamp omission")
+        elif kind=="prepare-drift":
+            s.prepared();s.mode="hidden-both"
+            need(ns["admit"](s.reader(),s.s,s.c,s.raw,83,sha(s.raw),s.operator,121)["discovery_only"] is True,"pre/admit drift omission")
+        else:
+            s.mode="hidden-both";a=s.admitted()
+            need(call(s,a,execute=ns["execute_discovery"])["result"]=="DISCOVERY_WITNESS_PREVIEW","hidden hold omission")
+    return len(cases)
+
+
 def check():
     s=Service();a=s.admitted()
     need(a["pilot_job_id"]==82 and a["discovery_only"] is True and b.strict_json(s.raw)["prepare_id"]==81,"artifact+job binding")
@@ -377,8 +533,9 @@ def check():
     need(not s.reads,"no external call")
     proc=subprocess.run([sys.executable,"-I","-B",str(HERE/"bridge.py")],capture_output=True,text=True,timeout=5)
     need(proc.returncode==2 and proc.stdout.strip()=="HOLD: native operator setup and source activation not independently established","bridge CLI hold")
-    w,a,fp,fn=approval_oracle();tc=temporal_controls();tm=temporal_mutants()
-    print(json.dumps({"approval_worlds":w,"admitted":a,"FP":fp,"FN":fn,"bridge_mutants":bridge_mutants(),"bridge_direct_controls":controls,"temporal_controls":tc,"temporal_mutants":tm,"bridge_projection_mutants":workflow_controls(),"integrated_fake_mutation_calls":2,
+    w,a,fp,fn=approval_oracle();tc=temporal_controls();tm=temporal_mutants();hc=hidden_visibility_controls();vw,va,vfp,vfn=visibility_oracle();vm=visibility_mutants()
+    nc,nm=post_owner_binding_controls()
+    print(json.dumps({"nested_binding_controls":nc,"nested_binding_mutants":nm,"approval_worlds":w,"admitted":a,"FP":fp,"FN":fn,"bridge_mutants":bridge_mutants(),"bridge_direct_controls":controls,"visibility_controls":hc,"visibility_worlds":vw,"visibility_admitted":va,"visibility_FP":vfp,"visibility_FN":vfn,"visibility_mutants":vm,"temporal_controls":tc,"temporal_mutants":tm,"bridge_projection_mutants":workflow_controls(),"integrated_fake_mutation_calls":2,
                       "actual_reads":"inert-only","bridge_cli_hold":True,"hosted":False,"write_authority":False},sort_keys=True))
 
 

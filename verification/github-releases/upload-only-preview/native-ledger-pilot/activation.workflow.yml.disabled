@@ -24,6 +24,13 @@ jobs:
       artifact_id: ${{ steps.transfer.outputs.artifact-id }}
       artifact_digest: ${{ steps.transfer.outputs.artifact-digest }}
     steps:
+      - name: Require exact lowercase activation flag before checkout
+        shell: bash
+        env:
+          AGENT_OPS_LEDGER_PILOT_ENABLED: ${{ vars.AGENT_OPS_LEDGER_PILOT_ENABLED }}
+        run: |
+          set -euo pipefail
+          [ "${AGENT_OPS_LEDGER_PILOT_ENABLED:-}" = "true" ]
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.workflow_sha }}
@@ -66,6 +73,13 @@ jobs:
       contents: write
       actions: read
     steps:
+      - name: Require exact lowercase activation flag before checkout
+        shell: bash
+        env:
+          AGENT_OPS_LEDGER_PILOT_ENABLED: ${{ vars.AGENT_OPS_LEDGER_PILOT_ENABLED }}
+        run: |
+          set -euo pipefail
+          [ "${AGENT_OPS_LEDGER_PILOT_ENABLED:-}" = "true" ]
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.workflow_sha }}
