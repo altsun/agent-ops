@@ -1,0 +1,10 @@
+[
+  ["complete",      "SUPPORTED",      "OBSERVED",       "PASS", []],
+  ["expired",       "SUPPORTED",      "UNVERIFIABLE",   "HOLD", ["policy:stale"]],
+  ["current-q",     "SUPPORTED",      "CONTRADICTORY",  "HOLD", ["policy:conflict"]],
+  ["lock-only",     "SUPPORTED",      "UNVERIFIABLE",   "HOLD", ["policy:no-runtime"]],
+  ["survivor",      "SUPPORTED",      "OBSERVED",       "HOLD", ["failed:f-early"]],
+  ["early",         "COUNTEREXAMPLE", "OBSERVED",       "HOLD", ["timing:1209616"]],
+  ["not-run",       "UNVERIFIABLE",   "OBSERVED",       "HOLD", ["behavior:NOT RUN"]],
+  ["old-review",    "SUPPORTED",      "OBSERVED",       "HOLD", ["review:revision"]]
+]
