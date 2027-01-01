@@ -199,7 +199,9 @@ def test_skipped_and_cancelled_are_blocking() -> None:
 
 def test_pending_and_missing_hold() -> None:
     pending = run(status="in_progress", conclusion=None)
-    assert evaluate(profile(), evidence([pending]), context())["decision"] == "HOLD"
+    report = evaluate(profile(), evidence([pending]), context())
+    assert report["decision"] == "HOLD"
+    assert report["reasons"][0]["code"] == "REQUIRED_WORKFLOW_PENDING"
     queued = run(status="queued", conclusion=None)
     assert evaluate(profile(), evidence([queued]), context())["decision"] == "HOLD"
     assert evaluate(profile(), evidence([]), context())["decision"] == "HOLD"

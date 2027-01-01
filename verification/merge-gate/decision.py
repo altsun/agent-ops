@@ -515,7 +515,7 @@ def evaluate(
         ids.append(requirement.get("id"))
         outcome = _workflow_requirement(requirement, evidence, context)
         report["requirements"].append(outcome)
-        if outcome["status"] in BLOCKING:
+        if outcome["status"] in BLOCKING or outcome["status"] in HOLDING:
             report["reasons"].append(
                 {
                     "code": "REQUIRED_WORKFLOW_" + outcome["status"],
