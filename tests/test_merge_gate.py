@@ -411,6 +411,7 @@ def test_bridge_resolves_review_comments_and_serializes_by_head() -> None:
     assert "status=\"in_progress\"" in resolver_run
     assert "check-runs" in resolver_run
     assert "author_association" in trigger["jobs"]["resolve"]["if"]
+    assert "pull_request_target" in trigger["jobs"]["resolve"]["if"]
     assert "if" not in gate
     reusable = yaml.safe_load(
         (ROOT / ".github" / "workflows" / "merge-gate.yml").read_text()

@@ -116,8 +116,8 @@ rejects partial matrix completion.
   Native activation must therefore be assessed with this producer-identity
   limitation in mind; native protection is not claimed as stronger than it is.
 - Evaluation is bound to the event's resolved PR head. If the PR advances, the
-  older event only posts to the older head and a synchronize/readiness/workflow
-  event for the new head owns the new head's decision.
+  older event only posts to the older head; a required workflow run or
+  policy-enabled lifecycle event for the new head owns the new head's decision.
 - `merge_group` execution is not enabled for this rollout. The reusable
   workflow targets `pull_request` evidence; a repository that enables a merge
   queue needs a separately tested bridge/evidence contract before activation.
