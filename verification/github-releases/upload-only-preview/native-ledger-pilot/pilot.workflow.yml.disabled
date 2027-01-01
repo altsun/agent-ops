@@ -1,0 +1,31 @@
+# INACTIVE PROJECTION ONLY. Keep outside .github/workflows.
+name: Synthetic release ledger expected-head pilot
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: mana-release-ledger-cas-pilot-20261231-01
+  cancel-in-progress: false
+jobs:
+  pilot:
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: release-ledger-cas-pilot-20261231-01
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Deliberate stop pending exact owner grant and reviewed native adapter
+        shell: bash
+        env:
+          SYNTHETIC_TARGET_REF: refs/heads/mana-release-ledger-cas-pilot-20261231-01
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REPOSITORY" == altsun/agent-ops ]]
+          [[ "$GITHUB_REPOSITORY_ID" == 1450053763 ]]
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$GITHUB_REF" == refs/heads/main ]]
+          [[ "$SYNTHETIC_TARGET_REF" == refs/heads/mana-release-ledger-cas-pilot-20261231-01 ]]
+          # Native adapter exists but is not wired to authority; no token or ref write.
+          exit 2
