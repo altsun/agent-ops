@@ -23,8 +23,8 @@ class Harness:
     def __init__(self,root,skip=False):
         self.svc=Service();self.root=root;self.attempts=0;self.skip=skip
         s=self.svc.s
-        o={k:s[k] for k in ("repository_id","owner_id","environment_id","target_ref","workflow_sha","rules_sha256","environment_sha256")}
-        o.update(checked_at=115,evidence_sha256="a"*64,admin_bypass_disabled=True,
+        o={k:s[k] for k in ("repository_id","owner_id","environment_id","target_ref","workflow_sha","rules_sha256","environment_sha256","ruleset_public_sha256","ruleset_updated_at","environment_updated_at","allow_hidden_bypass_probe")}
+        o.update(checked_at=115,evidence_sha256="a"*64,admin_bypass_disabled=True,pre_bypass_actors_empty=True,
                  exact_setup_readback_confirmed=True,source_reviewed=True,native_token_scope_confirmed=True,
                  no_unexpected_triggers_confirmed=True,single_nonreentrant_job_confirmed=True,free_budget_confirmed=True)
         s["operator_setup_sha256"]=digest(o);self.operator=o
@@ -72,18 +72,22 @@ def verify_workflow(text):
          and p["permissions"]=={"contents":"read","actions":"read"}
          and j["permissions"]=={"contents":"write","actions":"read"} and j["needs"]=="prepare" and j["environment"]==ENV
          and p["timeout-minutes"]==j["timeout-minutes"]=="5","workflow permissions/gate")
-    need(len(p["steps"])==4 and len(j["steps"])==3,"one CLI per phase")
+    need(len(p["steps"])==5 and len(j["steps"])==4,"one CLI per phase")
     for step in (p["steps"][0],j["steps"][0]):
+        need(set(step)=={"name","shell","env","run"} and step["shell"]=="bash"
+             and step["env"]=={h.ENABLE:"${{ vars.AGENT_OPS_LEDGER_PILOT_ENABLED }}"}
+             and step["run"].splitlines()==["set -euo pipefail",'[ "${AGENT_OPS_LEDGER_PILOT_ENABLED:-}" = "true" ]'],"exact lowercase pre-checkout guard")
+    for step in (p["steps"][1],j["steps"][1]):
         need(step["uses"]=="actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
              and step["with"]=={"ref":"${{ github.workflow_sha }}","persist-credentials":"false"},"checkout pin")
-    up=p["steps"][2];down=j["steps"][1]
+    up=p["steps"][3];down=j["steps"][2]
     need(up["uses"]=="actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
          and up["with"]=={"path":"${{ runner.temp }}/ledger-cas-pilot-manifest.json","archive":"false","overwrite":"false",
                          "if-no-files-found":"error","retention-days":"1"}
          and down["uses"]=="actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"
          and down["with"]["artifact-ids"]=="${{ needs.prepare.outputs.artifact_id }}"
          and down["with"]["skip-decompress"]=="true" and down["with"]["digest-mismatch"]=="error","artifact exact")
-    for step,phase in ((p["steps"][1],"prepare"),(p["steps"][3],"receipt"),(j["steps"][2],"pilot")):
+    for step,phase in ((p["steps"][2],"prepare"),(p["steps"][4],"receipt"),(j["steps"][3],"pilot")):
         need(step["run"].splitlines()==["set -euo pipefail","python3 -I -B verification/github-releases/upload-only-preview/native-ledger-pilot/hosted_cli.py "+phase],"single command")
         e=step["env"];need(e[h.ENABLE]=="${{ vars.AGENT_OPS_LEDGER_PILOT_ENABLED }}" and e[h.SETUP_VAR]=="${{ inputs.setup_b64 }}","exact inputs")
         need(("GITHUB_TOKEN" not in e) if phase=="receipt" else e["GITHUB_TOKEN"]=="${{ github.token }}","native token only")
@@ -95,7 +99,9 @@ def check():
     class Inactive(dict):
         def __getitem__(self,key):raise RuntimeError("unexpected lookup")
     need(h.run("pilot",Inactive())["result"]=="HOLD","default-false")
-    count=1
+    for phase in ("prepare","receipt","pilot"):
+        need(h.run(phase,Inactive({h.ENABLE:"TRUE"}))["result"]=="HOLD","uppercase before any other lookup")
+    count=4
     with tempfile.TemporaryDirectory() as td:
         root=Path(td);q=Harness(root);q.prepared()
         r=q.run("pilot")
@@ -135,10 +141,27 @@ def check():
         q=Harness(Path(td));raw=json.loads(base64.b64decode(q.env[h.SETUP_VAR]));raw["operator"]["admin_bypass_disabled"]=False
         raw["setup"]["operator_setup_sha256"]=digest(raw["operator"]);q.env[h.SETUP_VAR]=base64.b64encode(enc(raw)).decode()
         need(q.run("prepare")["result"]=="HOLD" and not q.svc.reads,"admin bypass unverified");count+=1
+
+    # Actual owner-attested hidden probe path; only synthetic discovery HOLD.
+    with tempfile.TemporaryDirectory() as td:
+        q=Harness(Path(td));q.svc.mode="hidden-both";q.svc.s["allow_hidden_bypass_probe"]=True
+        q.operator["allow_hidden_bypass_probe"]=True;q.svc.s["operator_setup_sha256"]=digest(q.operator)
+        q.env[h.SETUP_VAR]=base64.b64encode(enc({"setup":q.svc.s,"operator":q.operator})).decode()
+        q.prepared();r=q.run("pilot")
+        need(r["result"]=="DISCOVERY_HOLD" and r["post_owner_attestation_required"] is True
+             and r["write_authority"] is False and len(q.svc.writes)==2,"actual hidden owner-attested probe")
+        count+=1
+    with tempfile.TemporaryDirectory() as td:
+        q=Harness(Path(td));q.operator["pre_bypass_actors_empty"]=False
+        q.svc.s["operator_setup_sha256"]=digest(q.operator)
+        q.env[h.SETUP_VAR]=base64.b64encode(enc({"setup":q.svc.s,"operator":q.operator})).decode()
+        need(q.run("prepare")["result"]=="HOLD" and not q.svc.reads,"owner pre no-bypass proof absent")
+        count+=1
     text=(HERE/"activation.workflow.yml.disabled").read_text()
     need(verify_workflow(text),"actual inactive activation projection")
     edits=(("vars.AGENT_OPS_LEDGER_PILOT_ENABLED == 'true'","true"),("github.run_attempt == 1","true"),
            ("contents: read","contents: write"),("environment: release-ledger-cas-pilot-20261231-01","environment: production"),
+           ('[ "${AGENT_OPS_LEDGER_PILOT_ENABLED:-}" = "true" ]',"true"),
            ("persist-credentials: false","persist-credentials: true"),("archive: false","archive: true"),
            ("digest-mismatch: error","digest-mismatch: warn"),("hosted_cli.py pilot","hosted_cli.py prepare"))
     for old,new in edits:
@@ -149,6 +172,7 @@ def check():
     source=(HERE/"hosted_cli.py").read_text()
     mutations=(
         ('if env.get(ENABLE)!="true":return held()','if False:return held()',"default"),
+        ('if env.get(ENABLE)!="true":return held()','if env.get(ENABLE,"").lower()!="true":return held()',"upper"),
         ('and r.get("actor",{}).get("id")==actor','and True',"actor"),
         ('self.file.open("xb")','self.file.open("wb")',"marker"),
         ('sha(raw)==artifact_sha,"receipt-artifact"','True,"receipt-artifact"',"receipt"),
@@ -159,8 +183,8 @@ def check():
         need(source.count(old)==1,"CLI mutant anchor")
         ns={"__file__":str(HERE/"hosted_cli.py"),"__name__":"inert_mutant"}
         exec(compile(source.replace(old,new),str(HERE/"hosted_cli.py"),"exec"),ns)
-        if kind=="default":
-            try:ns["run"]("pilot",Inactive())
+        if kind in ("default","upper"):
+            try:ns["run"]("pilot",Inactive({h.ENABLE:"TRUE"}) if kind=="upper" else Inactive())
             except RuntimeError:continue
             raise RuntimeError("default omission not witnessed")
         with tempfile.TemporaryDirectory() as td:

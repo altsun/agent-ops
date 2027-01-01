@@ -5,6 +5,7 @@ GitHub. The native read and mutation transports are tested with inert clients.
 import base64
 import concurrent.futures
 import copy
+from datetime import datetime
 import http.client
 import json
 from pathlib import Path
@@ -39,11 +40,18 @@ SIGNATURE_QUERY="""query CommitSignature($oid: GitObjectID!) {
 SETUP_KEYS={"repository","repository_id","owner_id","environment_id","target_ref","environment","workflow_sha",
             "workflow_blob","workflow_ref","genesis","genesis_tree","genesis_blob","rule_id","rules_sha256",
             "environment_sha256","operator_setup_sha256","issued_at","expires_at",
+            "ruleset_public_sha256","ruleset_updated_at","environment_updated_at","allow_hidden_bypass_probe",
             "exact_two_synthetic_writes_accepted","signer_discovery_accepted","error_discovery_accepted","allow_owner_self_review"}
 CONTEXT_KEYS={"repository","repository_id","workflow_sha","workflow_ref","sha","ref","event","run_id","attempt","job"}
 GUARDS={"operator_no_bypass_confirmed","exact_registered_source_reviewed","native_job_token_scope_confirmed",
         "no_unexpected_triggers_confirmed","single_nonreentrant_job_confirmed","free_budget_confirmed",
         "operator_setup_digest_authenticated"}
+
+
+def valid_utc(value):
+    if type(value) is not str or len(value)!=20:return False
+    try:return datetime.strptime(value,"%Y-%m-%dT%H:%M:%SZ").strftime("%Y-%m-%dT%H:%M:%SZ")==value
+    except ValueError:return False
 
 
 def validate_setup(s):
@@ -53,7 +61,9 @@ def validate_setup(s):
          and all(positive(s[k]) for k in ("owner_id","environment_id","rule_id","issued_at","expires_at"))
          and 0<s["expires_at"]-s["issued_at"]<=900
          and all(oid(s[k]) for k in ("workflow_sha","genesis","genesis_tree","genesis_blob"))
-         and all(hex64(s[k]) for k in ("workflow_blob","rules_sha256","environment_sha256","operator_setup_sha256"))
+         and all(hex64(s[k]) for k in ("workflow_blob","rules_sha256","environment_sha256","operator_setup_sha256","ruleset_public_sha256"))
+         and all(valid_utc(s[k]) for k in ("ruleset_updated_at","environment_updated_at"))
+         and type(s["allow_hidden_bypass_probe"]) is bool
          and type(s["allow_owner_self_review"]) is bool
          and all(s[k] is True for k in ("exact_two_synthetic_writes_accepted","signer_discovery_accepted","error_discovery_accepted")),
          "setup-binding")
@@ -177,26 +187,46 @@ def current_ref(reader):
 
 
 def read_rules(reader,s):
-    # Current protection readback. Missing bypass visibility is HOLD, not [].
+    # GitHub documents bypass_actors may be withheld unless the caller has
+    # ruleset write access. Never turn a missing field into observed [].
     rules=reader.get("rules")
-    need(type(rules) is list and 0<len(rules)<=20,"rules-bounded")
     required={"deletion","non_fast_forward","required_linear_history","required_signatures"}
-    need({r.get("type") for r in rules}==required and len(rules)==4
-         and all(r.get("ruleset_id")==s["rule_id"] and r.get("ruleset_source")==REPO for r in rules),"active-rules")
-    rule=reader.get("ruleset")
-    need(rule.get("id")==s["rule_id"] and rule.get("source")==REPO and rule.get("target")=="branch"
-         and rule.get("enforcement")=="active" and rule.get("bypass_actors")==[]
+    need(type(rules) is list and len(rules)==4 and {r.get("type") for r in rules}==required
+         and all(r.get("ruleset_id")==s["rule_id"] and r.get("ruleset_source")==REPO
+                 and r.get("ruleset_source_type")=="Repository" and r.get("parameters") in (None,{}) for r in rules),"active-rules")
+    rule=reader.get("ruleset");rr=rule.get("rules")
+    need(rule.get("id")==s["rule_id"] and rule.get("source")==REPO and rule.get("source_type")=="Repository"
+         and rule.get("target")=="branch" and rule.get("enforcement")=="active"
          and rule.get("conditions")=={"ref_name":{"include":[REF],"exclude":[]}}
-         and {r.get("type") for r in rule.get("rules",[])}==required and len(rule["rules"])==4,"ruleset-no-bypass")
-    # Canonical projected protection identity only, no raw actor settings logs.
-    proof={"ruleset_id":rule["id"],"ref":REF,"types":sorted(required),"bypass":[]}
-    need(digest(proof)==s["rules_sha256"],"rules-drift")
-    return proof
+         and type(rr) is list and len(rr)==4 and {r.get("type") for r in rr}==required
+         and all(r.get("parameters") in (None,{}) for r in rr)
+         and type(rule.get("name")) is str and 0<len(rule["name"])<=80
+         and valid_utc(rule.get("created_at")) and valid_utc(rule.get("updated_at"))
+         and rule["updated_at"]==s["ruleset_updated_at"],"ruleset-observable")
+    public={k:rule[k] for k in ("id","name","source","source_type","target","enforcement","conditions","created_at","updated_at")}
+    public["types"]=sorted(required)
+    need(digest(public)==s["ruleset_public_sha256"],"ruleset-public-drift")
+    expected={"ruleset_id":rule["id"],"ref":REF,"types":sorted(required),"bypass":[]}
+    need(digest(expected)==s["rules_sha256"],"rules-owner-expected")
+    if "bypass_actors" in rule:
+        need(rule["bypass_actors"]==[],"ruleset-bypass-present")
+        visibility="job-observed-empty"
+    else:
+        need(s["allow_hidden_bypass_probe"] is True,"ruleset-bypass-hidden")
+        visibility="owner-attested-not-job-visible"
+    return {"ruleset_public_sha256":digest(public),"ruleset_updated_at":rule["updated_at"],
+            "bypass_visibility":visibility}
 
 
 def read_environment(reader,s):
     e=reader.get("environment")
-    need("can_admins_bypass" not in e or e["can_admins_bypass"] is False,"environment-admin-bypass")
+    if "can_admins_bypass" in e:
+        need(e["can_admins_bypass"] is False,"environment-admin-bypass")
+        visibility="job-observed-disabled"
+    else:
+        need(s["allow_hidden_bypass_probe"] is True,"environment-admin-bypass-hidden")
+        visibility="owner-attested-not-job-visible"
+    need(valid_utc(e.get("updated_at")) and e["updated_at"]==s["environment_updated_at"],"environment-timestamp")
     need(e.get("id")==s["environment_id"] and e.get("name")==ENV
          and e.get("deployment_branch_policy")=={"protected_branches":False,"custom_branch_policies":True},"environment-policy")
     pr=e.get("protection_rules")
@@ -214,7 +244,7 @@ def read_environment(reader,s):
     # Admin-bypass UI setting not documented in GET response; separately
     # authenticated exact operator attestation and fresh readback mandatory.
     need(digest(proof)==s["environment_sha256"],"environment-drift")
-    return proof
+    return {"environment_sha256":digest(proof),"environment_updated_at":e["updated_at"],"admin_bypass_visibility":visibility}
 
 
 def run_jobs(reader,s,c,phase):
@@ -243,7 +273,7 @@ def shared_snapshot(reader,s,c,phase):
     need(repo.get("id")==REPO_ID and repo.get("full_name")==REPO and repo.get("private") is False
          and repo.get("archived") is False and repo.get("fork") is False and repo.get("owner",{}).get("id")==s["owner_id"],"repo-identity")
     jobs=run_jobs(reader,s,c,phase)
-    read_rules(reader,s);read_environment(reader,s)
+    protection={"rules":read_rules(reader,s),"environment":read_environment(reader,s)}
     need(current_ref(reader)==s["genesis"],"genesis-head")
     genesis=reader.get("commit",s["genesis"])
     need(genesis.get("sha")==s["genesis"] and genesis.get("tree",{}).get("sha")==s["genesis_tree"]
@@ -259,7 +289,7 @@ def shared_snapshot(reader,s,c,phase):
     # independently designated reviewed workflow byte SHA-256.
     need(type(wf) is dict and wf.get("path")==WF and oid(wf.get("sha")),"workflow-path")
     need(sha(strict_blob(wf,wf["sha"]))==s["workflow_blob"],"workflow-source")
-    return jobs
+    return {**jobs,"protection":protection}
 
 
 def prepare_manifest(reader,s,c,now):
@@ -268,7 +298,7 @@ def prepare_manifest(reader,s,c,now):
     jobs=shared_snapshot(reader,s,c,"prepare")
     # No future waiting job ID or artifact digest in its own bytes.
     return enc({"schema":1,"setup":s,"run_id":c["run_id"],"attempt":1,"prepare_id":jobs["prepare_id"],
-                "pilot_name":JOB,"prepared_at":now})
+                "pilot_name":JOB,"prepared_at":now,"protection":jobs["protection"]})
 
 
 def approval_digest(raw,artifact_id,digest_value,run_id):
@@ -288,7 +318,7 @@ def verify_approval(reviews,s,approval):
 def admit(reader,s,c,raw,artifact_id,artifact_sha,operator,now,started_at=None,finish_clock=None):
     validate_setup(s);verify_context(s,c,JOB)
     need(type(raw) is bytes and 0<len(raw)<=8192 and sha(raw)==artifact_sha and positive(artifact_id),"artifact-bytes")
-    m=strict_json(raw);need(raw==enc(m) and set(m)=={"schema","setup","run_id","attempt","prepare_id","pilot_name","prepared_at"}
+    m=strict_json(raw);need(raw==enc(m) and set(m)=={"schema","setup","run_id","attempt","prepare_id","pilot_name","prepared_at","protection"}
          and type(m["schema"]) is int and m["schema"]==1 and m["setup"]==s and m["run_id"]==c["run_id"]
          and type(m["attempt"]) is int and m["attempt"]==1 and m["pilot_name"]==JOB
          and positive(m["prepare_id"]) and positive(m["prepared_at"]) and positive(now)
@@ -302,7 +332,7 @@ def admit(reader,s,c,raw,artifact_id,artifact_sha,operator,now,started_at=None,f
          and a.get("workflow_run",{}).get("id")==c["run_id"] and a["workflow_run"].get("head_sha")==s["workflow_sha"]
          and a["workflow_run"].get("repository_id")==REPO_ID and a["workflow_run"].get("head_repository_id")==REPO_ID,"artifact-observation")
     jobs=shared_snapshot(reader,s,c,"pilot")
-    need(jobs["prepare_id"]==m["prepare_id"],"prepare-id")
+    need(jobs["prepare_id"]==m["prepare_id"] and jobs["protection"]==m["protection"],"prepare-id-or-protection-drift")
     approval=approval_digest(raw,artifact_id,artifact_sha,c["run_id"])
     verify_approval(reader.get("approvals"),s,approval)
     admitted_at=now if finish_clock is None else finish_clock()
@@ -311,16 +341,38 @@ def admit(reader,s,c,raw,artifact_id,artifact_sha,operator,now,started_at=None,f
     exact={"grant_sha256":approval,"setup_sha256":digest(s),"run_id":c["run_id"],"attempt":1,"pilot_job_id":jobs["pilot_id"],
             "artifact_id":artifact_id,"manifest_sha256":sha(raw),"issued_at":s["issued_at"],
             "prepared_at":m["prepared_at"],"invocation_started_at":started_at,"admitted_at":admitted_at,"expires_at":s["expires_at"],
-            "genesis":s["genesis"],"target_ref":REF,"discovery_only":True}
+            "genesis":s["genesis"],"target_ref":REF,"discovery_only":True,"protection":jobs["protection"]}
     # Approval comment cannot bind a future observation time; authenticated
     # admission readback binds it separately and is consumed with both requests.
     return {**exact,"admission_sha256":digest(exact)}
 
 
+def valid_protection(protection,expected,require_hidden=False):
+    if type(protection) is not dict or set(protection)!={"rules","environment"}:
+        return False
+    rules,env=protection["rules"],protection["environment"]
+    if type(rules) is not dict or type(env) is not dict:
+        return False
+    if set(rules)!={"ruleset_public_sha256","ruleset_updated_at","bypass_visibility"} or set(env)!={"environment_sha256","environment_updated_at","admin_bypass_visibility"}:
+        return False
+    if not (hex64(rules["ruleset_public_sha256"]) and valid_utc(rules["ruleset_updated_at"])
+        and hex64(env["environment_sha256"]) and valid_utc(env["environment_updated_at"])):
+        return False
+    if not (all(rules[k]==expected[k] for k in ("ruleset_public_sha256","ruleset_updated_at"))
+            and all(env[k]==expected[k] for k in ("environment_sha256","environment_updated_at"))):
+        return False
+    hidden="owner-attested-not-job-visible"
+    if (rules["bypass_visibility"] not in ("job-observed-empty",hidden)
+        or env["admin_bypass_visibility"] not in ("job-observed-disabled",hidden)):
+        return False
+    observed_hidden=hidden in (rules["bypass_visibility"],env["admin_bypass_visibility"])
+    return observed_hidden if require_hidden else (not observed_hidden or expected["allow_hidden_bypass_probe"] is True)
+
+
 def envelopes(s,admission):
     validate_setup(s)
     need(type(admission) is dict and set(admission)=={"grant_sha256","setup_sha256","run_id","attempt","pilot_job_id",
-         "artifact_id","manifest_sha256","issued_at","prepared_at","invocation_started_at","admitted_at","expires_at","genesis","target_ref","discovery_only","admission_sha256"}
+         "artifact_id","manifest_sha256","issued_at","prepared_at","invocation_started_at","admitted_at","expires_at","genesis","target_ref","discovery_only","protection","admission_sha256"}
          and admission["target_ref"]==REF and admission["genesis"]==s["genesis"] and admission["setup_sha256"]==digest(s)
          and admission["expires_at"]==s["expires_at"] and admission["issued_at"]==s["issued_at"]
          and all(positive(admission[k]) for k in ("issued_at","prepared_at","invocation_started_at","admitted_at","expires_at"))
@@ -330,6 +382,7 @@ def envelopes(s,admission):
          and all(positive(admission[k]) for k in ("run_id","pilot_job_id","artifact_id"))
          and hex64(admission["manifest_sha256"])
          and admission["discovery_only"] is True and hex64(admission["grant_sha256"]),"discovery-admission")
+    need(valid_protection(admission["protection"],s),"discovery-protection")
     out=[]
     for label in ("a","b"):
         raw=enc({"pilot":PILOT,"child":label,"grant_sha256":admission["grant_sha256"],"admission_sha256":admission["admission_sha256"]})
@@ -353,8 +406,9 @@ class DiscoveryNativeHTTP(ExactNativeHTTP):
         self._clock=time.monotonic if monotonic is None else monotonic
 
 
-def final_observation(reader,s,envelope,win_oid):
-    read_rules(reader,s);read_environment(reader,s)
+def final_observation(reader,s,envelope,win_oid,expected_protection):
+    protection={"rules":read_rules(reader,s),"environment":read_environment(reader,s)}
+    need(protection==expected_protection,"post-protection-drift")
     need(current_ref(reader)==win_oid,"winner-ref")
     c=reader.get("commit",win_oid)
     need(c.get("sha")==win_oid and [p.get("sha") for p in c.get("parents",[])]==[s["genesis"]],"winner-parent")
@@ -366,7 +420,7 @@ def final_observation(reader,s,envelope,win_oid):
     sig=signature(reader,win_oid)
     runs=reader.get("target_runs")
     need(runs.get("total_count")==0 and runs.get("workflow_runs")==[] and current_ref(reader)==win_oid,"post-ref-or-trigger")
-    return {"head":win_oid,"parent":s["genesis"],"added_sha256":envelope["sha256"],"signature":sig}
+    return {"head":win_oid,"parent":s["genesis"],"added_sha256":envelope["sha256"],"signature":sig,"protection":protection}
 
 
 def safe_error(response,expected_head=None):
@@ -409,6 +463,44 @@ class DiscoveryTimeFence:
                 raise ValueError("temporal-fence") from None
 
 
+def post_owner_request(s,admission,final,observed_at):
+    """Bounded handoff for separate authenticated post-owner UI/readback.
+    Not a permission or independent assertion of hidden settings.
+    """
+    row={"repository_id":REPO_ID,"setup_sha256":admission["setup_sha256"],"owner_id":s["owner_id"],"run_id":admission["run_id"],"pilot_job_id":admission["pilot_job_id"],
+         "target_ref":REF,"winner":final["head"],"rule_id":s["rule_id"],"environment_id":s["environment_id"],
+         "ruleset_public_sha256":s["ruleset_public_sha256"],"ruleset_updated_at":s["ruleset_updated_at"],
+         "environment_sha256":s["environment_sha256"],"environment_updated_at":s["environment_updated_at"],
+         "grant_sha256":admission["grant_sha256"],"admission_sha256":admission["admission_sha256"],
+         "observed_at":observed_at,"protection":final["protection"]}
+    return {**row,"request_sha256":digest(row)}
+
+
+def verify_post_owner_observation(request,attestation,independently_authenticated):
+    """Offline receipt shape only. Actual operator must separately verify
+    owner principal and UI/admin readback; never grants native write authority.
+    """
+    try:
+        need(independently_authenticated is True and type(request) is dict
+             and request["request_sha256"]==digest({k:v for k,v in request.items() if k!="request_sha256"}),"post-owner-auth")
+        fields=("request_sha256","repository_id","setup_sha256","owner_id","run_id","pilot_job_id","target_ref","winner","rule_id","environment_id",
+                "ruleset_public_sha256","ruleset_updated_at","environment_sha256","environment_updated_at")
+        need(set(request)==set(fields)|{"grant_sha256","admission_sha256","observed_at","protection"}
+             and type(request["repository_id"]) is int and request["repository_id"]==REPO_ID and request["target_ref"]==REF
+             and oid(request["winner"]) and all(positive(request[k]) for k in ("owner_id","run_id","pilot_job_id","rule_id","environment_id","observed_at"))
+             and all(hex64(request[k]) for k in ("setup_sha256","grant_sha256","admission_sha256","ruleset_public_sha256","environment_sha256"))
+             and valid_utc(request["ruleset_updated_at"]) and valid_utc(request["environment_updated_at"])
+             and valid_protection(request["protection"],request,require_hidden=True),"post-owner-request-scope")
+        need(type(attestation) is dict and set(attestation)==set(fields)|{"checked_at","evidence_sha256","bypass_actors","admin_bypass_disabled"}
+             and all(type(attestation[k]) is type(request[k]) and attestation[k]==request[k] for k in fields)
+             and attestation["bypass_actors"]==[] and attestation["admin_bypass_disabled"] is True
+             and positive(attestation["checked_at"]) and request["observed_at"]<=attestation["checked_at"]
+             and hex64(attestation["evidence_sha256"]),"post-owner-binding")
+        return {"result":"POST_OWNER_OBSERVATION_PREVIEW","write_authority":False}
+    except (ValueError,TypeError,KeyError,RecursionError):
+        return {"result":"HOLD","write_authority":False}
+
+
 def execute_discovery(reader,s,admission,transport,one_use,verified_rejection,clock):
     """Exactly one owner-approved synthetic pair, no prior signer assertion.
     Observation of actual signer/error can be preserved, never authorizes release."""
@@ -438,14 +530,20 @@ def execute_discovery(reader,s,admission,transport,one_use,verified_rejection,cl
         w=wins[0];win=next(e for e in reqs if e["label"]==w["label"])
         read_before=fence.tick()
         need(max(r["observed_at"] for r,e in obs)<=read_before,"readback-pre-time")
-        final=final_observation(reader,s,win,w["oid"]);sig=final["signature"]
+        final=final_observation(reader,s,win,w["oid"],admission["protection"]);sig=final["signature"]
         after=fence.tick();need(read_before<=after and max(r["observed_at"] for r,e in obs)<=after,"post-time")
         other=next((r,e) for r,e in obs if r["label"]!=w["label"])
         # No pre-known signer: outcome is discovery, not an authorization
         # proof. Unknown/unsigned, generic error, or missing actor stays HOLD.
         exact=other[0]["outcome"]=="expected-head-rejection" and sig["valid"] is True and all(positive(sig[k]) for k in ("signer_id","author_id","committer_id"))
-        return {"result":"DISCOVERY_WITNESS_PREVIEW" if exact else "DISCOVERY_HOLD",
-                "write_authority":False,"signer":sig,"error":other[1],"winner":final}
+        hidden=(final["protection"]["rules"]["bypass_visibility"]!="job-observed-empty"
+                or final["protection"]["environment"]["admin_bypass_visibility"]!="job-observed-disabled")
+        # Hidden settings require independent authenticated post-owner readback;
+        # never certify full native CAS or live ledger from this probe alone.
+        return {"result":"DISCOVERY_WITNESS_PREVIEW" if exact and not hidden else "DISCOVERY_HOLD",
+                "write_authority":False,"signer":sig,"error":other[1],"winner":final,
+                "post_owner_attestation_required":hidden,
+                "post_owner_request":post_owner_request(s,admission,final,after) if hidden else None}
     except (ValueError,TypeError,KeyError,OSError,RecursionError,StopIteration,threading.BrokenBarrierError,concurrent.futures.TimeoutError):
         return hold
 
