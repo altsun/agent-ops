@@ -41,7 +41,7 @@ class Hold(ValueError):
 
 # Closed failure vocabulary. Never copy exception messages, provider fields,
 # or arbitrary child strings into the public receipt.
-WORKER_STAGES=frozenset(("WORKER_LOAD","WORKER_TRANSPORT","WORKER_OBSERVE","RECEIPT"))
+WORKER_STAGES=frozenset(("WORKER_LOAD","WORKER_TRANSPORT","WORKER_OBSERVE","WORKER_PAGE_TERMINAL","RECEIPT"))
 STAGES=WORKER_STAGES | frozenset(("INVOCATION","CONTEXT","TOKEN_FORMAT",
     "CHILD_START","CHILD_DEADLINE","CHILD_RESULT","CHILD_TERMINATION"))
 
@@ -293,6 +293,8 @@ def main(argv=None,env=None,stream=None):
         # Only the fixed supervisor can propagate a recognized worker stage.
         if argv==["--manual"] and stage=="CHILD_RESULT" and type(error) is DiagnosticHold:
             stage=error.stage
+        elif stage=="WORKER_OBSERVE" and type(error) is getattr(fixed,"TerminalPageHold",None):
+            stage="WORKER_PAGE_TERMINAL"
         print(json.dumps(hold_receipt(stage),sort_keys=True,separators=(",",":")))
         return 1
 

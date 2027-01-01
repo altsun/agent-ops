@@ -14,9 +14,9 @@ PLANNER = "scripts/plan-contributors-readme.py"
 BRIDGE = "verification/contributors-intent-bridge/bridge.py"
 CHECK = "verification/contributors-intent-bridge/check.py"
 OLD_PIN = "8194895770ef868412e240146bca7469f8f561d94ed215f62f4d17dbb85c6ca1"
-CURRENT_PIN = "c88308b54abb3e7c5215f3b8d43e2e8f9f907c949e801799fd837907b2dea9e2"
+CURRENT_PIN = "643751babdcaa4460ea35cd2c23d804d9336ca91489f86a7779d5cdb41be8824"
 OLD_BRIDGE = "5dec5eb6287fff7a8906fe6feee423560254ca1a08d914449e7d6bfdd5b308fd"
-CURRENT_BRIDGE = "1b734be56a33ccb48b3359d3982a9d29a3731784ed5fecf667441c03752da671"
+CURRENT_BRIDGE = "117c631c03f61acc8b5173abe5b5c60186c9288b2fb83ed6315f0cf261dbde3c"
 COMMON = {
     BRIDGE: OLD_BRIDGE,
     CHECK: "24f8419926a620c8866d61e0dec691327331b6313fe6eaea50f69b5cc05de0ae",

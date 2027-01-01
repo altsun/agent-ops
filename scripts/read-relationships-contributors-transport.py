@@ -2,7 +2,7 @@
 import ast
 import hashlib
 import re
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qsl, parse_qs, urlsplit
 
 REPO = "altsun/relationships"
 RID = 1234370048
@@ -12,6 +12,11 @@ OID = r"[0-9a-f]{40}"
 
 class Hold(ValueError):
     pass
+
+
+class TerminalPageHold(Hold):
+    """Fixed terminal evidence refusal, never provider text."""
+
 
 
 def need(ok, reason):
@@ -52,8 +57,49 @@ def closed_route(route):
     return True
 
 
+def prove_full_terminal(api, repo, identity, path, alternate, query, page, max_pages):
+    """One computed next-page witness; no provider Link is ever followed.
+
+    Only the REL closed-list family reaches it after all prior pinned Link
+    invariants and a full, no-next terminal page. Empty does not prove global
+    visibility; it corroborates the bounded observed census only.
+    """
+    try:
+        need(repo == REPO and type(identity) is int and identity == RID
+             and path == "/repos/" + REPO + "/pulls"
+             and alternate == "/repositories/" + str(RID) + "/pulls"
+             and type(page) is int and type(max_pages) is int
+             and 1 <= page < max_pages == 20
+             and query == {**CLOSED_QUERY, "per_page": "50", "page": str(page)},
+             "terminal_scope")
+        next_route = CLOSED_PREFIX + str(page + 1)
+        need(closed_route(next_route), "terminal_route")
+        values, link = api.request(next_route)
+        need(type(values) is list and len(values) == 0 and type(link) is str, "terminal_empty")
+        relations = set()
+        for item in link.split(",") if link else ():
+            match = re.fullmatch(r'\s*<([^<>]+)>; rel="([a-z]+)"\s*', item)
+            need(match is not None and match[2] in ("prev", "first", "last")
+                 and match[2] not in relations, "terminal_link")
+            relation = match[2]
+            url = urlsplit(match[1])
+            args = parse_qs(url.query, keep_blank_values=True, strict_parsing=True)
+            number = args.pop("page", [])
+            expected = 1 if relation == "first" else page
+            need(url.scheme == "https" and url.netloc == "api.github.com"
+                 and url.path in (path, alternate) and not url.fragment
+                 and args == {k: [v] for k, v in query.items() if k != "page"}
+                 and number == [str(expected)], "terminal_link")
+            relations.add(relation)
+        need(not relations or "prev" in relations, "terminal_link")
+    except Exception:
+        # The caller's bounded transport already enforces status, rate/time,
+        # framing and scope. Never accept partial, unverified, or failed reads.
+        raise TerminalPageHold("closed_terminal_unverified") from None
+
+
 def relationships_pages(ns, raw):
-    """Specialize only the existing exact pinned pager's three width literals.
+    """Specialize the exact pinned REL pager width and full-terminal witness.
 
     Keep the canonical pure namespace and source unchanged. A future pager
     revision must be explicitly reviewed; never infer a replacement from
@@ -78,9 +124,14 @@ def relationships_pages(ns, raw):
                      ('len(values) < 100', 'len(values) < 50')):
         need(source.count(old) == 1, "closed_pager_shape")
         source = source.replace(old, new, 1)
-    # All other pinned pager logic (including raw Link relations, terminal
-    # checks and page cap) executes unchanged in a separate pure namespace.
+    terminal = 'need(len(values) < 50, "full_terminal_page_unverified")'
+    need(source.count(terminal) == 1, "closed_pager_shape")
+    source = source.replace(terminal, 'if len(values) == 50:\n                '
+                           'prove_full_terminal(api, repo, identity, path, alternate, query, page, MAX_PAGES)', 1)
+    # All prior Link relations and page bounds execute unchanged, including
+    # the no-next/last consistency check before the added witness.
     specialized = dict(ns)
+    specialized["prove_full_terminal"] = prove_full_terminal
     exec(compile(source, "<fixed Relationships closed pager>", "exec"), specialized)
     closed, original = specialized["pages"], ns["pages"]
 
