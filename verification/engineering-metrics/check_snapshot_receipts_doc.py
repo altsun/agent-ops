@@ -1,8 +1,8 @@
 """Docs-only scope/link/label check for the PR snapshot vs Actions receipt note."""
 
-from pathlib import Path
 import re
 import sys
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 NOTE = ROOT / "docs" / "pr-snapshots-vs-actions-receipts.md"
