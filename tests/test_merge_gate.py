@@ -367,3 +367,13 @@ def test_local_profile_schema_validates() -> None:
     schema_path = ROOT / "merge-gate" / "schemas" / "local-profile.v1.schema.json"
     schema = json.loads(schema_path.read_text())
     jsonschema.validate(local, schema)
+
+
+def test_runner_imports_and_check_conclusions() -> None:
+    import run
+
+    assert run.CONCLUSION == {
+        "ELIGIBLE": "success",
+        "HOLD": "action_required",
+        "BLOCK": "failure",
+    }

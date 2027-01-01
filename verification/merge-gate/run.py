@@ -13,7 +13,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from decision import BLOCK, ELIGIBLE, HOLD, evaluate
+from decision import ALLOW, BLOCK, HOLD, evaluate
 from github_collector import (
     EvidenceInvalid,
     EvidenceUnavailable,
@@ -23,7 +23,7 @@ from github_collector import (
 )
 
 SHA = re.compile(r"^[0-9a-f]{40}$")
-CONCLUSION = {ELIGIBLE: "success", HOLD: "action_required", BLOCK: "failure"}
+CONCLUSION = {ALLOW: "success", HOLD: "action_required", BLOCK: "failure"}
 
 
 def _is_text(value: Any) -> bool:
@@ -275,7 +275,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  {reason['code']}: {reason['message']}")
 
     if args.preflight:
-        return 0 if result == ELIGIBLE else (2 if result == HOLD else 1)
+        return 0 if result == ALLOW else (2 if result == HOLD else 1)
 
     try:
         client.post_json(
