@@ -46,5 +46,7 @@ def test_exact_v10_registration_and_frozen_historical_proof():
     assert receipt["native"]["max_inert_read_calls"] == 32
     assert receipt["portable_actual_shell"] is True
     assert receipt["portable_env_controls"] == 4
+    assert receipt["bash_identity_controls"] == 20
+    assert receipt["bash_identity_mutants"] == 3
     assert receipt["actual_hosted"] is False
     assert receipt["write_authority"] is False

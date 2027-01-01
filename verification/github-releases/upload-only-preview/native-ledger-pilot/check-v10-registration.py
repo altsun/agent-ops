@@ -6,7 +6,8 @@ import importlib.util
 import io
 import json
 import os
-from pathlib import Path
+import re
+from pathlib import Path, PureWindowsPath
 import shlex
 import shutil
 import subprocess
@@ -70,7 +71,7 @@ def load(name,file):
     return module
 
 def minimal_env():
-    e={}
+    e={"LC_ALL":"C","LANG":"C"}
     if os.name=="nt":
         for k in ("SystemRoot","ProgramFiles"):
             need(k in os.environ,"missing Windows system metadata")
@@ -81,6 +82,83 @@ def checked_command(argv,env):
     p=subprocess.run(argv,env=env,timeout=15,capture_output=True)
     need(p.returncode==0,"trusted command failed")
     return p.stdout.decode("utf-8","strict").strip()
+
+def bash_identity(version,witness,windows,expected_paths):
+    """Version label is not installation identity; bind actual runtime too."""
+    rows=version.splitlines()
+    need(bool(rows),"Bash version missing")
+    banner=re.fullmatch(r"GNU bash, version ([0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,4}\([1-9][0-9]{0,3}\)-release) \(([a-z0-9_]+(?:-[a-z0-9_]+){2,3})\)",rows[0],flags=re.ASCII)
+    need(banner is not None and len(witness)==(9 if windows else 5),"Bash version format")
+    need(tuple(witness[:2])==banner.groups(),"Bash builtin version/machine mismatch")
+    machine,ostype,system=witness[1:4]
+    if windows:
+        # Compile-time target labels vary; actual MSYS/MinGW runtime and
+        # mapped binaries from the selected Git installation are independent
+        # requirements. A Cygwin target label is not a Cygwin runtime grant.
+        need(re.fullmatch(r"(?:x86_64|aarch64)-[a-z0-9_]+-(?:msys|cygwin|mingw32)",machine,flags=re.ASCII) is not None
+             and ostype in ("msys","cygwin","mingw32","mingw64"),"Windows Bash target")
+        need(re.fullmatch(r"(?:MSYS|MINGW64|UCRT64|CLANGARM64)_NT-[0-9]+\.[0-9]+(?:-[0-9]+)?",system,flags=re.ASCII) is not None,"Git MSYS runtime identity")
+        mapped=tuple(PureWindowsPath(x) for x in witness[4:])
+        expected=tuple(PureWindowsPath(x) for x in expected_paths)
+        need(len(expected)==5 and all(x.is_absolute() and ".." not in x.parts for x in mapped)
+             and mapped[0] in (expected[0],expected[1]) and mapped[1:]==expected[1:],"Git runtime path mapping")
+    else:
+        need(re.fullmatch(r"(?:x86_64|aarch64)-[a-z0-9_]+-linux-(?:gnu|musl)",machine,flags=re.ASCII) is not None
+             and ostype in ("linux-gnu","linux-musl") and system=="Linux","OS Bash runtime identity")
+        need(tuple(witness[4:])==tuple(expected_paths),"OS Bash path mapping")
+
+def bash_identity_controls():
+    root="C:/Program Files/Git/usr/bin/"
+    paths=(root+"bash.exe",root+"bash.exe",root+"msys-2.0.dll",root+"uname.exe",root+"cygpath.exe")
+    wrapper=("C:/Program Files/Git/bin/bash.exe",*paths[1:])
+    # One actual native local banner, two explicitly synthetic alternative
+    # GNU Windows build target labels; hosted banner not printed.
+    old="GNU bash, version 5.2.26(1)-release (x86_64-pc-msys)"
+    v="GNU bash, version 5.3.20(1)-release (x86_64-pc-cygwin)"
+    mingw="GNU bash, version 5.3.20(1)-release (x86_64-w64-mingw32)"
+    a=("5.2.26(1)-release","x86_64-pc-msys","msys","MINGW64_NT-10.0-26300",*paths)
+    b=("5.3.20(1)-release","x86_64-pc-cygwin","cygwin","MSYS_NT-10.0-26100",*paths)
+    c=("5.3.20(1)-release","x86_64-w64-mingw32","mingw32","MINGW64_NT-10.0-26100",*paths)
+    linux="GNU bash, version 5.1.16(1)-release (x86_64-pc-linux-gnu)"
+    l=("5.1.16(1)-release","x86_64-pc-linux-gnu","linux-gnu","Linux","/usr/bin/bash")
+    controls=0
+    for banner,witness,windows,expected in ((old,a,True,paths),(v,b,True,paths),(mingw,c,True,wrapper),(mingw,(*c[:4],*wrapper),True,wrapper),(linux,l,False,("/usr/bin/bash",))):
+        bash_identity(banner,witness,windows,expected);controls+=1
+    need("msys" not in v.lower() and "msys" not in mingw.lower(),"old banner false rejection witnesses")
+    for banner,witness,windows,expected in (
+        ("BusyBox ash, version 5.3.20",b,True,paths),
+        ("GNU bash, version 5.3.20",b,True,paths),
+        ("GNU bash, version 5.03.20(1)-release (x86_64-pc-cygwin)",b,True,paths),
+        (v,("5.3.19(1)-release",*b[1:]),True,paths),
+        (v,(b[0],"x86_64-pc-msys",*b[2:]),True,paths),
+        (v,(*b[:3],"CYGWIN_NT-10.0-26100",*paths),True,paths),
+        (v,(*b[:3],"Linux",*paths),True,paths),
+        (v,(*b[:4],"C:/cygwin64/bin/bash.exe",*paths[1:]),True,paths),
+        (v,(*b[:4],"C:/Program Files/Git/bin/other.exe",*paths[1:]),True,wrapper),
+        (v,(*b[:4],*paths[:2],"C:/other/msys-2.0.dll",*paths[3:]),True,paths),
+        (v,(*b[:4],*paths[:3]),True,paths),
+        (v,(*b[:2],"linux-gnu",*b[3:]),True,paths),
+        (linux,l,True,paths),
+        (linux,(*l[:4],"/tmp/bash"),False,("/usr/bin/bash",)),
+        (old,a,False,("/usr/bin/bash",))):
+        try:bash_identity(banner,witness,windows,expected)
+        except ValueError:controls+=1;continue
+        raise RuntimeError("invalid Bash identity escaped")
+    source=Path(__file__).read_text(encoding="utf-8")
+    variants=(
+        ('need(tuple(witness[:2])==banner.groups(),"Bash builtin version/machine mismatch")','pass',
+         (v,("5.3.19(1)-release",*b[1:]),True,paths)),
+        ('need(re.fullmatch(r"(?:MSYS|MINGW64|UCRT64|CLANGARM64)_NT-[0-9]+\\.[0-9]+(?:-[0-9]+)?",system,flags=re.ASCII) is not None,"Git MSYS runtime identity")','pass',
+         (v,(*b[:3],"CYGWIN_NT-10.0-26100",*paths),True,paths)),
+        ('and mapped[0] in (expected[0],expected[1]) and mapped[1:]==expected[1:],"Git runtime path mapping")','and True,"Git runtime path mapping")',
+         (v,(*b[:4],"C:/cygwin64/bin/bash.exe",*paths[1:]),True,paths)))
+    mutants=0
+    for before,after,args in variants:
+        need(source.count(before)==2 if before.startswith("need(tuple") or before.startswith("and mapped") else source.count(before)==1,"identity mutant anchor")
+        ns={"__name__":"inert_identity_mutant","__file__":str(Path(__file__))}
+        exec(compile(source.replace(before,after,1),str(Path(__file__)),"exec"),ns)
+        ns["bash_identity"](*args);mutants+=1
+    return controls,mutants
 
 class PortableShell:
     """Actual selected Git Bash or OS Bash; exact current Python executable.
@@ -113,7 +191,17 @@ class PortableShell:
             self.env["PATH"]="/usr/local/bin:/usr/bin:/bin"
         self.bash=str(bash)
         version=checked_command([self.bash,"--version"],self.env)
-        need(version.startswith("GNU bash, version ") and ("msys" in version.lower() if os.name=="nt" else True),"Bash identity")
+        if os.name=="nt":
+            names=("bash.exe","msys-2.0.dll","uname.exe","cygpath.exe")
+            runtime=tuple((install/"usr/bin"/name).resolve(strict=True) for name in names)
+            need(all(path.is_file() and path.is_relative_to(install) for path in runtime),"Git runtime files outside selected installation")
+            command='printf "%s\\n" "$BASH_VERSION" "$MACHTYPE" "$OSTYPE"; /usr/bin/uname -s; /usr/bin/cygpath -am "$BASH"; /usr/bin/cygpath -am /usr/bin/bash.exe; /usr/bin/cygpath -am /usr/bin/msys-2.0.dll; /usr/bin/cygpath -am /usr/bin/uname.exe; /usr/bin/cygpath -am /usr/bin/cygpath.exe'
+            expected=(str(bash),*map(str,runtime))
+        else:
+            command='printf "%s\\n" "$BASH_VERSION" "$MACHTYPE" "$OSTYPE"; /usr/bin/uname -s; /usr/bin/readlink -f "$BASH"'
+            expected=(str(bash),)
+        witness=checked_command([self.bash,"--noprofile","--norc","-c",command],self.env).splitlines()
+        bash_identity(version,witness,os.name=="nt",expected)
         py=Path(sys.executable).resolve(strict=True)
         need(py.is_file() and "\n" not in py.as_posix() and "\r" not in py.as_posix(),"Python identity")
         # Shell command name is intentionally python3 in the reviewed workflow.
@@ -198,6 +286,7 @@ def checked_result(fn):
 
 def main():
     for name,want in {**V10,**HISTORICAL}.items():pinned(name,want)
+    identity_controls,identity_mutants=bash_identity_controls()
     # Verify every exact source byte before importing any candidate module.
     sys.path.insert(0,str(HERE))
     projection=load("registered_native_projection","expiring_native_projection.py")
@@ -258,6 +347,6 @@ def main():
         need((n["actual_controls"],n["inline_shell_controls"],n["source_mutants"],n["literal_native_pair"],n["max_inert_read_calls"])==(76,9,6,2,32),"portable native proof")
     print(json.dumps({"registration_exact":True,"historical_sha256":OLD_HASH,"current_sha256":NEW_HASH,
         "registration_mutants":mutants,"source_pin_controls":2,"source_pin_mutants":1,"historical":old,"pure":a,"integrated":i,"native":n,
-        "portable_actual_shell":True,"portable_env_controls":portable_env_controls,"actual_hosted":False,"write_authority":False},sort_keys=True))
+        "bash_identity_controls":identity_controls,"bash_identity_mutants":identity_mutants,"portable_actual_shell":True,"portable_env_controls":portable_env_controls,"actual_hosted":False,"write_authority":False},sort_keys=True))
 
 if __name__=="__main__":main()

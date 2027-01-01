@@ -158,3 +158,72 @@ dispatch and actual run/attempt/artifact owner digest approval,
 free-capacity observation and authenticated pre/post protection
 evidence are still required, with no retries on failure/uncertain ACK.
 No tag/draft/upload/publish/deploy or production/paid action.
+
+## Hosted Windows portability correction (PR #257)
+
+Exact prior signed HEAD `eea695eb34cee1e8197eb5fa00b094639f67e378`,
+tree `45c4f332d58d72f09b46d2cb9c7a0be2ef39c300`.
+Actual hosted ordinary Windows job
+[164404369057](https://github.com/altsun/agent-ops/actions/runs/53091660195/job/164404369057)
+failed at the registration wrapper with `ValueError: Bash identity`.
+The rest of that pytest invocation passed 867 tests, 17 skipped,
+3 deselected; initial four other ordinary jobs and CodeQL were green.
+The log identifies `windows-2025-vs2026` image
+[win25-vs2026/20261213.340](https://github.com/actions/runner-images/releases/tag/win25-vs2026%2F20261213.340)
+and checkout Git version `2.56.1.windows.2`. The actual raw Bash banner
+was not logged. Do not invent the exact changed banner or claim the
+failure was proven to be a particular build target. The failed
+implementation specifically required the GNU banner prefix **and**
+the substring `msys` somewhere in its output.
+[Official Git for Windows release v2.56.1.windows.2](https://github.com/git-for-windows/git/releases/tag/v2.56.1.windows.2)
+documents bundled Bash 5.3.20 and the Git for Windows MSYS2 runtime
+based on Cygwin 3.6.12; the [official MSYS2/MINGW distinction](https://github.com/git-for-windows/git-for-windows.github.io/blob/main/content/the-difference-between-mingw-and-msys2.md)
+explains the separate native Git and POSIX compatibility layer. The
+compile-time label in a version banner is not authenticated installed
+runtime identity. No runner package or binary was downloaded.
+
+The narrow correction preserves Git installation discovery, Git core
+path, exact historical Bash and actual child interpreter witness.
+It sets C locale for the child and requires a strict GNU release
+version/target format matching that same shell's builtin
+`BASH_VERSION` and `MACHTYPE`. Windows selection independently
+requires existing bundled Bash, MSYS runtime DLL, uname and cygpath
+files resolved within the actual selected Git installation, an actual
+MSYS/MINGW runtime uname (not standalone Cygwin/WSL/Linux), and exact
+same-install cygpath mappings for the running Bash (selected wrapper
+or its bundled underlying binary only), bundled Bash, runtime DLL,
+uname and cygpath. Linux requires exact OS Bash, a GNU Linux target,
+actual Linux uname and matching resolved running Bash path. Actual
+shell fixture execution and exact Python3 shim witness are unchanged.
+Do not use a banner substring to infer vendor identity, accept
+arbitrary Bash or bypass a missing runtime/path observation.
+This assumes the selected existing Git/OS installation is trusted;
+it is not a cryptographic vendor-binary attestation.
+
+Local actual native Git 2.45.2.windows.1 emitted Bash
+5.2.26(1)-release / x86_64-pc-msys, builtin agreement and
+MINGW64_NT-10.0-26300; actual cygpath identified its exact installed
+Git usr/bin Bash and MSYS runtime. Two alternative GNU Windows
+banner labels using documented release version 5.3.20 are explicitly
+**constructed regression witnesses**, not claimed actual hosted
+output. Old substring guard rejects those valid-format examples,
+new predicate admits only with independent compatible runtime and
+same-install mappings. Twenty literal identity controls (five
+valid, fifteen invalid) include malformed GNU format, nonrelease
+or mismatched version/machine, standalone Cygwin/Linux runtime,
+arbitrary/wrong install paths, missing runtime witness and wrong OS.
+Three actual source omission mutants expose version/machine,
+runtime identity and exact path mapping defects. The actual current
+and historical proof, shell/entry controls, previous reviewed V10
+source and workflow projection remain unchanged; only portable
+verifier, focused pytest receipt assertions and this evidence changed.
+
+Final local verification reruns the full registration checker
+normal/optimized in Windows and WSL, focused native pytest and
+existing exact Ruff. Actual CI rerun/Windows 2.56.1.windows.2
+acceptance remains unverified until separately approved ordinary
+CI on the corrected exact source. If a different actual hosted
+identity is not supported by these explicit runtime observations,
+HOLD rather than broadening detection or skipping the test.
+No dependency install, workflow source change, provider, activation,
+dispatch or other remote action is part of this portability patch.
