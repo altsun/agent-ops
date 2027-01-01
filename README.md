@@ -104,8 +104,14 @@ fixture device; `test:e2e` configures its isolated client automatically. A rando
 device needs its own matching registry entry and token (M3 provisioning gate).
 
 Credentials live in the OS keyring under service `agentops` with usernames
-`<device-id>:upload` and `<device-id>:report`. Set them interactively with
-`python -m keyring set agentops <device-id>:upload`, and similarly for report.
+`<device-id>:upload` and `<device-id>:report`. Use
+`uv run python scripts/local_registry.py` to generate missing machine tokens
+and emit a hash-only registry. The script records nonsecret generated-token
+provenance in the same trusted keyring (service `agentops-provisioning-v1`).
+Existing operational tokens are still read normally by the client; manual
+entry or a legacy token without matching generated provenance cannot be
+used to issue a new registry. Deliberate rotation/migration is documented in
+[Administration and recovery](docs/administration.md).
 `AGENTOPS_UPLOAD_TOKEN` / `AGENTOPS_REPORT_TOKEN` are explicit process-local
 overrides; no plaintext file fallback is enabled. Device upload tokens cannot
 read reports. `projects:register` additionally permits registering a new project.
