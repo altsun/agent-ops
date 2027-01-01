@@ -135,6 +135,20 @@ def _parse_event(path: Path | None) -> dict[str, Any]:
     return value
 
 
+def _pr_from_event(event: dict[str, Any]) -> int | None:
+    pr_value = event.get("pull_request")
+    if isinstance(pr_value, dict) and type(pr_value.get("number")) is int:
+        return int(pr_value["number"])
+    issue = event.get("issue")
+    if (
+        isinstance(issue, dict)
+        and isinstance(issue.get("pull_request"), dict)
+        and type(issue.get("number")) is int
+    ):
+        return int(issue["number"])
+    return None
+
+
 def _write_summary(wrapper: dict[str, Any]) -> None:
     target = os.environ.get("GITHUB_STEP_SUMMARY")
     if not target:
@@ -218,10 +232,8 @@ def main(argv: list[str] | None = None) -> int:
             pr, _, trigger_workflow_id = _resolve_trigger(
                 client, args.repo, trigger_run_id, profile
             )
-        if pr is None and isinstance(event.get("pull_request"), dict):
-            value = event["pull_request"].get("number")
-            if type(value) is int:
-                pr = value
+        if pr is None:
+            pr = _pr_from_event(event)
         if pr is None:
             raise EvidenceUnavailable("no pull request was identified")
         if profile is None:

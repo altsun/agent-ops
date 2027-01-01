@@ -377,3 +377,6 @@ def test_runner_imports_and_check_conclusions() -> None:
         "HOLD": "action_required",
         "BLOCK": "failure",
     }
+    assert run._pr_from_event({"issue": {"number": 7, "pull_request": {}}}) == 7
+    assert run._pr_from_event({"issue": {"number": 7}}) is None
+    assert run._pr_from_event({"pull_request": {"number": 8}}) == 8
