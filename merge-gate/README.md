@@ -61,7 +61,7 @@ Only then does the trusted reusable workflow run the evaluator. Failure behavior
 depends on when the failure occurs:
 
 - **Before the in-progress publication** (resolve-job failure or cancellation,
-  checkout/runner failure before the resolver publishes, or GitHub API
+  runner failure before the resolver publishes, or GitHub API
   unavailability while creating the check): the bridge does not replace the
   previous check. A previous completed `success` on that HEAD can therefore
   remain the latest check until the next evaluation; that API availability

@@ -32,6 +32,11 @@ rollout. The bridge must also pass the trusted resolver's resolved `head-sha`
 to the reusable workflow. `consumer_check.py` accepts inline and block-style
 workflow lists but requires the complete set and the resolved `head-sha` input.
 
+`consumer_check.py` requires PyYAML (`pyyaml>=6,<7`, matching `pyproject.toml`
+in Agent Ops). A consumer that copies the offline checker from the canonical
+source must provide PyYAML in the environment that runs it; otherwise the
+checker fails at import before any profile or bridge checks execute.
+
 Public repositories must not add a `pull_request_target` trigger unless the
 owner has separately approved the repository Actions event policy. GitHub's
 default public policy rejects that event at workflow startup. The public

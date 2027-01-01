@@ -48,7 +48,10 @@ ruff check verification/merge-gate --ignore E501
 
 The formal checker uses no third-party dependency and produces a JSON receipt
 with the tested model counts. The unit suite requires the repository's normal
-pytest/jsonschema environment.
+pytest/jsonschema environment. `consumer_check.py` also requires PyYAML
+(`pyyaml>=6,<7`, as declared in `pyproject.toml`). A consumer copy synced from
+this canonical source must have PyYAML available in its checker environment;
+otherwise the checker fails at import before performing any checks.
 
 ## Real-interface acceptance
 
