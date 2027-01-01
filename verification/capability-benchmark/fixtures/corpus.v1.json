@@ -90,7 +90,7 @@
       "fixture_id": "tool-001",
       "category": "tool_call_description",
       "rubric": "json",
-      "prompt": "Synthetic tool description task: describe (do not execute) a typed call to tool sum_list with integer values 4 and 5. JSON keys: kind, tool, arguments.arguments.values.",
+      "prompt": "Synthetic tool description task: describe (do not execute) a typed call to tool sum_list with integer values 4 and 5. JSON keys: kind, tool, arguments.values.",
       "expected": {
         "kind": "tool_call_description",
         "tool": "sum_list",
@@ -101,7 +101,7 @@
           ]
         }
       },
-      "digest": "sha256:b32f592daf60d3de200a7e79939a9da09ce7a879bea0951ece6886a02e0ace59"
+      "digest": "sha256:c4a3b922730e20f84a207f471e1fe023fb44ac338d23b1481fad97f4f56dfc08"
     },
     {
       "fixture_id": "tool-002",

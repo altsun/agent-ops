@@ -52,6 +52,7 @@ VIOLATIONS = (
     "corpus_schema_unsupported",
     "responses_schema_unsupported",
     "document_too_large",
+    "document_not_serializable",
     "duplicate_fixture_id",
     "unknown_category",
     "unknown_rubric",
@@ -113,15 +114,29 @@ def _add(violations: list[str], code: str) -> None:
         violations.append(code)
 
 
+def corpus_version_ok(value: Any) -> bool:
+    return isinstance(value, str) and len(value) > 0
+
+
+def _bounded_canonical(document: Any) -> bytes | None:
+    try:
+        return _canonical(document)
+    except (RecursionError, ValueError, TypeError):
+        return None
+
+
 def verify_corpus(corpus: Any) -> list[str]:
     """Structural, digest and identity checks for a corpus document (closed reasons only)."""
     violations: list[str] = []
-    if len(_canonical(corpus)) > MAX_BYTES:
+    encoded = _bounded_canonical(corpus)
+    if encoded is None:
+        return ["document_not_serializable"]
+    if len(encoded) > MAX_BYTES:
         _add(violations, "document_too_large")
         return violations
     if not isinstance(corpus, dict) or corpus.get("schema") != CORPUS_SCHEMA:
         return ["corpus_schema_unsupported"]
-    if not isinstance(corpus.get("corpus_version"), str) or not _is_count(corpus.get("seed")):
+    if not corpus_version_ok(corpus.get("corpus_version")) or not _is_count(corpus.get("seed")):
         _add(violations, "corpus_schema_unsupported")
     tasks = corpus.get("tasks")
     if not isinstance(tasks, list) or not tasks:
@@ -160,7 +175,10 @@ def verify_corpus(corpus: Any) -> list[str]:
 def verify_responses(responses: Any, corpus: dict[str, Any]) -> list[str]:
     """Identity, shape and value-domain checks for a canned-response document."""
     violations: list[str] = []
-    if len(_canonical(responses)) > MAX_BYTES:
+    encoded = _bounded_canonical(responses)
+    if encoded is None:
+        return ["document_not_serializable"]
+    if len(encoded) > MAX_BYTES:
         _add(violations, "document_too_large")
         return violations
     if not isinstance(responses, dict) or responses.get("schema") != RESPONSES_SCHEMA:
@@ -230,12 +248,12 @@ def _score_output(rubric: str, output: Any, expected: Any) -> tuple[str, str]:
         return "INCORRECT", "exact_mismatch"
     try:
         parsed = _strict_json(output)
-    except (ValueError, TypeError):
+        if not isinstance(parsed, dict):
+            return "MALFORMED", "malformed_json"
+        if _canonical(parsed) == _canonical(expected):
+            return "CORRECT", "json_match"
+    except (ValueError, TypeError, RecursionError):
         return "MALFORMED", "malformed_json"
-    if not isinstance(parsed, dict):
-        return "MALFORMED", "malformed_json"
-    if _canonical(parsed) == _canonical(expected):
-        return "CORRECT", "json_match"
     return "INCORRECT", "json_mismatch"
 
 

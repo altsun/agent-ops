@@ -18,6 +18,7 @@
           "corpus_schema_unsupported",
           "responses_schema_unsupported",
           "document_too_large",
+          "document_not_serializable",
           "duplicate_fixture_id",
           "unknown_category",
           "unknown_rubric",

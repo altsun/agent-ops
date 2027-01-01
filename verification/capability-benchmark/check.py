@@ -134,6 +134,10 @@ def control_cases(
     bad_schema["schema"] = "capability-benchmark-corpus.v0"
     add_reject("corpus_schema_unsupported", bad_schema, responses, "corpus_schema_unsupported")
 
+    empty_version = copy.deepcopy(corpus)
+    empty_version["corpus_version"] = ""
+    add_reject("empty_corpus_version", empty_version, responses, "corpus_schema_unsupported")
+
     dup_attempt = copy.deepcopy(responses)
     extra = copy.deepcopy(dup_attempt["responses"][0])
     extra["fixture_id"] = "arith-002"
@@ -176,7 +180,18 @@ def control_cases(
     add_verdict("exact_whitespace_trim", "instr-001", "output", "  OK-7\n", "CORRECT")
     add_verdict("exact_leading_zero", "arith-001", "output", "042", "INCORRECT")
     add_verdict("json_type_strict", "trans-003", "output", '{"a":1.0,"b":2}', "INCORRECT")
-    add_verdict("exact_case_sensitive", "trans-002", "output", "3, 2, 1", "INCORRECT")
+    add_verdict("exact_case_sensitive", "instr-001", "output", "ok-7", "INCORRECT")
+    deep_output = '{"a":' + "[" * 10000 + "0" + "]" * 10000 + "}"
+    add_verdict("json_deep_nesting", "trans-003", "output", deep_output, "MALFORMED")
+    nested: list[Any] = []
+    cursor = nested
+    for _ in range(3000):
+        child: list[Any] = []
+        cursor.append(child)
+        cursor = child
+    deep_document = copy.deepcopy(responses)
+    deep_document["nested"] = nested
+    add_reject("document_not_serializable", corpus, deep_document, "document_not_serializable")
     return cases
 
 
@@ -284,8 +299,16 @@ def main() -> int:
          "if fixture_id in seen_fixtures:",
          "if False:"),
         ("malformed_becomes_incorrect",
-         "except (ValueError, TypeError):\n        return \"MALFORMED\", \"malformed_json\"",
-         "except (ValueError, TypeError):\n        return \"INCORRECT\", \"json_mismatch\""),
+         "except (ValueError, TypeError, RecursionError):\n"
+         "        return \"MALFORMED\", \"malformed_json\"",
+         "except (ValueError, TypeError, RecursionError):\n"
+         "        return \"INCORRECT\", \"json_mismatch\""),
+        ("empty_version_accepted",
+         "return isinstance(value, str) and len(value) > 0",
+         "return isinstance(value, str)"),
+        ("recursion_guard_removed",
+         "except (ValueError, TypeError, RecursionError):",
+         "except (ValueError, TypeError):"),
         ("duplicate_json_key_guard_disabled",
          "if len(set(keys)) != len(keys):\n            raise ValueError(\"duplicate key\")",
          "if False:\n            raise ValueError(\"duplicate key\")"),
@@ -299,11 +322,15 @@ def main() -> int:
             print("FAIL: mutant anchor missing:", name)
             return 1
         mutant = load_module(source.replace(old, new, 1), f"mutant_{name}")
-        fingerprint = json.dumps(
-            [mutant.score_run(corpus, responses, RUNNER),
-             [mutant.score_run(c, r, RUNNER) for _, c, r, _ in control_cases(corpus, responses)]],
-            sort_keys=True,
-        )
+        cases = control_cases(corpus, responses)
+        try:
+            fingerprint = json.dumps(
+                [mutant.score_run(corpus, responses, RUNNER),
+                 [mutant.score_run(c, r, RUNNER) for _, c, r, _ in cases]],
+                sort_keys=True,
+            )
+        except Exception:
+            fingerprint = "mutant raised"
         if fingerprint != base_fingerprint:
             killed += 1
         else:
