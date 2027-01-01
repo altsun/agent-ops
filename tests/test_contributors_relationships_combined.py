@@ -31,7 +31,9 @@ def test_relationships_combined_portable():
         # binding changes with the terminal-page and Phi read-only enrollment.
         expected = {
             **evidence["portable_result"],
-            "candidate_source_digest": "d8551d0e7f203169caff0d8821838af95ccb5baa3c7f7806eed4c94edf95cd33",
+            "candidate_source_digest": (
+                "d8551d0e7f203169caff0d8821838af95ccb5baa3c7f7806eed4c94edf95cd33"
+            ),
         }
         assert observed == expected
         assert observed["FP"] == observed["FN"] == 0
