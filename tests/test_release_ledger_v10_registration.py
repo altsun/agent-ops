@@ -1,0 +1,50 @@
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+CHECK = (
+    ROOT
+    / "verification/github-releases/upload-only-preview/native-ledger-pilot"
+    / "check-v10-registration.py"
+)
+
+
+def test_exact_v10_registration_and_frozen_historical_proof():
+    result = subprocess.run(
+        [sys.executable, "-I", "-B", str(CHECK)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=240,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stderr == ""
+    receipt = json.loads(result.stdout)
+    assert receipt["registration_exact"] is True
+    assert receipt["historical_sha256"] == (
+        "5eb5260467ada3d1d77f46dfce2ad06687442bd3d1f9b2247f18617919d6f16a"
+    )
+    assert receipt["current_sha256"] == (
+        "07fd72c87b6365fde3d62844689e0d2a781653625edc1ddf0ad7dc64e5ab30b5"
+    )
+    assert receipt["registration_mutants"] == 7
+    assert receipt["source_pin_controls"] == 2
+    assert receipt["source_pin_mutants"] == 1
+    assert receipt["historical"]["actual_shell_controls"] == 14
+    assert receipt["historical"]["FP"] == receipt["historical"]["FN"] == 0
+    assert receipt["pure"]["worlds"] == 1792
+    assert receipt["pure"]["FP"] == receipt["pure"]["FN"] == 0
+    assert receipt["integrated"]["actual_shell_controls"] == 30
+    assert receipt["integrated"]["FP"] == receipt["integrated"]["FN"] == 0
+    assert receipt["native"]["actual_controls"] == 76
+    assert receipt["native"]["inline_shell_controls"] == 9
+    assert receipt["native"]["source_mutants"] == 6
+    assert receipt["native"]["literal_native_pair"] == 2
+    assert receipt["native"]["max_inert_read_calls"] == 32
+    assert receipt["portable_actual_shell"] is True
+    assert receipt["portable_env_controls"] == 4
+    assert receipt["actual_hosted"] is False
+    assert receipt["write_authority"] is False
