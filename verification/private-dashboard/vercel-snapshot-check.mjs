@@ -83,7 +83,8 @@ let ambientFetches=0;
 globalThis.fetch=()=>{ambientFetches++;throw Error("ambient network used");};
 try {
   stage(root);
-  assert.deepEqual(readdirSync(root).sort(),["api","public","site","snapshot-site","vercel.json"]);
+  assert.deepEqual(readdirSync(root).sort(),["api","history","public","site","snapshot-site","vercel.json"]);
+  assert.deepEqual(readdirSync(join(root,"history")).sort(),["archive.mjs","boundary.mjs","page.mjs","read.mjs"]);
   assert.deepEqual(readdirSync(join(root,"site")).sort(),["view.mjs","window.mjs"]);
   assert.deepEqual(readdirSync(join(root,"api")),["dashboard.mjs"]);
   assert.deepEqual(readdirSync(join(root,"snapshot-site")).sort(),["entry.mjs","read.mjs","snapshot.mjs","vercel.mjs"]);
@@ -166,7 +167,7 @@ try {
     await assert.rejects(check(mutated),assert.AssertionError);
   }
   assert.equal(ambientFetches,0);
-  console.log("Dashboard snapshot:",counts,"; 26 wire/freshness classes, 8 rejected mutants; rollover/timeout and exact nine-file stage pass.");
+  console.log("Dashboard snapshot:",counts,"; 26 wire/freshness classes, 8 rejected mutants; rollover/timeout and exact thirteen-file stage pass.");
 } finally {
   globalThis.fetch=realFetch;
   rmSync(scratch,{recursive:true,force:true});

@@ -1,6 +1,7 @@
 // Vercel Authentication / All Deployments is required for both request paths.
 // No app/browser-supplied credential, provider, network or storage is wired here.
 import { admitSnapshot } from "./snapshot.mjs";
+import { serveHistoryPage } from "../history/page.mjs";
 import { fail, filter, html, render } from "../site/view.mjs";
 
 function fixture(now, month) {
@@ -30,8 +31,9 @@ async function readFrom(loader) {
 // A future server-only, IAM-bound adapter can provide this zero-input loader.
 // It must enforce the 64 KiB bound while receiving, never follow redirects, and
 // observe the supplied signal. Request metadata is never passed to the loader.
-export function createHandler({loadSnapshot,clock=()=>new Date()} = {}) {
+export function createHandler({loadSnapshot,clock=()=>new Date(),history} = {}) {
   return async request => {
+    if(history!==undefined)return serveHistoryPage(request,history,loadSnapshot,readFrom,clock);
     if (request.method !== "GET") return fail(405);
     try {
       const url=new URL(request.url);
