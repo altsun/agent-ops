@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import jsonschema
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 GATE_DIR = ROOT / "verification" / "merge-gate"
@@ -380,3 +381,21 @@ def test_runner_imports_and_check_conclusions() -> None:
     assert run._pr_from_event({"issue": {"number": 7, "pull_request": {}}}) == 7
     assert run._pr_from_event({"issue": {"number": 7}}) is None
     assert run._pr_from_event({"pull_request": {"number": 8}}) == 8
+
+
+def test_bridge_resolves_review_comments_and_serializes_by_head() -> None:
+    trigger = yaml.safe_load(
+        (ROOT / ".github" / "workflows" / "merge-gate-trigger.yml").read_text()
+    )
+    events = trigger.get(True, trigger.get("on"))
+    assert {"workflow_run", "pull_request_target", "issue_comment"} <= set(events)
+    assert "resolve" in trigger["jobs"]
+    gate = trigger["jobs"]["quality-gate"]
+    assert gate["needs"] == "resolve"
+    assert "needs.resolve.outputs.head_sha" in gate["concurrency"]["group"]
+    reusable = yaml.safe_load(
+        (ROOT / ".github" / "workflows" / "merge-gate.yml").read_text()
+    )
+    permissions = reusable["jobs"]["evaluate"]["permissions"]
+    assert permissions["issues"] == "read"
+    assert permissions["checks"] == "write"
