@@ -43,7 +43,9 @@ branch. It runs after a required workflow completes
 `pull_request_target`, including `ready_for_review` and
 `converted_to_draft`. It also re-evaluates on pull-request
 `issue_comment` create/edit/delete events so adding, editing or removing the
-required review attestation cannot leave a stale successful check behind. It
+required review attestation cannot leave a stale successful check behind.
+Issue-comment triggers are limited to OWNER, MEMBER and COLLABORATOR
+associations; untrusted commenters cannot drive the gate. It
 never checks out or executes pull-request code or artifacts. It calls
 `.github/workflows/merge-gate.yml` at the pinned Agent Ops SHA, which checks out
 only the trusted canonical policy and evaluator.
