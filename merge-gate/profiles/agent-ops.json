@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "repository": "altsun/agent-ops",
+  "base_branch": "main",
+  "enforcement_mode": "WORKFLOW_READY",
+  "gate_check_name": "agent-ops / quality-gate",
+  "required_workflows": [
+    {
+      "id": "agent-ops-checks",
+      "workflow_id": 410977185,
+      "name": "checks",
+      "path": ".github/workflows/ci.yml",
+      "file_sha256": "1161528b252654d4755e9ae1cdc477eff0ffaff10ecd9df51b575ca360d5ccf3",
+      "required_jobs": [
+        "client (ubuntu-latest)",
+        "client (windows-latest)",
+        "api-database",
+        "node-windows"
+      ]
+    }
+  ],
+  "required_review": {
+    "enabled": true,
+    "allowed_associations": ["OWNER", "MEMBER", "COLLABORATOR"],
+    "allow_same_account_reviewer": true
+  },
+  "advisory_workflows": [
+    {"workflow_id": 461111931, "name": "Dashboard benchmark (PR only)", "path": ".github/workflows/dashboard-load-pr.yml"},
+    {"workflow_id": 458357623, "name": "OSV dependency report (advisory)", "path": ".github/workflows/osv-dependency-report.yml"},
+    {"workflow_id": 461039134, "name": "OSV PyPI main report (advisory)", "path": ".github/workflows/osv-pypi-main.yml"},
+    {"workflow_id": 475608426, "name": "CodeQL", "path": "dynamic/github-code-scanning/codeql"}
+  ],
+  "local_profile": {
+    "path": ".github/merge-gate/profile.v1.json",
+    "required": true
+  }
+}

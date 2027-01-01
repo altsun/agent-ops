@@ -1,0 +1,51 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "repository", "pr", "head_sha", "base_sha", "event",
+    "draft", "decision", "reasons", "requirements", "advisory", "limitations"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "repository": {"type": "string", "pattern": "^altsun/[A-Za-z0-9_.-]+$"},
+    "pr": {"type": "integer", "minimum": 1},
+    "head_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "base_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "event": {"type": "string", "minLength": 1},
+    "draft": {"type": "boolean"},
+    "decision": {"enum": ["ELIGIBLE", "HOLD", "BLOCK"]},
+    "reasons": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["code", "message"],
+        "properties": {
+          "code": {"type": "string", "minLength": 1},
+          "requirement_id": {"type": ["string", "null"]},
+          "message": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    "requirements": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "kind", "status"],
+        "properties": {
+          "id": {},
+          "kind": {"type": "string"},
+          "status": {"type": "string"},
+          "reason": {"type": ["string", "null"]},
+          "workflow": {"type": "object"},
+          "run": {"type": "object"},
+          "jobs": {"type": "array"},
+          "records": {"type": "array"},
+          "justification": {"type": "string"}
+        }
+      }
+    },
+    "advisory": {"type": "array"},
+    "limitations": {"type": "array", "items": {"type": "string", "minLength": 1}}
+  }
+}

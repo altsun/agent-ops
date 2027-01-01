@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "repository": "altsun/agent-ops",
+  "required_jobs": [
+    {"workflow_path": ".github/workflows/ci.yml", "name": "client (ubuntu-latest)"},
+    {"workflow_path": ".github/workflows/ci.yml", "name": "client (windows-latest)"},
+    {"workflow_path": ".github/workflows/ci.yml", "name": "api-database"},
+    {"workflow_path": ".github/workflows/ci.yml", "name": "node-windows"}
+  ],
+  "test_commands": [
+    "uv sync --locked --no-cache --require-build-hashes",
+    "uv run --locked --no-sync ruff check src tests",
+    "uv run --locked --no-sync mypy",
+    "uv run --locked --no-sync pytest -m \"not e2e\"",
+    "npm ci",
+    "npm run verify:node-types",
+    "npm test",
+    "npm run build",
+    "npm run test:e2e"
+  ],
+  "coverage": null,
+  "notes": "Canonical repository profile for Agent Ops. CI keeps Linux and Windows regression, database, TypeScript and Python verification; the path/opt-in OSV image fixture stays advisory."
+}

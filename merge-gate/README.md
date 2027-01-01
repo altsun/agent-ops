@@ -1,0 +1,160 @@
+# Agent Ops Merge Gate
+
+This directory is the canonical, version-controlled source for the fail-closed
+GitHub merge gate. It is intentionally a **workflow-ready** implementation, not
+a claim that server-side branch rules have already been activated. Live
+administrative activation is a separate owner-approved step described in
+[`native/ACTIVATION.md`](native/ACTIVATION.md).
+
+## Decision contract
+
+The gate's final decision is `ELIGIBLE`, `HOLD` or `BLOCK`.
+
+| Requirement status | Decision contribution |
+| --- | --- |
+| `SUCCESS` | eligible |
+| `JUSTIFIED_NOT_APPLICABLE` | eligible only with an explicit non-empty justification |
+| `FAILURE`, `CANCELLED`, `TIMED_OUT`, `REQUIRED_SKIPPED`, `INVALID_EVIDENCE` | BLOCK |
+| `MISSING`, `PENDING`, `QUEUED`, `NEUTRAL`, `STALE`, `UNKNOWN`, `MISSING_REQUIRED_REVIEW` | HOLD |
+
+Any blocking mandatory requirement produces `BLOCK`; otherwise any holding
+mandatory requirement produces `HOLD`; only an all-eligible non-empty inventory
+produces `ELIGIBLE`. Advisory checks never satisfy a mandatory requirement and
+never replace one. A missing mandatory check is not a pass.
+
+## Architecture
+
+The implementation is a hybrid distribution architecture:
+
+- **Agent Ops owns** the canonical policy, JSON schemas, pure reference
+  evaluator, network collector, reusable workflow, public repository profiles,
+  drift auditor, native activation templates and the formal verification suite.
+- **Public consumers own** their local additive profile, test commands and
+  coverage statements, and a bridge workflow pinned to a full merged Agent Ops
+  commit SHA.
+- **Private consumers own** a private canonical profile in their own repository
+  (`.github/merge-gate/canonical-profile.v1.json`) plus their local additive
+  profile. No private repository name, job list or test inventory is placed in
+  this public canonical repository.
+
+The trusted producer is a bridge workflow on the consumer's protected default
+branch. It runs after a required workflow completes
+(`workflow_run: completed`) and on pull-request lifecycle events through
+`pull_request_target`, including `ready_for_review` and
+`converted_to_draft`. It also re-evaluates on pull-request
+`issue_comment` create/edit/delete events so adding, editing or removing the
+required review attestation cannot leave a stale successful check behind.
+Issue-comment triggers are limited to OWNER, MEMBER and COLLABORATOR
+associations; untrusted commenters cannot drive the gate. It
+never checks out or executes pull-request code or artifacts. It calls
+`.github/workflows/merge-gate.yml` at the pinned Agent Ops SHA, which checks out
+only the trusted canonical policy and evaluator.
+
+The bridge first resolves the event's PR HEAD in a read-only job and immediately
+publishes an `in_progress` `agent-ops / quality-gate` check on that exact HEAD.
+Only then does the trusted reusable workflow collect evidence. Collection,
+evidence and policy-consistency errors after that publication produce a
+terminal HOLD/BLOCK on the same resolved head. Early failures before the
+in-progress publication, cancellation and checkout/runner failure leave the
+new in-progress check pending (which still blocks a required check); they do
+not restore the old success. If GitHub's API is unavailable before even the
+in-progress check can be created, no client-side design can revoke the previous
+check; that availability window is an explicit limitation of the GitHub check
+API.
+
+The evaluator:
+
+1. resolves the open pull request from GitHub metadata;
+2. reads the canonical profile and the consumer's additive profile from the
+   trusted base revision;
+3. reads Actions runs and job metadata for the exact required workflow IDs;
+4. verifies the workflow file content digest, repository, PR, event, HEAD SHA,
+   run identity and required job names;
+5. selects the latest run attempt deterministically and rejects ambiguous
+   duplicates;
+6. reads structured reviewer attestations and binds repository, PR, HEAD SHA,
+   reviewer, GitHub commenter association and verdict;
+7. evaluates the pure decision function and publishes a completed
+   `agent-ops / quality-gate` check run on the PR HEAD (`success` for ELIGIBLE,
+   `action_required` for HOLD, `failure` for BLOCK).
+
+The configuration is in [`policy.v1.json`](policy.v1.json), schemas in
+[`schemas/`](schemas/), and public profiles in [`profiles/`](profiles/).
+
+## Why not simply trust the check name?
+
+A required check name alone is not evidence. The evaluator deliberately does
+not treat the presence of an arbitrary green check, `always()`, a workflow
+conclusion or a PR-authored file as proof. It verifies the expected workflow
+ID/path, required job names, exact revision and the trusted workflow file
+digest. It validates expected jobs against GitHub's observed job records and
+rejects partial matrix completion.
+
+## Security assumptions and limits
+
+- The bridge on the protected default branch and the pinned Agent Ops commit
+  are trusted. A pull request cannot alter the base branch bridge before merge.
+- GitHub Actions, GitHub's REST API and the job metadata they report are in the
+  trusted computing base. The model check does not prove the GitHub service or
+  a runner executed a command correctly.
+- Review-marker comments from commenters outside the profile's allowed
+  associations are ignored; malformed or stale attestations from trusted
+  associations fail closed.
+- The reusable workflow and its checkout action are pinned by full SHA. Fork
+  pull requests receive no secrets and no privileged context in the gate.
+- `review-gate` is a governance attestation. The gate binds the recorded
+  reviewer and verdict to the exact PR HEAD, but the current single-account
+  setup cannot cryptographically prove that a comment came from an independent
+  person. The distinct reviewer run and its model are recorded on the PR.
+- The expected integration is the GitHub Actions application (integration ID
+  `15368`). A workflow with `checks: write` can emit a same-app check name.
+  Native activation must therefore be assessed with this producer-identity
+  limitation in mind; native protection is not claimed as stronger than it is.
+- Evaluation is bound to the event's resolved PR head. If the PR advances, the
+  older event only posts to the older head and a synchronize/readiness/workflow
+  event for the new head owns the new head's decision.
+- `merge_group` execution is not enabled for this rollout. The reusable
+  workflow targets `pull_request` evidence; a repository that enables a merge
+  queue needs a separately tested bridge/evidence contract before activation.
+- Private repositories whose GitHub plan returns HTTP 403 for rulesets cannot
+  use native enforcement. Their fallback is **AGENT_ENFORCED**, not equivalent
+  to server-side enforcement: the agent must run the canonical preflight and
+  refuse a merge unless the exact HEAD decision is ELIGIBLE.
+
+## Consumer ownership
+
+The local profile is additive only. It may add required jobs to a canonical
+workflow and records repository-specific commands and coverage, but removing a
+canonical job or introducing an unknown workflow is rejected. The canonical
+workflow file digest is the trust anchor for the commands that actually ran.
+For public consumers, Agent Ops owns the canonical profile. For private
+consumers, the canonical profile is kept private and read from the trusted base
+revision.
+
+See [`CONSUMER-CONTRACT.md`](CONSUMER-CONTRACT.md) for the integration contract,
+[`ADR-0001-hybrid-merge-gate.md`](ADR-0001-hybrid-merge-gate.md) for the design
+decision and [`ROLLBACK.md`](ROLLBACK.md) for recovery.
+
+## Verification and operational commands
+
+```sh
+# Pure decision tests and schema checks
+python -m pytest tests/test_merge_gate.py -q
+
+# Bounded exhaustive model check, independent oracle and mutation suite
+python -B verification/merge-gate/formal/check.py --mutations
+
+# Agent-side preflight (refuses anything except ELIGIBLE)
+GH_TOKEN="$(gh auth token)" python verification/merge-gate/preflight.py \
+  --repo altsun/agent-ops --pr 123 --output /tmp/merge-gate-report.json
+
+# Read-only drift audit; writes only the requested local report
+GH_TOKEN="$(gh auth token)" python verification/merge-gate/drift_audit.py \
+  --output /tmp/merge-gate-drift.json
+```
+
+The gate is fail-closed on malformed, missing, stale, ambiguous or unavailable
+evidence. The evaluator job publishes the decision check and exits successfully
+when evaluation itself completed; consumers must read the published decision,
+not the bridge job's process exit code. Preflight returns non-zero for HOLD and
+BLOCK.

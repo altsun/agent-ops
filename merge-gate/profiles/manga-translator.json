@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "repository": "altsun/manga-translator",
+  "base_branch": "fork-main",
+  "enforcement_mode": "WORKFLOW_READY",
+  "gate_check_name": "agent-ops / quality-gate",
+  "required_workflows": [
+    {
+      "id": "manga-linux-ci",
+      "workflow_id": 452272213,
+      "name": "CI",
+      "path": ".github/workflows/ci.yml",
+      "file_sha256": "1096576ad5ca7091528459c6397ebfba2ec768e7763df4bd6a81fbffee5270ed",
+      "required_jobs": ["Unit, verification, and static build"]
+    },
+    {
+      "id": "manga-windows-ci",
+      "workflow_id": 465186990,
+      "name": "Windows CI",
+      "path": ".github/workflows/windows-ci.yml",
+      "file_sha256": "730a65d2ab48d662fc5e23c4ad30e0b2c9b672e049c09e5da2fa4c5babf33346",
+      "required_jobs": ["Windows unit, verification, and static build"]
+    }
+  ],
+  "required_review": {
+    "enabled": true,
+    "allowed_associations": ["OWNER", "MEMBER", "COLLABORATOR"],
+    "allow_same_account_reviewer": true
+  },
+  "advisory_workflows": [
+    {"workflow_id": 475515830, "name": "OSV npm dependency report (advisory)", "path": ".github/workflows/osv-dependency-report.yml"}
+  ],
+  "local_profile": {
+    "path": ".github/merge-gate/profile.v1.json",
+    "required": true
+  }
+}
