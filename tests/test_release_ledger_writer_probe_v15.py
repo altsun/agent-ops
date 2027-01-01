@@ -91,3 +91,20 @@ def test_v15_stdlib_native_runtime_projection():
     )
     assert result.returncode == 0, result.stderr
     assert "V15 STDLIB PASS" in result.stdout
+
+def test_v15_portable_private_shell_fixture():
+    root = Path(__file__).resolve().parents[1]
+    checker = (
+        root / "verification/github-releases/upload-only-preview/native-ledger-pilot"
+        / "check-v15-portable-shell.py"
+    )
+    result = subprocess.run(
+        [sys.executable, "-I", "-B", str(checker)],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "V15 PORTABLE SHELL PASS" in result.stdout

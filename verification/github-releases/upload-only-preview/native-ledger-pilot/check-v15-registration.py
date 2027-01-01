@@ -114,6 +114,7 @@ def current():
     for name,want in manifest.items():pinned(name,want)
     sys.path.insert(0,str(HERE))
     import check  # historical fixture environment, not actual no-site runtime
+    from v15_shell_fixture import PortableV15Shell
     import writer_projection_v15 as projection
     import diagnostic_precheck_v14 as old
     import writer_precheck_v15 as new
@@ -141,6 +142,7 @@ def current():
     # first inline gates. Not merely a wrong source/hash control.
     with tempfile.TemporaryDirectory() as td:
         root=Path(td);q,g,_=integration.setup(root);now=int(time.time())
+        shell=PortableV15Shell(root/"portable-v15-registration-shell")
         s=dict(old.SCOPE,workflow_sha=g["setup"]["workflow_sha"],workflow_blob=NEW,issued_at=now-10,expires_at=now+300,
                allow_hidden_bypass_probe=True,owner_public_raw=old.OWNER_PUBLIC,
                ruleset_semantic_public_sha256=old.digest(old.semantic_public(old.OWNER_PUBLIC)),
@@ -158,7 +160,7 @@ def current():
             if phase=="prepare":
                 e["LEDGER_DUAL_DIAGNOSTIC_B64"]=encoded
                 need(old.decide(e,now)["kind"]==old.KIND,"nonvacuous old grant")
-            integration.t.prior.run_native_shell(d["jobs"][phase]["steps"][0]["run"],e,f,False)
+            shell.run_shell(d["jobs"][phase]["steps"][0]["run"],e,f,False)
             shells+=1
         # Actual new live-source equivalent path is positive only with exact
         # synthetic source/retained grant; native mode still not executed here.

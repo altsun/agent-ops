@@ -464,3 +464,48 @@ Use -O for optimized lanes and prior core/integration/native checks.
 Actual CI/CodeQL and independent review of exact registration candidate
 are separate; one future conditional dispatch plus exact owner
 environment approval requires fresh explicit scope including storage.
+## #265 Windows CI portable shell fixture correction only
+
+Actual hosted ordinary Windows run 53121530781 job 164497678307:
+test_v15_inactive_workflow_integration_preview and
+test_v15_exact_registration_projection failed before executing shell
+because the historical V10 helper check-expiring-integration.py:103
+requires an exact workstation-specific Python3 executable alias.
+877 other tests passed. This is a real portable fixture failure,
+not evidence of a runtime authorization defect, and prior failed CI
+is not accepted or waived.
+
+New V15-only v15_shell_fixture.py reuses the existing pinned V10
+registration PortableShell (source SHA
+41ef17deec18fbb0c44ac1548fb2bc5faefc2d1e61e2a2c60739061a0ab7f070),
+which already exercises actual selected Git for Windows/OS Bash
+identity and a fixture-private deterministic shell alias to exact
+running sys.executable, confirmed by actual interpreter witness.
+No existing MSI alias, package acquisition, global environment or
+historical verifier edit. The original workstation alias refusal
+check-expiring-integration.py SHA
+4a708f970a1beaac0cd107afe507e67f36c92948557dc8a9345f4780b5c248cc
+remains byte-identical. Both V15 callers now use the exact actual
+shell step bytes through the portable helper, not a skipped or
+rewritten shell. New fixture additionally verifies shell resolution
+to the private alias, exact deterministic bytes, regular link-count
+one path, fresh root, same running interpreter, exact child PATH and
+closed synthetic env, no token or shell startup injection. No
+relaxation of previous test expectations.
+
+Run check-v15-portable-shell.py normal/-O: independent literal private
+source/actual no-site Python identity, clean root (no alias present
+in that root), harmless wrong alias rejected before invocation,
+existing root and PATH/BASH_ENV/ENV/PYTHONPATH/PYTHONHOME rejected,
+actual hardlink denied, actual symlink denied on WSL; Windows
+unprivileged symlink creation unavailable, clearly not claimed passed.
+Actual harmless wrong alias executes only when the exact-byte guard
+is omitted in a synthetic source mutant; independent witness shows
+nonvacuity. Native Windows 4 positives/9 negatives/1 actual killed
+mutant, WSL 4 positives/10 negatives/1 killed mutant. No credential,
+provider or production source access. All actual native runtime,
+workflow bytes, source pin closure and historical evidence unchanged;
+registered source SHA remains
+fb740152652315b1b963dc6cc48577cfd160f4763d545562b48ac118c6d6511f.
+No activation/dispatch/release or role claim. Hosted CI rerun requires
+owner separate approval of exact corrected descendant.

@@ -16,6 +16,7 @@ import yaml
 HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE))
 import writer_projection_v15 as projection
+from v15_shell_fixture import PortableV15Shell
 import writer_precheck_v15 as pre
 import writer_probe_v15 as core
 import writer_probe_entry_v15 as entry
@@ -100,30 +101,31 @@ def main():
     # Real generated first shell step using prior exact Git Bash/WSL harness.
     with tempfile.TemporaryDirectory() as td:
         root=Path(td);q,g,_=setup(root);now=int(time.time())
+        shell=PortableV15Shell(root/"portable-v15-shell")
         g["setup"].update(issued_at=now-10,expires_at=now+300)
         g["operator"]["checked_at"]=now-5;t.reseal(g)
         for phase in ("prepare","pilot"):
             script=d["jobs"][phase]["steps"][0]["run"]
             f=root/(phase+"-output");f.write_bytes(b"")
             e=env(q,g,phase,now);e.update(GITHUB_OUTPUT=str(f),RUNNER_TEMP=str(root))
-            _,r=t.prior.run_native_shell(script,e,f,True)
+            _,r=shell.run_shell(script,e,f,True)
             need(r==pre.decide(phase,e,r["checked_at"]),"literal shell receipt");shells+=1
             for key,val in (("GITHUB_ACTOR_ID","1"),("GITHUB_TRIGGERING_ACTOR","other"),("GITHUB_REF","refs/heads/x"),
                             ("GITHUB_RUN_ATTEMPT","2"),("GITHUB_SHA","9"*40),("RUNNER_DEBUG","1")):
-                f.write_bytes(b"");t.prior.run_native_shell(script,dict(e,**{key:val}),f,False);shells+=1
+                f.write_bytes(b"");shell.run_shell(script,dict(e,**{key:val}),f,False);shells+=1
             for mode in ("old","role","expired"):
                 bad=copy.deepcopy(g)
                 if mode=="old":bad["kind"]="ledger-expiring-run-v10"
                 if mode=="role":bad["setup"]["actual_writer_token_scope"]="VERIFIED"
                 if mode=="expired":bad["setup"]["expires_at"]=now
                 t.reseal(bad);be=dict(e,LEDGER_CONDITIONAL_SETUP_B64=base64.b64encode(t.canon(bad)).decode("ascii"))
-                f.write_bytes(b"");t.prior.run_native_shell(script,be,f,False);shells+=1
+                f.write_bytes(b"");shell.run_shell(script,be,f,False);shells+=1
             # Real unverified-role guard omission accepts otherwise sealed negative.
             bad=copy.deepcopy(g);bad["setup"]["actual_writer_token_scope"]="VERIFIED";t.reseal(bad)
             be=dict(e,LEDGER_CONDITIONAL_SETUP_B64=base64.b64encode(t.canon(bad)).decode("ascii"))
             anchor='s["actual_writer_token_scope"] == "UNKNOWN"'
             need(script.count(anchor)==1,"shell mutation anchor")
-            f.write_bytes(b"");t.prior.run_native_shell(script.replace(anchor,"True",1),be,f,True);shells+=1;mutants+=1
+            f.write_bytes(b"");shell.run_shell(script.replace(anchor,"True",1),be,f,True);shells+=1;mutants+=1
     # Real phase integration, no actual token lookup, explicit inert native
     # factories and exact generated source bytes only.
     with tempfile.TemporaryDirectory() as td:
