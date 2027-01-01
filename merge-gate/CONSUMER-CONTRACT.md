@@ -21,7 +21,8 @@ with:
 
 Never use a branch, tag, short SHA or mutable reference. The bridge must not
 check out pull-request code, use secrets, or grant write permissions beyond
-`contents: read`, `actions: read`, `checks: write` and `pull-requests: read`.
+`contents: read`, `actions: read`, `checks: write`, `issues: read` and
+`pull-requests: read`.
 
 The canonical profile records the expected workflow ID, path, SHA-256 of the
 workflow file and every mandatory job display name. For a matrix job, list every

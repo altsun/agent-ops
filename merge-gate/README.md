@@ -41,9 +41,12 @@ The trusted producer is a bridge workflow on the consumer's protected default
 branch. It runs after a required workflow completes
 (`workflow_run: completed`) and on pull-request lifecycle events through
 `pull_request_target`, including `ready_for_review` and
-`converted_to_draft`. It never checks out or executes pull-request code or
-artifacts. It calls `.github/workflows/merge-gate.yml` at the pinned Agent Ops
-SHA, which checks out only the trusted canonical policy and evaluator.
+`converted_to_draft`. It also re-evaluates on pull-request
+`issue_comment` create/edit/delete events so adding, editing or removing the
+required review attestation cannot leave a stale successful check behind. It
+never checks out or executes pull-request code or artifacts. It calls
+`.github/workflows/merge-gate.yml` at the pinned Agent Ops SHA, which checks out
+only the trusted canonical policy and evaluator.
 
 The evaluator:
 
