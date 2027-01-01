@@ -124,7 +124,7 @@ try {
     ["read",'redirect:"error"','redirect:"follow"',allowed,"snapshot",conditions[0]],
     ["read",'response.redirected || ','',allowed,"snapshot",conditions[3]],
     ["read",'response.url!==endpoint || ','',allowed,"snapshot",conditions[4]],
-    ["web",'env.AGENT_OPS_VERCEL_SNAPSHOT_READ_TOKEN','env.AGENT_OPS_VERCEL_REPORT_TOKEN',allowed,"snapshot",conditions[0]],
+    ["web",'credential:env.AGENT_OPS_VERCEL_SNAPSHOT_READ_TOKEN','credential:env.AGENT_OPS_VERCEL_REPORT_TOKEN',allowed,"snapshot",conditions[0]],
   ].entries()) {
     let altered;
     if(target==="read") {

@@ -1,0 +1,219 @@
+{
+  "browser": "159.0.8154.113",
+  "nativeSandbox": true,
+  "syntheticOnly": true,
+  "externalRequests": 0,
+  "screenshots": [
+    {
+      "file": "390-before-current.png",
+      "sha256": "878d761f4127e2ee749efe5d41de71b62c7dbb5995d532ecfebb39a2ea7396cb",
+      "bytes": 76885,
+      "viewport": [
+        390,
+        900
+      ],
+      "fixture": "before",
+      "url": "https://dashboard.fixture.example/"
+    },
+    {
+      "file": "390-before-2026-12-unavailable.png",
+      "sha256": "893966580c941a51804d75b30dbb0e8f406aa6e9f558e0ce169fc2ffa1f91b19",
+      "bytes": 4312,
+      "viewport": [
+        390,
+        900
+      ],
+      "fixture": "before",
+      "url": "https://dashboard.fixture.example/?month=2026-12"
+    },
+    {
+      "file": "390-before-2026-11-unavailable.png",
+      "sha256": "893966580c941a51804d75b30dbb0e8f406aa6e9f558e0ce169fc2ffa1f91b19",
+      "bytes": 4312,
+      "viewport": [
+        390,
+        900
+      ],
+      "fixture": "before",
+      "url": "https://dashboard.fixture.example/?month=2026-11"
+    },
+    {
+      "file": "390-after-current.png",
+      "sha256": "7b25f5c9e5580a8c9102ce9d985ab159fad15d35aa92433da1798f1e4af5d4f4",
+      "bytes": 79150,
+      "viewport": [
+        390,
+        900
+      ],
+      "fixture": "afterFull",
+      "url": "https://dashboard.fixture.example/"
+    },
+    {
+      "file": "390-after-2026-12-archive.png",
+      "sha256": "b753edaf130adbcbc6be2db3e6d5d9835740cabbb3501a335a8181bf9436211d",
+      "bytes": 86723,
+      "viewport": [
+        390,
+        900
+      ],
+      "fixture": "afterFull",
+      "url": "https://dashboard.fixture.example/?month=2026-12"
+    },
+    {
+      "file": "390-after-2026-11-missing.png",
+      "sha256": "02f6ea821b5cd79593ee3a3c99a9734e4d0d0325c1980b8d993a97e0774a3754",
+      "bytes": 49827,
+      "viewport": [
+        390,
+        900
+      ],
+      "fixture": "afterFull",
+      "url": "https://dashboard.fixture.example/?month=2026-11"
+    },
+    {
+      "file": "390-after-2026-12-zero.png",
+      "sha256": "e2dc5deb68d5e0aa9d1fcd647e41712183e649195b9002df800f2e91b0e10ee8",
+      "bytes": 77853,
+      "viewport": [
+        390,
+        900
+      ],
+      "fixture": "afterZero",
+      "url": "https://dashboard.fixture.example/?month=2026-12"
+    },
+    {
+      "file": "390-after-2026-12-corrupt.png",
+      "sha256": "69f2e74f4061100ff74a98acc4bd308ed1f5f4310c41aa7080a83159cd62b689",
+      "bytes": 49845,
+      "viewport": [
+        390,
+        900
+      ],
+      "fixture": "afterCorrupt",
+      "url": "https://dashboard.fixture.example/?month=2026-12"
+    },
+    {
+      "file": "1280-before-current.png",
+      "sha256": "81fbe0aae8d57dafd9fbbe2f9b95c7c99a607511dc4649b7d01fa73149856707",
+      "bytes": 129363,
+      "viewport": [
+        1280,
+        900
+      ],
+      "fixture": "before",
+      "url": "https://dashboard.fixture.example/"
+    },
+    {
+      "file": "1280-before-2026-12-unavailable.png",
+      "sha256": "6f2a2e54100ff899fdc0e52f188c6c3f9a4d44008e3c234bf844a0b4045996da",
+      "bytes": 6694,
+      "viewport": [
+        1280,
+        900
+      ],
+      "fixture": "before",
+      "url": "https://dashboard.fixture.example/?month=2026-12"
+    },
+    {
+      "file": "1280-before-2026-11-unavailable.png",
+      "sha256": "6f2a2e54100ff899fdc0e52f188c6c3f9a4d44008e3c234bf844a0b4045996da",
+      "bytes": 6694,
+      "viewport": [
+        1280,
+        900
+      ],
+      "fixture": "before",
+      "url": "https://dashboard.fixture.example/?month=2026-11"
+    },
+    {
+      "file": "1280-after-current.png",
+      "sha256": "373a59be9cb4690a56e22b74cca61d7e275c6f7872be8b9a7503b91f5d98d446",
+      "bytes": 132114,
+      "viewport": [
+        1280,
+        900
+      ],
+      "fixture": "afterFull",
+      "url": "https://dashboard.fixture.example/"
+    },
+    {
+      "file": "1280-after-2026-12-archive.png",
+      "sha256": "84f07108c765849e9e208144685b11fbb7c38e29f32d89db97e6e5095192a35e",
+      "bytes": 139754,
+      "viewport": [
+        1280,
+        900
+      ],
+      "fixture": "afterFull",
+      "url": "https://dashboard.fixture.example/?month=2026-12"
+    },
+    {
+      "file": "1280-after-2026-11-missing.png",
+      "sha256": "ee3077fa696e722bc1b6765aaa9ac5c4fa5b186675ab1c7dad60ff1132667632",
+      "bytes": 97147,
+      "viewport": [
+        1280,
+        900
+      ],
+      "fixture": "afterFull",
+      "url": "https://dashboard.fixture.example/?month=2026-11"
+    },
+    {
+      "file": "1280-after-2026-12-zero.png",
+      "sha256": "8add1d3086c93a4fd917130aa70e5e69d15a1b1e0afd0b2ab69c510b58435a74",
+      "bytes": 131244,
+      "viewport": [
+        1280,
+        900
+      ],
+      "fixture": "afterZero",
+      "url": "https://dashboard.fixture.example/?month=2026-12"
+    },
+    {
+      "file": "1280-after-2026-12-corrupt.png",
+      "sha256": "614da7840a4eddb0a0c763fc5caf58a1b5127a17dbd05ddc7283448ece2c6214",
+      "bytes": 97171,
+      "viewport": [
+        1280,
+        900
+      ],
+      "fixture": "afterCorrupt",
+      "url": "https://dashboard.fixture.example/?month=2026-12"
+    }
+  ],
+  "beforeSource": "72307a778d6a8ced24e54c5d8439ebde41fb0de0",
+  "candidateRevision": "uncommitted-staged-source; retain immutable SHA256 file manifest separately",
+  "locale": "vi-VN",
+  "theme": "dark",
+  "viewportHeight": 900,
+  "before_file_sha256": {
+    "services/dashboard/site/view.mjs": "433c2fc06bebfb8c74636e4b1079579cc55d64bfb0543339d2a898f29c82e2ce",
+    "services/dashboard/site/window.mjs": "91d0740a8728894d101daca1185257dba55bba124d7b3e54dca328239df6d564",
+    "services/dashboard/snapshot-site/entry.mjs": "4db71820a3907dbc86d9b0d268f9b54e28c0a80da9e5b0fe2bb1fe2e09b65733",
+    "services/dashboard/snapshot-site/read.mjs": "3e15512e42069b91a0501b8d346225f26c5b20f60c1993a20de4db7b3c3e0e0e",
+    "services/dashboard/snapshot-site/snapshot.mjs": "597274c531d5435d0ae278a90c65c46c860c88b2d85a907bccfb6477d15d78c9",
+    "services/dashboard/snapshot-site/stage.mjs": "cf788c42ae34df3fa93af51c36f655176d8f4496091ef877b50da60fe00aadac",
+    "services/dashboard/snapshot-site/vercel.mjs": "ec2a405f11a3a0787a44483cbd96a274c49e1632b2cd465ae441767ede8ebb4e"
+  },
+  "after_file_sha256": {
+    "services/dashboard/history/archive.mjs": "6e991f643b1ca9f29b9f08b25ba15948afffe2ec559cdcd0e0c875890ab4c990",
+    "services/dashboard/history/boundary.mjs": "5be94d19319cfd4ea357e6845b69cae06cb3e146fbcc87ae92016820a945e0a9",
+    "services/dashboard/history/page.mjs": "312467bb36394d895fc6e65cd202561eb950d4fdd8e23b545cee7062814fe037",
+    "services/dashboard/history/read.mjs": "ecc2a59faaff04cfca71919e16e08559d6ffdfd695763c8f425736832d6418e8",
+    "services/dashboard/history/source.mjs": "fc8d739088f6f0939c52117cad0b0ec29e5b7b57ec67b0775f7f3d14b3aa57ff",
+    "services/dashboard/history/store.mjs": "33557b0952805f58fd5f929971fa8dba5fe4621828e4ab409d3c1c6f6d3aab43",
+    "services/dashboard/site/view.mjs": "3c1f866c0fb12bf1d7941cb23fd41097ec323b7d3af19bab5004df08ab1b55f0",
+    "services/dashboard/site/window.mjs": "91d0740a8728894d101daca1185257dba55bba124d7b3e54dca328239df6d564",
+    "services/dashboard/snapshot-site/entry.mjs": "b800f383173ac82fcf283700a73411154112b92a2f4b4a52283814ff4ce6f32c",
+    "services/dashboard/snapshot-site/read.mjs": "3e15512e42069b91a0501b8d346225f26c5b20f60c1993a20de4db7b3c3e0e0e",
+    "services/dashboard/snapshot-site/snapshot.mjs": "597274c531d5435d0ae278a90c65c46c860c88b2d85a907bccfb6477d15d78c9",
+    "services/dashboard/snapshot-site/stage.mjs": "d5f61036855f53540123df92f009943c9730e73ac2bb40b44162cf453de27643",
+    "services/dashboard/snapshot-site/vercel.mjs": "94a5bf6e1d4a891f8631511288446605e7db56bf0b0538e9b25446167a60c75e",
+    "verification/private-dashboard/history-integration/browser-fixtures.mjs": "a5c2010c7145543a67f9680d23c83b45fcb7108f639b4384c0df5197344b8b9e",
+    "verification/private-dashboard/history-integration/browser.py": "1b603b20acf0a5dcf07166d5103959023175c954d4b1cc37b2483315481316ec",
+    "verification/private-dashboard/history-integration/fixtures.mjs": "d4eb21473fa0e90378a94cf966237dcacab7e8d9e8675c3388337a79e8ab93b7"
+  },
+  "legacy_disabled_byte_parity": true,
+  "evidence_delivery": "Synthetic screenshots retained outside Git, exact hashes here. Attach immutable pairs to eventual PR before Ready/merge; no screenshot upload authorized in this offline preparation.",
+  "limits": "No page-network requests escaped route interceptor; no packet capture of unrelated browser background traffic. Native Chromium sandbox requested in fresh ephemeral context. Native iOS/browser auth/provider not run."
+}
