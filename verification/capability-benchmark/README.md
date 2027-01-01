@@ -14,7 +14,12 @@ to dispatch a request.
 
 - Inputs are the two JSON documents in `fixtures/`, read-only, bounded to 262,144 canonical
   bytes each and to nesting depth 32 (iterative check, no interpreter stack dependence).
-  Unknown keys are rejected where the schema pins an exact shape.
+  Unknown keys in either document, a task or a response record are rejected
+  (`unexpected_key`). Non-finite numbers in either document are rejected as
+  `document_not_serializable`, and JSON expected values must use strict JSON values.
+  Caller-supplied runner metadata must be exactly `{name, version, seed}` with
+  `name: canned-fixtures`, a non-empty string `version` and a non-negative integer
+  `seed`; any other shape is rejected with `invalid_runner`.
 - Outputs are canned strings. The scorer compares text; it never evaluates, imports or runs
   candidate output. `tool_call_description` tasks describe inert calls and carry no executor.
 - No network, credential lookup, filesystem discovery, logging sink, clock or random source
@@ -41,8 +46,11 @@ rejected with `corpus_digest_mismatch` instead of scoring.
 
 Each record has `fixture_id`, `attempt_id` (`^[a-z0-9][a-z0-9-]{0,31}$`), `status`
 (`ok`, `timeout`, `capacity`, `error`, `incomplete`), optional `output` (string),
-`latency_ms` (non-negative integer or null) and `tokens` (`{input, output}`, each a
-non-negative integer or null; `null` is UNKNOWN and is never coerced to zero).
+required `latency_ms` (non-negative integer or null) and required exact-shape
+`tokens` (`{input, output}` with both keys present; each a non-negative integer or
+null; `null` is UNKNOWN and is never coerced to zero). Missing, empty, partial or
+extra token shapes are rejected with `invalid_tokens`; unknown record keys are
+rejected with `unexpected_key`.
 
 Identity rules, each producing a closed rejection code:
 
@@ -99,26 +107,33 @@ Both commands are offline and read only the repository.
 - Non-vacuity: every verdict code, availability state and correctness state must occur in
   the shipped fixture results.
 - Schema: both the admitted and a rejected receipt must validate against Draft-07.
-- Controls (25): tampered digest, duplicate fixture id, unknown category/rubric, invalid
-  expected, oversized document, deeply nested document (`document_nesting_exceeded`),
-  unsupported schema, empty `corpus_version`, duplicate attempt id, second attempt for one
-  fixture, unknown fixture, invalid status, negative/float/bool tokens, negative latency,
-  duplicate JSON keys, non-object JSON, empty JSON output, deeply nested JSON output,
-  whitespace trim, leading zero, JSON type strictness, case sensitivity. Each asserts the
-  intended rejection code or verdict, not just a non-zero exit.
-- Mutations (13, compiled in memory from `benchmark.py` source): flipped comparison, removed
+- Controls (49): tampered digest, duplicate fixture id, unknown category/rubric, invalid
+  expected, non-string expected key, oversized document, deeply nested document
+  (`document_nesting_exceeded`), unsupported schema, empty `corpus_version`, duplicate
+  attempt id, second attempt for one fixture, unknown fixture, invalid status,
+  negative/float/bool tokens, empty/partial/extra/missing tokens, negative/missing latency,
+  unknown keys in corpus/task/responses/record, NaN/Infinity in corpus/expected/response
+  documents (including expected values with matching legacy digest), invalid runner
+  metadata (not an object, missing/empty/extra keys, wrong name/type, negative/bool seed)
+  plus a valid runner positive control, duplicate JSON keys, non-object JSON, empty JSON
+  output, deeply nested JSON output, whitespace trim, leading zero, JSON type strictness,
+  case sensitivity. Each asserts the intended rejection code, admission or verdict, not
+  just a non-zero exit.
+- Mutations (17, compiled in memory from `benchmark.py` source): flipped comparison, removed
   trim, capacity/timeout reported as AVAILABLE, disabled digest check, missing result as
   INCORRECT, unknown token coerced to zero, disabled duplicate detection, malformed mapped
   to INCORRECT, disabled duplicate-key guard, empty version accepted, recursion guard
-  removed, nesting guard disabled. Every mutant must change the observed result.
+  removed, nesting guard disabled, runner validation disabled, non-finite serialization
+  allowed, unknown corpus key guard disabled, token shape guard disabled. Every mutant must
+  change the observed result.
 - `fixture-metadata.json` marks every fixture, checker and test file as synthetic
   (`"synthetic": true`), outside the production envelope.
 
-## Observed results (2027-01-01, Windows, Python 3.12.16, repository venv)
+## Observed results (2027-01-01, Windows, Python 3.12.0, repository venv)
 
-- `check.py`: PASS — 13 fixtures, 25 controls, 13/13 source mutants killed, deterministic
+- `check.py`: PASS — 13 fixtures, 49 controls, 17/17 source mutants killed, deterministic
   replay and schema verified.
-- `pytest tests/test_capability_benchmark.py`: 5 passed.
+- `pytest tests/test_capability_benchmark.py`: 8 passed.
 - Linux replay: NOT RUN in this session (stdlib-only code; the GitHub workflows run it).
 
 ## Limits

@@ -9,6 +9,7 @@ mutants are compiled in memory and must change the observed result (killed mutan
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import sys
 import types
@@ -76,6 +77,18 @@ def load_json(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def legacy_fixture_digest(task: dict[str, Any]) -> str:
+    """Digest under Python's default allow_nan serialization, for matching-digest controls."""
+    projection = {
+        key: task.get(key)
+        for key in ("fixture_id", "category", "rubric", "prompt", "expected")
+    }
+    encoded = json.dumps(
+        projection, ensure_ascii=True, sort_keys=True, separators=(",", ":")
+    ).encode("ascii")
+    return "sha256:" + hashlib.sha256(encoded).hexdigest()
+
+
 def table_of(receipt: dict[str, Any]) -> dict[str, tuple[Any, ...]]:
     return {
         row["fixture_id"]: (
@@ -92,19 +105,24 @@ def table_of(receipt: dict[str, Any]) -> dict[str, tuple[Any, ...]]:
 
 def control_cases(
     corpus: dict[str, Any], responses: dict[str, Any]
-) -> list[tuple[str, Any, Any, tuple[str, ...]]]:
-    """(name, corpus, responses, expected): expects a rejection code or a fixture verdict."""
-    cases: list[tuple[str, Any, Any, tuple[str, ...]]] = []
+) -> list[tuple[str, Any, Any, Any, tuple[str, ...]]]:
+    """(name, corpus, responses, runner, expected): rejection code, admission or verdict."""
+    cases: list[tuple[str, Any, Any, Any, tuple[str, ...]]] = []
 
-    def add_reject(name: str, c: Any, r: Any, code: str) -> None:
-        cases.append((name, c, r, ("reject", code)))
+    def add_reject(
+        name: str, c: Any, r: Any, code: str, runner: Any = RUNNER
+    ) -> None:
+        cases.append((name, c, r, runner, ("reject", code)))
 
     def add_verdict(name: str, response_fixture: str, key: str, value: Any, verdict: str) -> None:
         r = copy.deepcopy(responses)
         for record in r["responses"]:
             if record["fixture_id"] == response_fixture:
                 record[key] = value
-        cases.append((name, corpus, r, ("verdict", response_fixture, verdict)))
+        cases.append((name, corpus, r, RUNNER, ("verdict", response_fixture, verdict)))
+
+    def add_runner(name: str, runner: Any, expected: tuple[str, ...]) -> None:
+        cases.append((name, corpus, responses, runner, expected))
 
     tampered = copy.deepcopy(corpus)
     tampered["tasks"][0]["prompt"] = tampered["tasks"][0]["prompt"] + " (tampered)"
@@ -174,6 +192,101 @@ def control_cases(
     bad_latency["responses"][0]["latency_ms"] = -5
     add_reject("negative_latency", corpus, bad_latency, "invalid_latency")
 
+    missing_latency = copy.deepcopy(responses)
+    del missing_latency["responses"][0]["latency_ms"]
+    add_reject("missing_latency", corpus, missing_latency, "invalid_latency")
+
+    partial_tokens = copy.deepcopy(responses)
+    partial_tokens["responses"][0]["tokens"] = {"input": 12}
+    add_reject("partial_tokens", corpus, partial_tokens, "invalid_tokens")
+
+    empty_tokens = copy.deepcopy(responses)
+    empty_tokens["responses"][0]["tokens"] = {}
+    add_reject("empty_tokens", corpus, empty_tokens, "invalid_tokens")
+
+    extra_token_key = copy.deepcopy(responses)
+    extra_token_key["responses"][0]["tokens"]["cached"] = 1
+    add_reject("extra_token_key", corpus, extra_token_key, "invalid_tokens")
+
+    missing_tokens = copy.deepcopy(responses)
+    del missing_tokens["responses"][0]["tokens"]
+    add_reject("missing_tokens", corpus, missing_tokens, "invalid_tokens")
+
+    extra_corpus_key = copy.deepcopy(corpus)
+    extra_corpus_key["metadata"] = {"note": "unexpected"}
+    add_reject("corpus_unknown_key", extra_corpus_key, responses, "unexpected_key")
+
+    extra_task_key = copy.deepcopy(corpus)
+    extra_task_key["tasks"][0]["note"] = "unexpected"
+    add_reject("task_unknown_key", extra_task_key, responses, "unexpected_key")
+
+    extra_responses_key = copy.deepcopy(responses)
+    extra_responses_key["metadata"] = {"note": "unexpected"}
+    add_reject("responses_unknown_key", corpus, extra_responses_key, "unexpected_key")
+
+    extra_record_key = copy.deepcopy(responses)
+    extra_record_key["responses"][0]["note"] = "unexpected"
+    add_reject("record_unknown_key", corpus, extra_record_key, "unexpected_key")
+
+    non_string_expected_key = copy.deepcopy(corpus)
+    non_string_expected_key["tasks"][6]["expected"] = {1: "x"}
+    add_reject(
+        "non_string_expected_key", non_string_expected_key, responses, "invalid_expected"
+    )
+
+    nan_corpus = copy.deepcopy(corpus)
+    nan_corpus["tasks"][0]["prompt"] = float("nan")
+    add_reject("nan_in_corpus_document", nan_corpus, responses, "document_not_serializable")
+
+    nan_expected = copy.deepcopy(corpus)
+    nan_expected["tasks"][6]["expected"]["a"] = float("nan")
+    nan_expected["tasks"][6]["digest"] = legacy_fixture_digest(nan_expected["tasks"][6])
+    add_reject(
+        "nan_in_expected_matching_digest",
+        nan_expected,
+        responses,
+        "document_not_serializable",
+    )
+
+    inf_expected = copy.deepcopy(corpus)
+    inf_expected["tasks"][6]["expected"]["a"] = float("inf")
+    inf_expected["tasks"][6]["digest"] = legacy_fixture_digest(inf_expected["tasks"][6])
+    add_reject(
+        "infinity_in_expected_matching_digest",
+        inf_expected,
+        responses,
+        "document_not_serializable",
+    )
+
+    nan_responses = copy.deepcopy(responses)
+    nan_responses["responses"][0]["tokens"]["input"] = float("nan")
+    add_reject(
+        "nan_in_response_document", corpus, nan_responses, "document_not_serializable"
+    )
+
+    inf_responses = copy.deepcopy(responses)
+    inf_responses["responses"][0]["latency_ms"] = float("inf")
+    add_reject(
+        "infinity_in_response_document", corpus, inf_responses, "document_not_serializable"
+    )
+
+    add_runner("runner_valid", copy.deepcopy(RUNNER), ("admit",))
+    add_runner("runner_missing_version", {"name": "canned-fixtures", "seed": 27401},
+               ("reject", "invalid_runner"))
+    add_runner("runner_empty_version", {**RUNNER, "version": ""},
+               ("reject", "invalid_runner"))
+    add_runner("runner_extra_key", {**RUNNER, "url": "https://example.invalid"},
+               ("reject", "invalid_runner"))
+    add_runner("runner_wrong_name", {**RUNNER, "name": "live-model"},
+               ("reject", "invalid_runner"))
+    add_runner("runner_bool_seed", {**RUNNER, "seed": True},
+               ("reject", "invalid_runner"))
+    add_runner("runner_negative_seed", {**RUNNER, "seed": -1},
+               ("reject", "invalid_runner"))
+    add_runner("runner_wrong_type", {**RUNNER, "version": 100},
+               ("reject", "invalid_runner"))
+    add_runner("runner_not_object", ["canned-fixtures"], ("reject", "invalid_runner"))
+
     add_verdict("json_duplicate_keys", "tool-001", "output", '{"a":1,"a":2}', "MALFORMED")
     add_verdict("json_non_object", "tool-001", "output", "[1,2]", "MALFORMED")
     add_verdict("json_empty", "trans-003", "output", "", "MALFORMED")
@@ -199,10 +312,14 @@ def run_controls(
     module: types.ModuleType, corpus: dict[str, Any], responses: dict[str, Any]
 ) -> list[str]:
     failures: list[str] = []
-    for name, case_corpus, case_responses, expected in control_cases(corpus, responses):
-        receipt = module.score_run(case_corpus, case_responses, RUNNER)
+    for name, case_corpus, case_responses, case_runner, expected in control_cases(
+        corpus, responses
+    ):
+        receipt = module.score_run(case_corpus, case_responses, case_runner)
         if expected[0] == "reject":
             ok = (not receipt["admitted"]) and expected[1] in receipt["violations"]
+        elif expected[0] == "admit":
+            ok = receipt["admitted"] and receipt["runner"] == case_runner
         else:
             _, fixture_id, verdict = expected
             rows = {row["fixture_id"]: row["verdict"] for row in receipt["results"]}
@@ -247,10 +364,11 @@ def main() -> int:
     if errors:
         print("FAIL: receipt schema:", errors[0].message)
         return 1
-    rejected = module.rejected_receipt(["corpus_digest_mismatch"])
-    if list(validator.iter_errors(rejected)):
-        print("FAIL: rejected receipt schema")
-        return 1
+    for code in module.VIOLATIONS:
+        rejected = module.rejected_receipt([code])
+        if list(validator.iter_errors(rejected)):
+            print("FAIL: rejected receipt schema for violation:", code)
+            return 1
 
     seen_verdicts = {row["verdict"] for row in receipt["results"]}
     seen_availability = {row["availability"] for row in receipt["results"]}
@@ -273,7 +391,8 @@ def main() -> int:
 
     base_fingerprint = json.dumps(
         [module.score_run(corpus, responses, RUNNER),
-         [module.score_run(c, r, RUNNER) for _, c, r, _ in control_cases(corpus, responses)]],
+         [module.score_run(c, r, runner)
+          for _, c, r, runner, _ in control_cases(corpus, responses)]],
         sort_keys=True,
     )
     mutants = [
@@ -318,6 +437,18 @@ def main() -> int:
         ("timeout_reported_available",
          "\"NOT_SCORED_TIMEOUT\",\n        \"TIMEOUT\",",
          "\"NOT_SCORED_TIMEOUT\",\n        \"AVAILABLE\","),
+        ("runner_validation_disabled",
+         "    if not violations:\n        violations = verify_runner(runner)\n",
+         "    if False:\n        violations = verify_runner(runner)\n"),
+        ("non_finite_canonicalization_enabled",
+         "allow_nan=False",
+         "allow_nan=True"),
+        ("unknown_corpus_key_guard_disabled",
+         "if set(corpus) - CORPUS_FIELDS:\n        _add(violations, \"unexpected_key\")",
+         "if False:\n        _add(violations, \"unexpected_key\")"),
+        ("token_shape_guard_disabled",
+         "if not isinstance(tokens, dict) or set(tokens) != TOKEN_FIELDS:",
+         "if not isinstance(tokens, dict) or set(tokens) - {\"input\", \"output\"}:"),
     ]
     killed = 0
     for name, old, new in mutants:
@@ -329,7 +460,7 @@ def main() -> int:
         try:
             fingerprint = json.dumps(
                 [mutant.score_run(corpus, responses, RUNNER),
-                 [mutant.score_run(c, r, RUNNER) for _, c, r, _ in cases]],
+                 [mutant.score_run(c, r, runner) for _, c, r, runner, _ in cases]],
                 sort_keys=True,
             )
         except Exception:

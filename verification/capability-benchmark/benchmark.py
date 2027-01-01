@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from typing import Any
 
@@ -23,6 +24,12 @@ MAX_DEPTH = 32
 
 CATEGORIES = ("arithmetic", "data_transform", "instruction_compliance", "tool_call_description")
 RUBRICS = ("exact", "json")
+RUNNER_FIELDS = frozenset({"name", "version", "seed"})
+CORPUS_FIELDS = frozenset({"schema", "corpus_version", "seed", "tasks"})
+TASK_FIELDS = frozenset({"fixture_id", "category", "rubric", "prompt", "expected", "digest"})
+RESPONSES_FIELDS = frozenset({"schema", "responses"})
+RECORD_FIELDS = frozenset({"fixture_id", "attempt_id", "status", "output", "latency_ms", "tokens"})
+TOKEN_FIELDS = frozenset({"input", "output"})
 STATUSES = ("ok", "timeout", "capacity", "error", "incomplete")
 
 VERDICTS = (
@@ -55,6 +62,8 @@ VIOLATIONS = (
     "document_too_large",
     "document_not_serializable",
     "document_nesting_exceeded",
+    "unexpected_key",
+    "invalid_runner",
     "duplicate_fixture_id",
     "unknown_category",
     "unknown_rubric",
@@ -84,9 +93,13 @@ _ATTEMPT_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 
 
 def _canonical(value: Any) -> bytes:
-    return json.dumps(value, ensure_ascii=True, sort_keys=True, separators=(",", ":")).encode(
-        "ascii"
-    )
+    return json.dumps(
+        value,
+        ensure_ascii=True,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode("ascii")
 
 
 def _digest(value: Any) -> str:
@@ -109,6 +122,43 @@ def document_digest(document: Any) -> str:
 
 def _is_count(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _is_json_value(value: Any) -> bool:
+    """Strict JSON value domain: finite numbers, string keys, plain containers."""
+    stack = [value]
+    while stack:
+        node = stack.pop()
+        if node is None or isinstance(node, (str, bool, int)):
+            continue
+        if isinstance(node, float):
+            if not math.isfinite(node):
+                return False
+            continue
+        if isinstance(node, list):
+            stack.extend(node)
+            continue
+        if isinstance(node, dict):
+            for key, item in node.items():
+                if not isinstance(key, str):
+                    return False
+                stack.append(item)
+            continue
+        return False
+    return True
+
+
+def verify_runner(runner: Any) -> list[str]:
+    """Closed-shape admission check for caller-supplied runner metadata."""
+    if not isinstance(runner, dict) or set(runner) != RUNNER_FIELDS:
+        return ["invalid_runner"]
+    if runner.get("name") != "canned-fixtures":
+        return ["invalid_runner"]
+    if not isinstance(runner.get("version"), str) or not runner["version"]:
+        return ["invalid_runner"]
+    if not _is_count(runner.get("seed")):
+        return ["invalid_runner"]
+    return []
 
 
 def _add(violations: list[str], code: str) -> None:
@@ -162,6 +212,8 @@ def verify_corpus(corpus: Any) -> list[str]:
         return [rejection]
     if not isinstance(corpus, dict) or corpus.get("schema") != CORPUS_SCHEMA:
         return ["corpus_schema_unsupported"]
+    if set(corpus) - CORPUS_FIELDS:
+        _add(violations, "unexpected_key")
     if not corpus_version_ok(corpus.get("corpus_version")) or not _is_count(corpus.get("seed")):
         _add(violations, "corpus_schema_unsupported")
     tasks = corpus.get("tasks")
@@ -173,6 +225,8 @@ def verify_corpus(corpus: Any) -> list[str]:
         if not isinstance(task, dict):
             _add(violations, "invalid_fixture_id")
             continue
+        if set(task) - TASK_FIELDS:
+            _add(violations, "unexpected_key")
         fixture_id = task.get("fixture_id")
         if not isinstance(fixture_id, str) or not _FIXTURE_ID.match(fixture_id):
             _add(violations, "invalid_fixture_id")
@@ -189,7 +243,9 @@ def verify_corpus(corpus: Any) -> list[str]:
         expected = task.get("expected")
         if rubric == "exact" and not isinstance(expected, str):
             _add(violations, "invalid_expected")
-        elif rubric == "json" and not isinstance(expected, dict):
+        elif rubric == "json" and (
+            not isinstance(expected, dict) or not _is_json_value(expected)
+        ):
             _add(violations, "invalid_expected")
         if not isinstance(task.get("prompt"), str) or not task["prompt"]:
             _add(violations, "corpus_schema_unsupported")
@@ -209,6 +265,8 @@ def verify_responses(responses: Any, corpus: dict[str, Any]) -> list[str]:
     records = responses.get("responses")
     if not isinstance(records, list):
         return ["responses_schema_unsupported"]
+    if set(responses) - RESPONSES_FIELDS:
+        _add(violations, "unexpected_key")
     known = {
         task["fixture_id"] for task in corpus.get("tasks", []) if isinstance(task, dict)
     }
@@ -218,6 +276,8 @@ def verify_responses(responses: Any, corpus: dict[str, Any]) -> list[str]:
         if not isinstance(record, dict):
             _add(violations, "responses_schema_unsupported")
             continue
+        if set(record) - RECORD_FIELDS:
+            _add(violations, "unexpected_key")
         fixture_id = record.get("fixture_id")
         attempt_id = record.get("attempt_id")
         if not isinstance(fixture_id, str) or fixture_id not in known:
@@ -236,16 +296,15 @@ def verify_responses(responses: Any, corpus: dict[str, Any]) -> list[str]:
         if record.get("status") not in STATUSES:
             _add(violations, "invalid_status")
         latency = record.get("latency_ms")
-        if latency is not None and not _is_count(latency):
+        if "latency_ms" not in record or (latency is not None and not _is_count(latency)):
             _add(violations, "invalid_latency")
         tokens = record.get("tokens")
-        if tokens is not None:
-            if not isinstance(tokens, dict) or set(tokens) - {"input", "output"}:
-                _add(violations, "invalid_tokens")
-            else:
-                for value in tokens.values():
-                    if value is not None and not _is_count(value):
-                        _add(violations, "invalid_tokens")
+        if not isinstance(tokens, dict) or set(tokens) != TOKEN_FIELDS:
+            _add(violations, "invalid_tokens")
+        else:
+            for value in tokens.values():
+                if value is not None and not _is_count(value):
+                    _add(violations, "invalid_tokens")
     return violations
 
 
@@ -330,6 +389,8 @@ def score_run(
     violations = verify_corpus(corpus)
     if not violations:
         violations = verify_responses(responses, corpus)
+    if not violations:
+        violations = verify_runner(runner)
     if violations:
         return rejected_receipt(violations)
 
@@ -393,7 +454,11 @@ def score_run(
             "digest": document_digest(corpus),
         },
         "responses_digest": document_digest(responses),
-        "runner": runner,
+        "runner": {
+            "name": runner["name"],
+            "version": runner["version"],
+            "seed": runner["seed"],
+        },
         "results": results,
         "summary": counts,
         "limitations": list(LIMITATIONS),

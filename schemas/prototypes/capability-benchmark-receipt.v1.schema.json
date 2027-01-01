@@ -20,6 +20,8 @@
           "document_too_large",
           "document_not_serializable",
           "document_nesting_exceeded",
+          "unexpected_key",
+          "invalid_runner",
           "duplicate_fixture_id",
           "unknown_category",
           "unknown_rubric",

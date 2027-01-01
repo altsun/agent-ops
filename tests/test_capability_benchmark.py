@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import importlib.util
 import json
 import subprocess
@@ -84,6 +85,120 @@ def test_duplicate_attempt_identity_rejected() -> None:
     receipt = module.score_run(corpus, duplicate, RUNNER)
     assert receipt["admitted"] is False
     assert "duplicate_attempt_id" in receipt["violations"]
+
+
+def _legacy_fixture_digest(task: dict) -> str:
+    projection = {
+        key: task.get(key)
+        for key in ("fixture_id", "category", "rubric", "prompt", "expected")
+    }
+    encoded = json.dumps(
+        projection, ensure_ascii=True, sort_keys=True, separators=(",", ":")
+    ).encode("ascii")
+    return "sha256:" + hashlib.sha256(encoded).hexdigest()
+
+
+def test_invalid_runner_shapes_are_rejected() -> None:
+    module = _load()
+    corpus, responses = _documents()
+    invalid_runners = [
+        None,
+        [],
+        {},
+        {**RUNNER, "name": "live-model"},
+        {**RUNNER, "version": ""},
+        {**RUNNER, "version": 100},
+        {**RUNNER, "seed": True},
+        {**RUNNER, "seed": -1},
+        {**RUNNER, "url": "https://example.invalid"},
+        {"name": "canned-fixtures", "seed": 27401},
+    ]
+    for runner in invalid_runners:
+        receipt = module.score_run(corpus, responses, runner)
+        assert receipt["admitted"] is False
+        assert receipt["violations"] == ["invalid_runner"]
+        assert receipt["results"] == []
+        assert receipt["summary"] is None
+
+
+def test_non_finite_documents_are_rejected_even_with_matching_digest() -> None:
+    module = _load()
+    corpus, responses = _documents()
+
+    nan_corpus = copy.deepcopy(corpus)
+    nan_corpus["tasks"][0]["prompt"] = float("nan")
+
+    nan_expected = copy.deepcopy(corpus)
+    nan_expected["tasks"][6]["expected"]["a"] = float("nan")
+    nan_expected["tasks"][6]["digest"] = _legacy_fixture_digest(
+        nan_expected["tasks"][6]
+    )
+
+    inf_expected = copy.deepcopy(corpus)
+    inf_expected["tasks"][6]["expected"]["a"] = float("inf")
+    inf_expected["tasks"][6]["digest"] = _legacy_fixture_digest(
+        inf_expected["tasks"][6]
+    )
+
+    nan_responses = copy.deepcopy(responses)
+    nan_responses["responses"][0]["tokens"]["input"] = float("nan")
+
+    inf_responses = copy.deepcopy(responses)
+    inf_responses["responses"][0]["latency_ms"] = float("inf")
+
+    for case_corpus, case_responses in (
+        (nan_corpus, responses),
+        (nan_expected, responses),
+        (inf_expected, responses),
+        (corpus, nan_responses),
+        (corpus, inf_responses),
+    ):
+        receipt = module.score_run(case_corpus, case_responses, RUNNER)
+        assert receipt["admitted"] is False
+        assert receipt["violations"] == ["document_not_serializable"]
+
+
+def test_unknown_keys_and_partial_tokens_are_rejected() -> None:
+    module = _load()
+    corpus, responses = _documents()
+
+    extra_corpus = copy.deepcopy(corpus)
+    extra_corpus["metadata"] = {"note": "unexpected"}
+    extra_task = copy.deepcopy(corpus)
+    extra_task["tasks"][0]["note"] = "unexpected"
+    extra_responses = copy.deepcopy(responses)
+    extra_responses["metadata"] = {"note": "unexpected"}
+    extra_record = copy.deepcopy(responses)
+    extra_record["responses"][0]["note"] = "unexpected"
+
+    for case_corpus, case_responses in (
+        (extra_corpus, responses),
+        (extra_task, responses),
+        (corpus, extra_responses),
+        (corpus, extra_record),
+    ):
+        receipt = module.score_run(case_corpus, case_responses, RUNNER)
+        assert receipt["admitted"] is False
+        assert receipt["violations"] == ["unexpected_key"]
+
+    partial_tokens = copy.deepcopy(responses)
+    partial_tokens["responses"][0]["tokens"] = {"input": 12}
+    empty_tokens = copy.deepcopy(responses)
+    empty_tokens["responses"][0]["tokens"] = {}
+    extra_token_key = copy.deepcopy(responses)
+    extra_token_key["responses"][0]["tokens"]["cached"] = 1
+    missing_tokens = copy.deepcopy(responses)
+    del missing_tokens["responses"][0]["tokens"]
+
+    for case_responses in (
+        partial_tokens,
+        empty_tokens,
+        extra_token_key,
+        missing_tokens,
+    ):
+        receipt = module.score_run(corpus, case_responses, RUNNER)
+        assert receipt["admitted"] is False
+        assert receipt["violations"] == ["invalid_tokens"]
 
 
 def test_checker_reports_pass_offline() -> None:
