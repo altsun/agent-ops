@@ -815,3 +815,75 @@ def test_consumer_check_rejects_malformed_canonical_job_entry(
         consumer_check_main(["--repo-root", str(tmp_path)])
     assert exc.value.code == 1
     assert "invalid identity or job list" in capsys.readouterr().err
+
+
+def test_consumer_check_rejects_decoy_uses_outside_calling_job(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _consumer_fixture(tmp_path)
+    bridge = tmp_path / ".github" / "workflows" / "merge-gate-trigger.yml"
+    pin = "a" * 40
+    bridge.write_text(
+        bridge.read_text(encoding="utf-8").replace(
+            "uses: altsun/agent-ops/.github/workflows/merge-gate.yml@" + pin,
+            "uses: altsun/agent-ops/.github/workflows/merge-gate.yml@main",
+        )
+        + (
+            "  decoy:\n"
+            "    env:\n"
+            "      uses: altsun/agent-ops/.github/workflows/merge-gate.yml@"
+            + pin
+            + "\n"
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(SystemExit) as exc:
+        consumer_check_main(["--repo-root", str(tmp_path)])
+    assert exc.value.code == 1
+    assert "full-SHA reusable workflow pin" in capsys.readouterr().err
+
+
+def test_consumer_check_rejects_decoy_policy_revision_outside_with(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _consumer_fixture(tmp_path)
+    bridge = tmp_path / ".github" / "workflows" / "merge-gate-trigger.yml"
+    pin = "a" * 40
+    bridge.write_text(
+        bridge.read_text(encoding="utf-8").replace(
+            "      policy-revision: " + pin,
+            "      policy-revision: " + "b" * 40,
+        )
+        + (
+            "  decoy:\n"
+            "    env:\n"
+            "      policy-revision: " + pin + "\n"
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(SystemExit) as exc:
+        consumer_check_main(["--repo-root", str(tmp_path)])
+    assert exc.value.code == 1
+    assert "bridge workflow pin and policy revision differ" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("field", ["workflow_path", "name"])
+@pytest.mark.parametrize("bad_value", [REMOVE, "", "   ", None, 7])
+def test_consumer_check_rejects_malformed_local_job_identity(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    field: str,
+    bad_value: Any,
+) -> None:
+    _consumer_fixture(tmp_path)
+    profile = tmp_path / ".github" / "merge-gate" / "profile.v1.json"
+    local = json.loads(profile.read_text(encoding="utf-8"))
+    if bad_value is REMOVE:
+        del local["required_jobs"][0][field]
+    else:
+        local["required_jobs"][0][field] = bad_value
+    profile.write_text(json.dumps(local), encoding="utf-8")
+    with pytest.raises(SystemExit) as exc:
+        consumer_check_main(["--repo-root", str(tmp_path)])
+    assert exc.value.code == 1
+    assert "local required job is missing workflow_path or name" in capsys.readouterr().err
