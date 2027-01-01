@@ -5,9 +5,10 @@ GitHub. The native read and mutation transports are tested with inert clients.
 import base64
 import concurrent.futures
 import copy
-from datetime import datetime
+from datetime import datetime, timedelta
 import http.client
 import json
+import re
 from pathlib import Path
 import ssl
 import sys
@@ -48,10 +49,30 @@ GUARDS={"operator_no_bypass_confirmed","exact_registered_source_reviewed","nativ
         "operator_setup_digest_authenticated"}
 
 
-def valid_utc(value):
-    if type(value) is not str or len(value)!=20:return False
-    try:return datetime.strptime(value,"%Y-%m-%dT%H:%M:%SZ").strftime("%Y-%m-%dT%H:%M:%SZ")==value
-    except ValueError:return False
+def valid_provider_timestamp(value):
+    """Bounded RFC3339 provider metadata, never normalize retained bytes.
+
+    Require known offset, 1-9 fractional digits when present, actual civil
+    calendar/clock, and representable UTC instant. Leap seconds and unknown
+    -00:00 offset fail closed. Exact raw-digest/equality bindings elsewhere
+    intentionally also reject equivalent but differently encoded instants.
+    Protocol epoch/approval time checks remain separate.
+    """
+    if type(value) is not str or not 20<=len(value)<=35:return False
+    m=re.fullmatch(r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.([0-9]{1,9}))?(Z|[+-][0-9]{2}:[0-9]{2})",value)
+    if m is None:return False
+    zone=m.group(8)
+    try:
+        civil=datetime(*(int(x) for x in m.groups()[:6]))
+        if zone=="Z":return True
+        hours,minutes=int(zone[1:3]),int(zone[4:6])
+        if hours>23 or minutes>59 or zone=="-00:00":return False
+        # Validate only the UTC second range; fraction remains exact raw
+        # text and never enters Python's microsecond-limited arithmetic.
+        delta=timedelta(hours=hours,minutes=minutes)
+        civil-delta if zone[0]=="+" else civil+delta
+        return True
+    except (ValueError,OverflowError):return False
 
 
 def validate_setup(s):
@@ -62,7 +83,7 @@ def validate_setup(s):
          and 0<s["expires_at"]-s["issued_at"]<=900
          and all(oid(s[k]) for k in ("workflow_sha","genesis","genesis_tree","genesis_blob"))
          and all(hex64(s[k]) for k in ("workflow_blob","rules_sha256","environment_sha256","operator_setup_sha256","ruleset_public_sha256"))
-         and all(valid_utc(s[k]) for k in ("ruleset_updated_at","environment_updated_at"))
+         and all(valid_provider_timestamp(s[k]) for k in ("ruleset_updated_at","environment_updated_at"))
          and type(s["allow_hidden_bypass_probe"]) is bool
          and type(s["allow_owner_self_review"]) is bool
          and all(s[k] is True for k in ("exact_two_synthetic_writes_accepted","signer_discovery_accepted","error_discovery_accepted")),
@@ -201,7 +222,7 @@ def read_rules(reader,s):
          and type(rr) is list and len(rr)==4 and {r.get("type") for r in rr}==required
          and all(r.get("parameters") in (None,{}) for r in rr)
          and type(rule.get("name")) is str and 0<len(rule["name"])<=80
-         and valid_utc(rule.get("created_at")) and valid_utc(rule.get("updated_at"))
+         and valid_provider_timestamp(rule.get("created_at")) and valid_provider_timestamp(rule.get("updated_at"))
          and rule["updated_at"]==s["ruleset_updated_at"],"ruleset-observable")
     public={k:rule[k] for k in ("id","name","source","source_type","target","enforcement","conditions","created_at","updated_at")}
     public["types"]=sorted(required)
@@ -226,7 +247,7 @@ def read_environment(reader,s):
     else:
         need(s["allow_hidden_bypass_probe"] is True,"environment-admin-bypass-hidden")
         visibility="owner-attested-not-job-visible"
-    need(valid_utc(e.get("updated_at")) and e["updated_at"]==s["environment_updated_at"],"environment-timestamp")
+    need(valid_provider_timestamp(e.get("updated_at")) and e["updated_at"]==s["environment_updated_at"],"environment-timestamp")
     need(e.get("id")==s["environment_id"] and e.get("name")==ENV
          and e.get("deployment_branch_policy")=={"protected_branches":False,"custom_branch_policies":True},"environment-policy")
     pr=e.get("protection_rules")
@@ -355,8 +376,8 @@ def valid_protection(protection,expected,require_hidden=False):
         return False
     if set(rules)!={"ruleset_public_sha256","ruleset_updated_at","bypass_visibility"} or set(env)!={"environment_sha256","environment_updated_at","admin_bypass_visibility"}:
         return False
-    if not (hex64(rules["ruleset_public_sha256"]) and valid_utc(rules["ruleset_updated_at"])
-        and hex64(env["environment_sha256"]) and valid_utc(env["environment_updated_at"])):
+    if not (hex64(rules["ruleset_public_sha256"]) and valid_provider_timestamp(rules["ruleset_updated_at"])
+        and hex64(env["environment_sha256"]) and valid_provider_timestamp(env["environment_updated_at"])):
         return False
     if not (all(rules[k]==expected[k] for k in ("ruleset_public_sha256","ruleset_updated_at"))
             and all(env[k]==expected[k] for k in ("environment_sha256","environment_updated_at"))):
@@ -489,7 +510,7 @@ def verify_post_owner_observation(request,attestation,independently_authenticate
              and type(request["repository_id"]) is int and request["repository_id"]==REPO_ID and request["target_ref"]==REF
              and oid(request["winner"]) and all(positive(request[k]) for k in ("owner_id","run_id","pilot_job_id","rule_id","environment_id","observed_at"))
              and all(hex64(request[k]) for k in ("setup_sha256","grant_sha256","admission_sha256","ruleset_public_sha256","environment_sha256"))
-             and valid_utc(request["ruleset_updated_at"]) and valid_utc(request["environment_updated_at"])
+             and valid_provider_timestamp(request["ruleset_updated_at"]) and valid_provider_timestamp(request["environment_updated_at"])
              and valid_protection(request["protection"],request,require_hidden=True),"post-owner-request-scope")
         need(type(attestation) is dict and set(attestation)==set(fields)|{"checked_at","evidence_sha256","bypass_actors","admin_bypass_disabled"}
              and all(type(attestation[k]) is type(request[k]) and attestation[k]==request[k] for k in fields)
