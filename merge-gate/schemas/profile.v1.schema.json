@@ -1,0 +1,68 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "repository", "base_branch", "enforcement_mode",
+    "gate_check_name", "required_workflows", "required_review",
+    "advisory_workflows", "local_profile"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "repository": {"type": "string", "pattern": "^altsun/[A-Za-z0-9_.-]+$"},
+    "base_branch": {"type": "string", "pattern": "^[A-Za-z0-9_./-]+$"},
+    "enforcement_mode": {"enum": ["WORKFLOW_READY", "AGENT_ENFORCED"]},
+    "gate_check_name": {"const": "agent-ops / quality-gate"},
+    "required_workflows": {
+      "type": "array", "minItems": 1, "maxItems": 64,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "workflow_id", "name", "path", "file_sha256", "required_jobs"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"},
+          "workflow_id": {"type": "integer", "minimum": 1},
+          "name": {"type": "string", "minLength": 1},
+          "path": {"type": "string", "pattern": "^\\.github/workflows/[^/]+\\.ya?ml$"},
+          "file_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "required_jobs": {
+            "type": "array", "minItems": 1, "maxItems": 64, "uniqueItems": true,
+            "items": {"type": "string", "minLength": 1}
+          },
+          "justified_not_applicable": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    "required_review": {
+      "type": "object", "additionalProperties": false,
+      "required": ["enabled", "allowed_associations", "allow_same_account_reviewer"],
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "allowed_associations": {
+          "type": "array", "minItems": 1, "uniqueItems": true,
+          "items": {"enum": ["OWNER", "MEMBER", "COLLABORATOR"]}
+        },
+        "allow_same_account_reviewer": {"type": "boolean"}
+      }
+    },
+    "advisory_workflows": {
+      "type": "array", "maxItems": 64,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["workflow_id", "name", "path"],
+        "properties": {
+          "workflow_id": {"type": "integer", "minimum": 1},
+          "name": {"type": "string", "minLength": 1},
+          "path": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    "local_profile": {
+      "type": "object", "additionalProperties": false,
+      "required": ["path", "required"],
+      "properties": {
+        "path": {"const": ".github/merge-gate/profile.v1.json"},
+        "required": {"const": true}
+      }
+    }
+  }
+}

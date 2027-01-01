@@ -1,0 +1,360 @@
+{
+  "schema_version": 1,
+  "status": "PREPARED_NOT_APPLIED",
+  "activation_approved": false,
+  "requires_separate_owner_approval": true,
+  "expected_check_context": "agent-ops / quality-gate",
+  "expected_integration": {
+    "app": "GitHub Actions",
+    "integration_id": 15368
+  },
+  "integration_limit": "Same-app check names can be emitted by workflows granted checks:write. The trusted default-branch bridge and evaluator are the production producer, but native activation should be re-evaluated when a dedicated reviewer/app identity is available.",
+  "rollback": {
+    "action": "delete_only_the_new_agent-ops-quality-gate_ruleset",
+    "preserve": "all baseline, review, release, tag and signing rulesets"
+  },
+  "idempotency": "create only when the named ruleset is absent or identical; never overwrite an existing differently configured ruleset",
+  "repositories": [
+    {
+      "repository": "altsun/agent-ops",
+      "base_branch": "main",
+      "current_enforcement": "WORKFLOW_READY",
+      "proposed_ruleset_name": "agent-ops-quality-gate-agent-ops",
+      "preserved_existing_rulesets": [
+        "Protect release tag v0.1.0",
+        "Require PR for primary branch",
+        "Synthetic ledger CAS pilot 20261231-01"
+      ],
+      "proposed_ruleset": {
+        "name": "agent-ops-quality-gate-agent-ops",
+        "target": "branch",
+        "enforcement": "active",
+        "conditions": {
+          "ref_name": {
+            "include": [
+              "refs/heads/main"
+            ],
+            "exclude": []
+          }
+        },
+        "bypass_actors": [],
+        "rules": [
+          {
+            "type": "required_status_checks",
+            "parameters": {
+              "strict_required_status_checks_policy": true,
+              "required_status_checks": [
+                {
+                  "context": "agent-ops / quality-gate",
+                  "integration_id": 15368
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "repository": "altsun/cv-studio",
+      "base_branch": "main",
+      "current_enforcement": "WORKFLOW_READY",
+      "proposed_ruleset_name": "agent-ops-quality-gate-cv-studio",
+      "preserved_existing_rulesets": [
+        "Require PR for primary branch"
+      ],
+      "proposed_ruleset": {
+        "name": "agent-ops-quality-gate-cv-studio",
+        "target": "branch",
+        "enforcement": "active",
+        "conditions": {
+          "ref_name": {
+            "include": [
+              "refs/heads/main"
+            ],
+            "exclude": []
+          }
+        },
+        "bypass_actors": [],
+        "rules": [
+          {
+            "type": "required_status_checks",
+            "parameters": {
+              "strict_required_status_checks_policy": true,
+              "required_status_checks": [
+                {
+                  "context": "agent-ops / quality-gate",
+                  "integration_id": 15368
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "repository": "altsun/dependency-updater",
+      "base_branch": "main",
+      "current_enforcement": "WORKFLOW_READY",
+      "proposed_ruleset_name": "agent-ops-quality-gate-dependency-updater",
+      "preserved_existing_rulesets": [
+        "Require PR for primary branch"
+      ],
+      "proposed_ruleset": {
+        "name": "agent-ops-quality-gate-dependency-updater",
+        "target": "branch",
+        "enforcement": "active",
+        "conditions": {
+          "ref_name": {
+            "include": [
+              "refs/heads/main"
+            ],
+            "exclude": []
+          }
+        },
+        "bypass_actors": [],
+        "rules": [
+          {
+            "type": "required_status_checks",
+            "parameters": {
+              "strict_required_status_checks_policy": true,
+              "required_status_checks": [
+                {
+                  "context": "agent-ops / quality-gate",
+                  "integration_id": 15368
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "repository": "altsun/manga-reader",
+      "base_branch": "main",
+      "current_enforcement": "WORKFLOW_READY",
+      "proposed_ruleset_name": "agent-ops-quality-gate-manga-reader",
+      "preserved_existing_rulesets": [
+        "Require PR for primary branch"
+      ],
+      "proposed_ruleset": {
+        "name": "agent-ops-quality-gate-manga-reader",
+        "target": "branch",
+        "enforcement": "active",
+        "conditions": {
+          "ref_name": {
+            "include": [
+              "refs/heads/main"
+            ],
+            "exclude": []
+          }
+        },
+        "bypass_actors": [],
+        "rules": [
+          {
+            "type": "required_status_checks",
+            "parameters": {
+              "strict_required_status_checks_policy": true,
+              "required_status_checks": [
+                {
+                  "context": "agent-ops / quality-gate",
+                  "integration_id": 15368
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "repository": "altsun/manga-translator",
+      "base_branch": "fork-main",
+      "current_enforcement": "WORKFLOW_READY",
+      "proposed_ruleset_name": "agent-ops-quality-gate-manga-translator",
+      "preserved_existing_rulesets": [
+        "Require PR for primary branch",
+        "default",
+        "release-pages CI integrity",
+        "release-pages guard",
+        "release-ruleset-rehearsal integrity",
+        "release-ruleset-rehearsal writer",
+        "v0.14.119 tag integrity"
+      ],
+      "proposed_ruleset": {
+        "name": "agent-ops-quality-gate-manga-translator",
+        "target": "branch",
+        "enforcement": "active",
+        "conditions": {
+          "ref_name": {
+            "include": [
+              "refs/heads/fork-main"
+            ],
+            "exclude": []
+          }
+        },
+        "bypass_actors": [],
+        "rules": [
+          {
+            "type": "required_status_checks",
+            "parameters": {
+              "strict_required_status_checks_policy": true,
+              "required_status_checks": [
+                {
+                  "context": "agent-ops / quality-gate",
+                  "integration_id": 15368
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "repository": "altsun/phi-calculator",
+      "base_branch": "main",
+      "current_enforcement": "WORKFLOW_READY",
+      "proposed_ruleset_name": "agent-ops-quality-gate-phi-calculator",
+      "preserved_existing_rulesets": [
+        "Require PR for primary branch"
+      ],
+      "proposed_ruleset": {
+        "name": "agent-ops-quality-gate-phi-calculator",
+        "target": "branch",
+        "enforcement": "active",
+        "conditions": {
+          "ref_name": {
+            "include": [
+              "refs/heads/main"
+            ],
+            "exclude": []
+          }
+        },
+        "bypass_actors": [],
+        "rules": [
+          {
+            "type": "required_status_checks",
+            "parameters": {
+              "strict_required_status_checks_policy": true,
+              "required_status_checks": [
+                {
+                  "context": "agent-ops / quality-gate",
+                  "integration_id": 15368
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "repository": "altsun/relationships",
+      "base_branch": "main",
+      "current_enforcement": "WORKFLOW_READY",
+      "proposed_ruleset_name": "agent-ops-quality-gate-relationships",
+      "preserved_existing_rulesets": [
+        "Require PR for primary branch"
+      ],
+      "proposed_ruleset": {
+        "name": "agent-ops-quality-gate-relationships",
+        "target": "branch",
+        "enforcement": "active",
+        "conditions": {
+          "ref_name": {
+            "include": [
+              "refs/heads/main"
+            ],
+            "exclude": []
+          }
+        },
+        "bypass_actors": [],
+        "rules": [
+          {
+            "type": "required_status_checks",
+            "parameters": {
+              "strict_required_status_checks_policy": true,
+              "required_status_checks": [
+                {
+                  "context": "agent-ops / quality-gate",
+                  "integration_id": 15368
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "repository": "altsun/retry-policy-core",
+      "base_branch": "main",
+      "current_enforcement": "WORKFLOW_READY",
+      "proposed_ruleset_name": "agent-ops-quality-gate-retry-policy-core",
+      "preserved_existing_rulesets": [
+        "Require PR for primary branch"
+      ],
+      "proposed_ruleset": {
+        "name": "agent-ops-quality-gate-retry-policy-core",
+        "target": "branch",
+        "enforcement": "active",
+        "conditions": {
+          "ref_name": {
+            "include": [
+              "refs/heads/main"
+            ],
+            "exclude": []
+          }
+        },
+        "bypass_actors": [],
+        "rules": [
+          {
+            "type": "required_status_checks",
+            "parameters": {
+              "strict_required_status_checks_policy": true,
+              "required_status_checks": [
+                {
+                  "context": "agent-ops / quality-gate",
+                  "integration_id": 15368
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "repository": "altsun/trolailamnguoi-mirror",
+      "base_branch": "main",
+      "current_enforcement": "WORKFLOW_READY",
+      "proposed_ruleset_name": "agent-ops-quality-gate-trolailamnguoi-mirror",
+      "preserved_existing_rulesets": [
+        "Require PR for primary branch"
+      ],
+      "proposed_ruleset": {
+        "name": "agent-ops-quality-gate-trolailamnguoi-mirror",
+        "target": "branch",
+        "enforcement": "active",
+        "conditions": {
+          "ref_name": {
+            "include": [
+              "refs/heads/main"
+            ],
+            "exclude": []
+          }
+        },
+        "bypass_actors": [],
+        "rules": [
+          {
+            "type": "required_status_checks",
+            "parameters": {
+              "strict_required_status_checks_policy": true,
+              "required_status_checks": [
+                {
+                  "context": "agent-ops / quality-gate",
+                  "integration_id": 15368
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

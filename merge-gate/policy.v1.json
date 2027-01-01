@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "gate_check_name": "agent-ops / quality-gate",
+  "trusted_repository": "altsun/agent-ops",
+  "owner": "altsun",
+  "decision_contract": {
+    "SUCCESS": "ELIGIBLE",
+    "FAILURE": "BLOCK",
+    "CANCELLED": "BLOCK",
+    "TIMED_OUT": "BLOCK",
+    "REQUIRED_SKIPPED": "BLOCK",
+    "MISSING": "HOLD",
+    "PENDING": "HOLD",
+    "QUEUED": "HOLD",
+    "NEUTRAL": "HOLD",
+    "STALE": "HOLD",
+    "UNKNOWN": "HOLD",
+    "INVALID_EVIDENCE": "BLOCK",
+    "MISSING_REQUIRED_REVIEW": "HOLD",
+    "JUSTIFIED_NOT_APPLICABLE": "ELIGIBLE"
+  },
+  "max_required_workflows": 64,
+  "max_required_jobs": 64,
+  "review_attestation": {
+    "marker_begin": "<!-- agent-ops-review-verdict:v1:begin -->",
+    "marker_end": "<!-- agent-ops-review-verdict:v1:end -->",
+    "schema_version": 1,
+    "allowed_associations": ["OWNER", "MEMBER", "COLLABORATOR"]
+  },
+  "native_enforcement": {
+    "activation_allowed": false,
+    "reason": "Changing live branch rules requires a separate explicit owner approval after the workflow evidence is verified."
+  }
+}

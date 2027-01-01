@@ -1,0 +1,369 @@
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+import jsonschema
+
+ROOT = Path(__file__).resolve().parents[1]
+GATE_DIR = ROOT / "verification" / "merge-gate"
+sys.path.insert(0, str(GATE_DIR))
+
+from decision import apply_local_profile, evaluate  # noqa: E402
+from github_collector import strict_json  # noqa: E402
+
+HEAD = "a" * 40
+OLD = "9" * 40
+BASE = "b" * 40
+FILE_HASH = "c" * 64
+REPO = "altsun/example"
+
+
+def profile(jobs: list[str] | None = None, *, review: bool = True) -> dict[str, Any]:
+    return {
+        "schema_version": 1,
+        "repository": REPO,
+        "base_branch": "main",
+        "enforcement_mode": "WORKFLOW_READY",
+        "gate_check_name": "agent-ops / quality-gate",
+        "required_workflows": [
+            {
+                "id": "example-ci",
+                "workflow_id": 123,
+                "name": "CI",
+                "path": ".github/workflows/ci.yml",
+                "file_sha256": FILE_HASH,
+                "required_jobs": jobs or ["test"],
+            }
+        ],
+        "required_review": {
+            "enabled": review,
+            "allowed_associations": ["OWNER", "MEMBER", "COLLABORATOR"],
+            "allow_same_account_reviewer": True,
+        },
+        "advisory_workflows": [],
+        "local_profile": {"path": ".github/merge-gate/profile.v1.json", "required": True},
+    }
+
+
+def context(**changes: Any) -> dict[str, Any]:
+    value = {
+        "repository": REPO,
+        "pr": 7,
+        "head_sha": HEAD,
+        "base_sha": BASE,
+        "event": "pull_request",
+        "draft": False,
+        "author_login": "altsun",
+    }
+    value.update(changes)
+    return value
+
+
+def run(
+    jobs: list[dict[str, Any]] | None = None,
+    *,
+    run_id: int = 10,
+    attempt: int = 1,
+    created: str = "2027-01-01T00:00:00Z",
+    status: str = "completed",
+    conclusion: str | None = "success",
+    head: str = HEAD,
+) -> dict[str, Any]:
+    return {
+        "id": run_id,
+        "run_attempt": attempt,
+        "run_number": run_id,
+        "created_at": created,
+        "head_sha": head,
+        "event": "pull_request",
+        "status": status,
+        "conclusion": conclusion,
+        "repository": REPO,
+        "pull_request_number": 7,
+        "jobs": jobs
+        if jobs is not None
+        else [
+            {
+                "id": 100 + run_id,
+                "name": "test",
+                "status": "completed",
+                "conclusion": "success",
+                "head_sha": head,
+                "run_id": run_id,
+                "run_attempt": attempt,
+            }
+        ],
+    }
+
+
+def review(**changes: Any) -> dict[str, Any]:
+    value = {
+        "schema_version": 1,
+        "repository": REPO,
+        "pr": 7,
+        "head_sha": HEAD,
+        "verdict": "APPROVE",
+        "reviewer": "deepseek-flash (separate review run)",
+        "reviewer_login": "altsun",
+        "independence": "separate-run",
+        "comment_id": 1,
+        "author_association": "OWNER",
+    }
+    value.update(changes)
+    return value
+
+
+def evidence(
+    runs: list[dict[str, Any]] | None = None,
+    *,
+    reviews: list[dict[str, Any]] | None = None,
+    file_sha: str | None = FILE_HASH,
+    head: str = HEAD,
+) -> dict[str, Any]:
+    return {
+        "repository": REPO,
+        "pr": 7,
+        "head_sha": head,
+        "workflows": [
+            {
+                "workflow_id": 123,
+                "path": ".github/workflows/ci.yml",
+                "file_sha256": file_sha,
+                "runs": runs if runs is not None else [run()],
+            }
+        ],
+        "reviews": reviews if reviews is not None else [review()],
+        "advisory": [],
+    }
+
+
+def evaluate_default(**changes: Any) -> dict[str, Any]:
+    args = {"profile": profile(), "evidence": evidence(), "context": context()}
+    args.update(changes)
+    return evaluate(args["profile"], args["evidence"], args["context"])
+
+
+def test_positive_control_is_eligible() -> None:
+    report = evaluate_default()
+    assert report["decision"] == "ELIGIBLE"
+    assert report["reasons"] == []
+
+
+def test_empty_inventory_is_blocked() -> None:
+    value = profile()
+    value["required_workflows"] = []
+    report = evaluate(value, evidence(), context())
+    assert report["decision"] == "BLOCK"
+    assert report["reasons"][0]["code"] == "EMPTY_REQUIRED_INVENTORY"
+
+
+def test_required_failure_blocks_even_with_advisory_success() -> None:
+    failed = run(
+        jobs=[
+            {
+                "name": "test",
+                "status": "completed",
+                "conclusion": "failure",
+                "head_sha": HEAD,
+                "run_id": 10,
+                "run_attempt": 1,
+            }
+        ]
+    )
+    value = evidence([failed])
+    value["advisory"] = [{"workflow_id": 9, "status": "completed", "conclusion": "success"}]
+    assert evaluate(profile(), value, context())["decision"] == "BLOCK"
+
+
+def test_skipped_and_cancelled_are_blocking() -> None:
+    for conclusion in ("skipped", "cancelled", "timed_out"):
+        failed = run(
+            jobs=[
+                {
+                    "name": "test",
+                    "status": "completed",
+                    "conclusion": conclusion,
+                    "head_sha": HEAD,
+                    "run_id": 10,
+                    "run_attempt": 1,
+                }
+            ]
+        )
+        report = evaluate(profile(), evidence([failed]), context())
+        assert report["decision"] == "BLOCK", conclusion
+
+
+def test_pending_and_missing_hold() -> None:
+    pending = run(status="in_progress", conclusion=None)
+    assert evaluate(profile(), evidence([pending]), context())["decision"] == "HOLD"
+    queued = run(status="queued", conclusion=None)
+    assert evaluate(profile(), evidence([queued]), context())["decision"] == "HOLD"
+    assert evaluate(profile(), evidence([]), context())["decision"] == "HOLD"
+
+
+def test_missing_matrix_leg_cannot_pass() -> None:
+    value = profile(["test (linux)", "test (windows)"])
+    partial = run(
+        jobs=[
+            {
+                "name": "test (linux)",
+                "status": "completed",
+                "conclusion": "success",
+                "head_sha": HEAD,
+                "run_id": 10,
+                "run_attempt": 1,
+            }
+        ]
+    )
+    report = evaluate(value, evidence([partial]), context())
+    assert report["decision"] == "HOLD"
+    assert report["requirements"][0]["status"] == "MISSING"
+
+
+def test_stale_revision_and_old_review_hold() -> None:
+    assert evaluate(profile(), evidence(head=OLD), context())["decision"] == "HOLD"
+    old_review = [review(head_sha=OLD)]
+    assert evaluate(profile(), evidence(reviews=old_review), context())["decision"] == "HOLD"
+
+
+def test_wrong_repo_or_pr_is_invalid() -> None:
+    wrong_repo = evidence() | {"repository": "altsun/other"}
+    wrong_pr = evidence() | {"pr": 8}
+    assert evaluate(profile(), wrong_repo, context())["decision"] == "BLOCK"
+    assert evaluate(profile(), wrong_pr, context())["decision"] == "BLOCK"
+
+
+def test_successful_unrelated_check_does_not_satisfy_required_job() -> None:
+    unrelated = run(
+        jobs=[
+            {
+                "name": "advisory-only",
+                "status": "completed",
+                "conclusion": "success",
+                "head_sha": HEAD,
+                "run_id": 10,
+                "run_attempt": 1,
+            }
+        ]
+    )
+    assert evaluate(profile(), evidence([unrelated]), context())["decision"] == "HOLD"
+
+
+def test_workflow_file_digest_and_repo_pr_binding() -> None:
+    assert evaluate(profile(), evidence(file_sha="d" * 64), context())["decision"] == "BLOCK"
+    tampered = evidence()
+    tampered["workflows"][0]["runs"][0]["repository"] = "altsun/other"
+    assert evaluate(profile(), tampered, context())["decision"] == "HOLD"
+
+
+def test_review_required_and_blocking() -> None:
+    assert evaluate(profile(), evidence(reviews=[]), context())["decision"] == "HOLD"
+    blocked = [review(verdict="BLOCK")]
+    assert evaluate(profile(), evidence(reviews=blocked), context())["decision"] == "BLOCK"
+    disabled = profile(review=False)
+    assert evaluate(disabled, evidence(reviews=[]), context())["decision"] == "ELIGIBLE"
+
+
+def test_not_applicable_requires_nonempty_justification() -> None:
+    value = profile()
+    requirement = value["required_workflows"][0]
+    requirement["justified_not_applicable"] = "workflow does not apply to this path"
+    report = evaluate(value, evidence([]), context())
+    assert report["decision"] == "ELIGIBLE"
+    value["required_workflows"][0]["justified_not_applicable"] = " "
+    assert evaluate(value, evidence([]), context())["decision"] == "BLOCK"
+
+
+def test_draft_is_hold() -> None:
+    assert evaluate(profile(), evidence(), context(draft=True))["decision"] == "HOLD"
+
+
+def test_rerun_uses_latest_attempt_and_preserves_revision() -> None:
+    failed = run(
+        jobs=[
+            {
+                "name": "test",
+                "status": "completed",
+                "conclusion": "failure",
+                "head_sha": HEAD,
+                "run_id": 10,
+                "run_attempt": 1,
+            }
+        ],
+        attempt=1,
+    )
+    success = run(attempt=2)
+    assert evaluate(profile(), evidence([failed, success]), context())["decision"] == "ELIGIBLE"
+    pending = run(status="in_progress", conclusion=None, attempt=3)
+    all_runs = [failed, success, pending]
+    assert evaluate(profile(), evidence(all_runs), context())["decision"] == "HOLD"
+
+
+def test_duplicate_jobs_and_unknown_conclusion_are_not_success() -> None:
+    def completed(conclusion: str) -> dict[str, Any]:
+        return {
+            "name": "test",
+            "status": "completed",
+            "conclusion": conclusion,
+            "head_sha": HEAD,
+            "run_id": 10,
+            "run_attempt": 1,
+        }
+
+    duplicate = run(
+        jobs=[completed("success"), completed("success")]
+    )
+    assert evaluate(profile(), evidence([duplicate]), context())["decision"] == "BLOCK"
+    unknown = run(jobs=[completed("surprise")])
+    assert evaluate(profile(), evidence([unknown]), context())["decision"] == "HOLD"
+
+
+def test_local_profile_is_additive_only() -> None:
+    local = {
+        "schema_version": 1,
+        "repository": REPO,
+        "required_jobs": [
+            {"workflow_path": ".github/workflows/ci.yml", "name": "test"},
+            {"workflow_path": ".github/workflows/ci.yml", "name": "lint"},
+        ],
+        "test_commands": ["npm test"],
+    }
+    merged = apply_local_profile(profile(), local)
+    assert merged["required_workflows"][0]["required_jobs"] == ["test", "lint"]
+    local["required_jobs"] = [{"workflow_path": ".github/workflows/ci.yml", "name": "lint"}]
+    try:
+        apply_local_profile(profile(), local)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("removing a canonical job must be rejected")
+
+
+def test_strict_json_rejects_duplicates_and_non_finite() -> None:
+    for text in ('{"a": 1, "a": 2}', '{"a": NaN}', '{"a": Infinity}'):
+        try:
+            strict_json(text)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"accepted invalid JSON: {text}")
+
+
+def test_policy_and_schema_assets_are_consistent() -> None:
+    value = json.loads((ROOT / "merge-gate" / "policy.v1.json").read_text())
+    schema = json.loads((ROOT / "merge-gate" / "schemas" / "policy.v1.schema.json").read_text())
+    jsonschema.validate(value, schema)
+    current = json.loads((ROOT / "merge-gate" / "profiles" / "agent-ops.json").read_text())
+    profile_schema_path = ROOT / "merge-gate" / "schemas" / "profile.v1.schema.json"
+    profile_schema = json.loads(profile_schema_path.read_text())
+    jsonschema.validate(current, profile_schema)
+
+
+def test_local_profile_schema_validates() -> None:
+    local = json.loads((ROOT / ".github" / "merge-gate" / "profile.v1.json").read_text())
+    schema_path = ROOT / "merge-gate" / "schemas" / "local-profile.v1.schema.json"
+    schema = json.loads(schema_path.read_text())
+    jsonschema.validate(local, schema)

@@ -1,0 +1,35 @@
+name: Merge gate
+
+# The trigger workflow lives on the protected default branch and never checks
+# out the pull request. It evaluates GitHub-observed evidence after a required
+# workflow completes and also re-evaluates on ready-for-review transitions.
+on:
+  workflow_run:
+    workflows: ["checks"]
+    types: [completed]
+  pull_request_target:
+    branches: [main]
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+      - edited
+      - converted_to_draft
+
+permissions:
+  contents: read
+  actions: read
+  checks: write
+  pull-requests: read
+
+concurrency:
+  group: merge-gate-${{ github.repository }}-${{ github.event.pull_request.number || github.event.workflow_run.id }}
+  cancel-in-progress: true
+
+jobs:
+  quality-gate:
+    name: Agent Ops merge gate
+    uses: ./.github/workflows/merge-gate.yml
+    with:
+      policy-revision: ${{ github.sha }}
