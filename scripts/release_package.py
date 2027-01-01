@@ -51,6 +51,7 @@ ALLOWLIST: tuple[tuple[re.Pattern[str], str], ...] = (
         ),
         "skills",
     ),
+    (re.compile(r"catalog/agents\.yaml\Z"), "catalog"),
     (re.compile(r"catalog/profiles/[a-z0-9][a-z0-9_-]*\.yaml\Z"), "catalog"),
     (re.compile(r"catalog/verification/coderabbit/check_policy\.py\Z"), "catalog"),
     (re.compile(r"config/defaults\.yaml\Z"), "catalog"),

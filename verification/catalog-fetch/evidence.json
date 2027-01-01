@@ -1,0 +1,150 @@
+{
+  "controls": {
+    "negative": 48,
+    "positive": 5
+  },
+  "historical_v0_1_0_format": {
+    "actual_v0_1_0_release_artifact": "NOT RUN: no immutable released v0.1.0 bytes were downloaded or used; format-level receipt only",
+    "fetch": "accepted",
+    "fixture": "offline synthetic package built from the v0.1.0 producer allowlist (no catalog/agents.yaml) and a verification rule without a generated Reviewer designations section",
+    "offline_sync": "accepted"
+  },
+  "limits": "Bounded offline synthetic controls only; no live GitHub API, signed-tag or provenance verification. The oracle re-implements the documented release format independently from production code but shares the same specification and Python stdlib tar/gzip. Acceptance-invariant mutants are verdict flips with opposite controls; diagnostic mutants only record rejection-reason changes and are not counted as kills. Windows mode checks cover the writable attribute only because NTFS has no POSIX mode bits.",
+  "mutants": {
+    "acceptance_invariant": {
+      "items": [
+        {
+          "baseline": "rejected:archive_sha256_mismatch",
+          "direction": "accepts-invalid",
+          "killed": true,
+          "mutant": "accepted",
+          "name": "pin-binding-removed",
+          "specificity": "valid-still-accepted",
+          "verdict_flipped": true
+        },
+        {
+          "baseline": "rejected:manifest_tag_mismatch",
+          "direction": "accepts-invalid",
+          "killed": true,
+          "mutant": "accepted",
+          "name": "tag-binding-removed",
+          "specificity": "valid-still-accepted",
+          "verdict_flipped": true
+        },
+        {
+          "baseline": "rejected:manifest_commit_invalid",
+          "direction": "accepts-invalid",
+          "killed": true,
+          "mutant": "accepted",
+          "name": "commit-format-binding-removed",
+          "specificity": "valid-still-accepted",
+          "verdict_flipped": true
+        },
+        {
+          "baseline": "rejected:allowlist_violation:evil.txt",
+          "direction": "accepts-invalid",
+          "killed": true,
+          "mutant": "accepted",
+          "name": "allowlist-binding-removed",
+          "specificity": "valid-still-accepted",
+          "verdict_flipped": true
+        },
+        {
+          "baseline": "rejected:archive_member_mode_mismatch:LICENSE",
+          "direction": "accepts-invalid",
+          "killed": true,
+          "mutant": "accepted",
+          "name": "archive-mode-binding-removed",
+          "specificity": "valid-still-accepted",
+          "verdict_flipped": true
+        },
+        {
+          "baseline": "rejected:unsafe_path:../evil",
+          "direction": "accepts-invalid",
+          "killed": true,
+          "mutant": "accepted",
+          "name": "path-safety-and-allowlist-removed",
+          "specificity": "valid-still-accepted",
+          "verdict_flipped": true
+        },
+        {
+          "baseline": "rejected:archive_member_hash_mismatch:catalog/rules/core/coding.md",
+          "direction": "accepts-invalid",
+          "killed": true,
+          "mutant": "accepted",
+          "name": "archive-and-materialize-hash-binding-removed",
+          "specificity": "valid-still-accepted",
+          "verdict_flipped": true
+        },
+        {
+          "baseline": "accepted",
+          "direction": "rejects-valid",
+          "killed": true,
+          "mutant": "rejected:manifest_version_mismatch",
+          "name": "overstrict-version-check",
+          "specificity": "invalid-still-rejected",
+          "verdict_flipped": true
+        }
+      ],
+      "killed": 8,
+      "survived": 0,
+      "total": 8
+    },
+    "diagnostic": {
+      "items": [
+        {
+          "baseline": "rejected:archive_sha256_mismatch",
+          "mutant": "rejected:manifest_archive_pin_mismatch",
+          "name": "hash-pin-diagnostic",
+          "reason_changed": true,
+          "still_rejected": true
+        },
+        {
+          "baseline": "rejected:manifest_version_mismatch",
+          "mutant": "rejected:manifest_inner_mismatch",
+          "name": "version-diagnostic",
+          "reason_changed": true,
+          "still_rejected": true
+        },
+        {
+          "baseline": "rejected:manifest_tag_mismatch",
+          "mutant": "rejected:manifest_inner_mismatch",
+          "name": "tag-diagnostic",
+          "reason_changed": true,
+          "still_rejected": true
+        },
+        {
+          "baseline": "rejected:manifest_commit_invalid",
+          "mutant": "rejected:archive_inner_manifest_size_mismatch",
+          "name": "commit-diagnostic",
+          "reason_changed": true,
+          "still_rejected": true
+        },
+        {
+          "baseline": "rejected:allowlist_violation:evil.txt",
+          "mutant": "rejected:archive_missing_member:agent-ops-0.1.0/evil.txt",
+          "name": "allowlist-diagnostic",
+          "reason_changed": true,
+          "still_rejected": true
+        },
+        {
+          "baseline": "rejected:unsafe_member_path:agent-ops-0.1.0/../evil",
+          "mutant": "rejected:archive_extra_member:agent-ops-0.1.0/../evil",
+          "name": "path-safety-diagnostic",
+          "reason_changed": true,
+          "still_rejected": true
+        }
+      ],
+      "reason_changed": 6,
+      "still_rejected": 6,
+      "total": 6
+    }
+  },
+  "oracle": {
+    "compared": 33,
+    "false_negative": 0,
+    "false_positive": 0
+  },
+  "schema_version": 2,
+  "tool": "verification/catalog-fetch/check.py"
+}

@@ -80,6 +80,44 @@ work.
   controls, mutation controls and deterministic evidence under
   `verification/github-releases/`.
 
+## Consumer fetch/verify (opt-in)
+
+Issue #204 adds an explicit consumer command that fetches a pinned release
+package and verifies it before extraction:
+
+```powershell
+uv run agentops catalog fetch --release v<next-version> --sha256 <64-hex> --output C:/Work/agent-ops-release
+```
+
+The example targets the first release produced with the current allowlist
+(including `catalog/agents.yaml`); the immutable historical `v0.1.0` package
+predates that allowlist and its real release artifact is not verified here.
+
+The operator supplies the exact release tag and a trusted archive SHA-256 pin.
+The command never resolves `latest` or follows a moving tag, talks only over
+HTTPS to the trusted release host (the default is `github.com` for
+`altsun/agent-ops`), rejects redirects that leave that host, bounds response
+size and time, and sends no token, credential, proxy or telemetry. Verification
+is fail closed and covers the archive pin, manifest schema version and bindings
+(version/tag/commit/repository/tag object/CI/provenance), per-file
+path/role/mode/size/SHA-256 and the documented allowlist, including rejection
+of extra/missing members, absolute paths, traversal, links, duplicates and
+unknown schema versions. The downloaded `.sha256` sidecar is not trusted or
+needed; it only detects corruption and is not an independent signature. The
+expected digest must come from the trusted consumer pin. Successful output is
+materialized into a temporary directory, atomically renamed, and carries a
+local `.agentops-release.json` verification record that `sync` requires and
+re-verifies offline. The destination and release source root follow the
+no-symlink/junction policy; on POSIX exact 0644/0755 modes are applied and read
+back during materialization and re-verified by `sync`, while on Windows NTFS
+mode bits are not representable and files must be writable with the
+manifest/record mode kept as authoritative metadata (no asserted executable
+bit). See [configuration](configuration.md#opt-in-verified-release-package-fetch)
+for usage, pinning guidance and failure modes. Signature/timestamp verification
+beyond the manifest's recorded provenance references and automatic updates
+remain out of scope; `.agentops.yaml` cannot choose a URL or remote source and
+the default git-checkout `sync` path is unchanged.
+
 ## Allowlisted package contents
 
 The package is built from `git ls-tree` and `git cat-file` at the exact commit.
@@ -95,7 +133,7 @@ schemas) are intentionally excluded rather than packaged.
 | `rules` | `catalog/rules/<category>/<name>.md` |
 | `skills` | `catalog/skills/<name>/SKILL.md`, `agents/*.yaml`, `references/*.md` |
 | `hooks` | `.codex/hooks.json`, `.githooks/pre-push` |
-| `catalog` | `catalog/profiles/*.yaml`, `catalog/verification/coderabbit/check_policy.py`, `config/defaults.yaml` |
+| `catalog` | `catalog/agents.yaml`, `catalog/profiles/*.yaml`, `catalog/verification/coderabbit/check_policy.py`, `config/defaults.yaml` |
 | `manifest` | `schemas/project-manifest.v1.schema.json` |
 | `license` | Exact root `LICENSE` (regular committed blob, mode 100644) |
 
@@ -107,8 +145,10 @@ The archive and both manifest views must carry it exactly once, with role
 `license`, mode 0644 and committed bytes/size/SHA-256. The package readback
 rejects missing/duplicate notices and wrong metadata even when an archive
 and both manifest hashes are re-sealed consistently. Current exact parent
-projection yields 27 files: 8 rules, 10 skills, 2 hooks, 5 catalog files,
-1 manifest contract and 1 license; no other paths expanded.
+projection yields 28 files: 8 rules, 10 skills, 2 hooks, 6 catalog files,
+1 manifest contract and 1 license; no other paths expanded. `catalog/agents.yaml`
+is included so a fetched release package can resolve the reviewer designation
+registry that the default `core/verification` rule requires.
 
 `agent-ops-<version>.tar.gz` contains `agent-ops-<version>/` with those files plus
 `manifest.json`. Fixed mtimes (0), uid/gid (0), empty owner names, sorted member
