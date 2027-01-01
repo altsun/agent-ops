@@ -330,6 +330,22 @@ def controls():
     return len(examples), len(mutations), len({x[0] for x in mutations})
 
 
+def literal_utc_boundaries():
+    # Fixed UTC instants, independent of WEEK. Seven full 24-hour days.
+    first = fixture(notice=0, head_observed=0, adoption=0)
+    check(decide(dict(first, now=604799)) == WAIT, "one second before reminder")
+    check(decide(dict(first, now=604800)) == REMIND, "reminder due")
+    later = dict(
+        first,
+        reminder="posted",
+        reminder_head=HEAD,
+        reminder_time=604817,
+        reminder_link="synthetic",
+    )
+    check(decide(dict(later, now=1209616)) == GRACE, "one second left in grace")
+    check(decide(dict(later, now=1209617)) == HANDOFF, "grace complete")
+
+
 def main():
     rule = (Path(__file__).resolve().parents[3] / "catalog/rules/core/verification.md").read_bytes()
     marker = b"## Contributor HOLD follow-up and maintainer handoff\n"
@@ -345,6 +361,7 @@ def main():
         and b"revision pinned by its AGENTS.md" in section,
         "portable pinned-source evidence reference",
     )
+    literal_utc_boundaries()
     scope_worlds, admitted, fp, fn = scope_oracle()
     boundary_worlds, reachable, bfp, bfn = temporal_oracle()
     examples, witnesses, mutations = controls()
