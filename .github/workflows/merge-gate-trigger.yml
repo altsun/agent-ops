@@ -1,21 +1,13 @@
 name: Merge gate
 
 # The trigger workflow lives on the protected default branch and never checks
-# out the pull request. It evaluates GitHub-observed evidence after a required
-# workflow completes and also re-evaluates on ready-for-review transitions.
+# out the pull request. Public repositories cannot use pull_request_target by
+# default, so the public bridge relies on required-workflow completion and
+# trusted review-attestation comment changes.
 on:
   workflow_run:
     workflows: ["checks"]
     types: [completed]
-  pull_request_target:
-    branches: [main]
-    types:
-      - opened
-      - synchronize
-      - reopened
-      - ready_for_review
-      - edited
-      - converted_to_draft
   issue_comment:
     types: [created, edited, deleted]
 
@@ -77,7 +69,8 @@ jobs:
   quality-gate:
     name: Agent Ops merge gate
     needs: resolve
-    if: ${{ needs.resolve.result == 'success' && (github.event_name == 'pull_request_target' || (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request') || (github.event_name == 'issue_comment' && github.event.issue.pull_request != null && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR'))) }}
+    # The event-filtered resolve job gates entry. Keeping this call job free of
+    # a duplicated dynamic condition relies on normal needs success semantics.
     concurrency:
       group: merge-gate-${{ github.repository }}-${{ needs.resolve.outputs.head_sha }}
       cancel-in-progress: true

@@ -32,6 +32,13 @@ rollout. The bridge must also pass the trusted resolver's resolved `head-sha`
 to the reusable workflow. `consumer_check.py` accepts inline and block-style
 workflow lists but requires the complete set and the resolved `head-sha` input.
 
+Public repositories must not add a `pull_request_target` trigger unless the
+owner has separately approved the repository Actions event policy. GitHub's
+default public policy rejects that event at workflow startup. The public
+bridge uses `workflow_run` and trusted `issue_comment`; private or
+policy-enabled repositories may add `pull_request_target` for draft/readiness
+lifecycle events.
+
 The canonical profile records the expected workflow ID, path, SHA-256 of the
 workflow file and every mandatory job display name. For a matrix job, list every
 matrix leg explicitly. A conditionally skipped or path-filtered job cannot be

@@ -400,7 +400,7 @@ def test_bridge_resolves_review_comments_and_serializes_by_head() -> None:
         (ROOT / ".github" / "workflows" / "merge-gate-trigger.yml").read_text()
     )
     events = trigger.get(True, trigger.get("on"))
-    assert {"workflow_run", "pull_request_target", "issue_comment"} <= set(events)
+    assert set(events) == {"workflow_run", "issue_comment"}
     assert "resolve" in trigger["jobs"]
     gate = trigger["jobs"]["quality-gate"]
     assert gate["needs"] == "resolve"
@@ -411,7 +411,8 @@ def test_bridge_resolves_review_comments_and_serializes_by_head() -> None:
     assert "status=\"in_progress\"" in resolver_run
     assert "check-runs" in resolver_run
     assert "author_association" in trigger["jobs"]["resolve"]["if"]
-    assert "author_association" in gate["if"]
+    assert "pull_request_target" in trigger["jobs"]["resolve"]["if"]
+    assert "if" not in gate
     reusable = yaml.safe_load(
         (ROOT / ".github" / "workflows" / "merge-gate.yml").read_text()
     )
