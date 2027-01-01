@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "repository": "altsun/manga-reader",
+  "base_branch": "main",
+  "enforcement_mode": "WORKFLOW_READY",
+  "gate_check_name": "agent-ops / quality-gate",
+  "required_workflows": [
+    {
+      "id": "manga-reader-checks",
+      "workflow_id": 430514036,
+      "name": "Catalog experiment checks",
+      "path": ".github/workflows/catalog-experiment.yml",
+      "file_sha256": "6944b80d20d92e4c3ed25a1988a091785add50b31aac790c84acbaad6dddaa36",
+      "required_jobs": ["checks"]
+    }
+  ],
+  "required_review": {
+    "enabled": true,
+    "allowed_associations": ["OWNER", "MEMBER", "COLLABORATOR"],
+    "allow_same_account_reviewer": true
+  },
+  "advisory_workflows": [
+    {"workflow_id": 458975913, "name": "OSV offline dependency report (advisory)", "path": ".github/workflows/osv-dependency-report.yml"}
+  ],
+  "local_profile": {
+    "path": ".github/merge-gate/profile.v1.json",
+    "required": true
+  }
+}

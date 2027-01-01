@@ -1,0 +1,35 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "repository", "required_jobs", "test_commands"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "repository": {"type": "string", "pattern": "^altsun/[A-Za-z0-9_.-]+$"},
+    "required_jobs": {
+      "type": "array", "minItems": 1, "maxItems": 128,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["workflow_path", "name"],
+        "properties": {
+          "workflow_path": {"type": "string", "minLength": 1},
+          "name": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    "test_commands": {
+      "type": "array", "minItems": 1, "maxItems": 64, "uniqueItems": true,
+      "items": {"type": "string", "minLength": 1, "maxLength": 512}
+    },
+    "coverage": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["minimum_percent", "scope"],
+      "properties": {
+        "minimum_percent": {"type": "number", "minimum": 0, "maximum": 100},
+        "scope": {"type": "string", "minLength": 1, "maxLength": 256}
+      }
+    },
+    "notes": {"type": "string", "maxLength": 2048}
+  }
+}

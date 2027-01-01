@@ -1,0 +1,114 @@
+{
+  "formal": true,
+  "mutants": [
+    {
+      "name": "blocking_statuses_ignored",
+      "result": "KILLED",
+      "reason": "raw model mismatch: [\"{\\\"state\\\": {\\\"binding\\\": \\\"ok\\\", \\\"run_state\\\": \\\"missing\\\", \\\"conclusion\\\": \\\"success\\\", \\\"job_case\\\": \\\"success\\\", \\\"jna\\\": \\\"none\\\", \\\"review_state\\\": \\\"block\\\"}, \\\"expected\\\": \\\"BLOCK\\\", \\\"actual\\\": \\\"HOLD\\\"}\", \"{\\\"state\\\": {\\\"binding\\\": \\\"ok\\\", \\\"run_state\\\": \\\"missing\\\","
+    },
+    {
+      "name": "holding_statuses_ignored",
+      "result": "KILLED",
+      "reason": "targeted controls failed: [\"{\\\"case\\\": \\\"missing_review\\\", \\\"expected\\\": \\\"HOLD\\\", \\\"actual\\\": \\\"BLOCK\\\"}\", \"{\\\"case\\\": \\\"advisory_cannot_substitute\\\", \\\"expected\\\": \\\"HOLD\\\", \\\"actual\\\": \\\"BLOCK\\\"}\", \"{\\\"case\\\": \\\"partial_matrix_hold\\\", \\\"expected\\\": \\\"HOLD\\\", \\\"actual\\\": \\\"BLOCK\\\"}\", \"{\\\"case\\\": \\"
+    },
+    {
+      "name": "missing_review_accepted",
+      "result": "KILLED",
+      "reason": "targeted controls failed: [\"{\\\"case\\\": \\\"missing_review\\\", \\\"expected\\\": \\\"HOLD\\\", \\\"actual\\\": \\\"ELIGIBLE\\\"}\"]"
+    },
+    {
+      "name": "block_review_ignored",
+      "result": "KILLED",
+      "reason": "targeted controls failed: [\"{\\\"case\\\": \\\"block_review\\\", \\\"expected\\\": \\\"BLOCK\\\", \\\"actual\\\": \\\"HOLD\\\"}\", \"{\\\"case\\\": \\\"approve_and_block_review\\\", \\\"expected\\\": \\\"BLOCK\\\", \\\"actual\\\": \\\"ELIGIBLE\\\"}\"]"
+    },
+    {
+      "name": "stale_review_accepted",
+      "result": "KILLED",
+      "reason": "raw model mismatch: [\"{\\\"state\\\": {\\\"binding\\\": \\\"ok\\\", \\\"run_state\\\": \\\"missing\\\", \\\"conclusion\\\": \\\"success\\\", \\\"job_case\\\": \\\"success\\\", \\\"jna\\\": \\\"valid\\\", \\\"review_state\\\": \\\"stale\\\"}, \\\"expected\\\": \\\"HOLD\\\", \\\"actual\\\": \\\"ELIGIBLE\\\"}\", \"{\\\"state\\\": {\\\"binding\\\": \\\"ok\\\", \\\"run_state\\\": \\\"queued"
+    },
+    {
+      "name": "repository_binding_ignored",
+      "result": "KILLED",
+      "reason": "targeted controls failed: [\"{\\\"case\\\": \\\"wrong_repo_top\\\", \\\"expected\\\": \\\"BLOCK\\\", \\\"actual\\\": \\\"ELIGIBLE\\\"}\"]"
+    },
+    {
+      "name": "pr_binding_ignored",
+      "result": "KILLED",
+      "reason": "targeted controls failed: [\"{\\\"case\\\": \\\"wrong_pr_top\\\", \\\"expected\\\": \\\"BLOCK\\\", \\\"actual\\\": \\\"ELIGIBLE\\\"}\"]"
+    },
+    {
+      "name": "revision_binding_ignored",
+      "result": "KILLED",
+      "reason": "targeted controls failed: [\"{\\\"case\\\": \\\"stale_head_top\\\", \\\"expected\\\": \\\"HOLD\\\", \\\"actual\\\": \\\"ELIGIBLE\\\"}\"]"
+    },
+    {
+      "name": "draft_accepted",
+      "result": "KILLED",
+      "reason": "targeted controls failed: [\"{\\\"case\\\": \\\"draft\\\", \\\"expected\\\": \\\"HOLD\\\", \\\"actual\\\": \\\"ELIGIBLE\\\"}\"]"
+    },
+    {
+      "name": "empty_inventory_accepted",
+      "result": "KILLED",
+      "reason": "targeted controls failed: [\"{\\\"case\\\": \\\"empty_inventory\\\", \\\"expected\\\": \\\"BLOCK\\\", \\\"actual\\\": \\\"ELIGIBLE\\\"}\"]"
+    },
+    {
+      "name": "missing_job_ignored",
+      "result": "KILLED",
+      "reason": "targeted controls failed: [\"{\\\"case\\\": \\\"partial_matrix_hold\\\", \\\"expected\\\": \\\"HOLD\\\", \\\"actual\\\": \\\"BLOCK\\\"}\", \"{\\\"case\\\": \\\"evidence_removed_leg\\\", \\\"expected\\\": \\\"HOLD\\\", \\\"actual\\\": \\\"BLOCK\\\"}\", \"{\\\"case\\\": \\\"unrelated_success\\\", \\\"expected\\\": \\\"HOLD\\\", \\\"actual\\\": \\\"BLOCK\\\"}\"]"
+    },
+    {
+      "name": "duplicate_job_ignored",
+      "result": "KILLED",
+      "reason": "raw model mismatch: [\"{\\\"state\\\": {\\\"binding\\\": \\\"ok\\\", \\\"run_state\\\": \\\"completed\\\", \\\"conclusion\\\": \\\"success\\\", \\\"job_case\\\": \\\"duplicate_first\\\", \\\"jna\\\": \\\"none\\\", \\\"review_state\\\": \\\"approve\\\"}, \\\"expected\\\": \\\"BLOCK\\\", \\\"actual\\\": \\\"ELIGIBLE\\\"}\", \"{\\\"state\\\": {\\\"binding\\\": \\\"ok\\\", \\\"run_state"
+    },
+    {
+      "name": "job_head_ignored",
+      "result": "KILLED",
+      "reason": "raw model mismatch: [\"{\\\"state\\\": {\\\"binding\\\": \\\"ok\\\", \\\"run_state\\\": \\\"completed\\\", \\\"conclusion\\\": \\\"success\\\", \\\"job_case\\\": \\\"job_wrong_sha\\\", \\\"jna\\\": \\\"none\\\", \\\"review_state\\\": \\\"approve\\\"}, \\\"expected\\\": \\\"BLOCK\\\", \\\"actual\\\": \\\"ELIGIBLE\\\"}\", \"{\\\"state\\\": {\\\"binding\\\": \\\"ok\\\", \\\"run_state\\\""
+    },
+    {
+      "name": "skipped_accepted",
+      "result": "KILLED",
+      "reason": "raw model mismatch: [\"{\\\"state\\\": {\\\"binding\\\": \\\"ok\\\", \\\"run_state\\\": \\\"completed\\\", \\\"conclusion\\\": \\\"success\\\", \\\"job_case\\\": \\\"first_skipped\\\", \\\"jna\\\": \\\"none\\\", \\\"review_state\\\": \\\"approve\\\"}, \\\"expected\\\": \\\"BLOCK\\\", \\\"actual\\\": \\\"ELIGIBLE\\\"}\", \"{\\\"state\\\": {\\\"binding\\\": \\\"ok\\\", \\\"run_state\\\""
+    },
+    {
+      "name": "unknown_conclusion_accepted",
+      "result": "KILLED",
+      "reason": "raw model mismatch: [\"{\\\"state\\\": {\\\"binding\\\": \\\"ok\\\", \\\"run_state\\\": \\\"completed\\\", \\\"conclusion\\\": \\\"success\\\", \\\"job_case\\\": \\\"unknown\\\", \\\"jna\\\": \\\"none\\\", \\\"review_state\\\": \\\"approve\\\"}, \\\"expected\\\": \\\"HOLD\\\", \\\"actual\\\": \\\"ELIGIBLE\\\"}\", \"{\\\"state\\\": {\\\"binding\\\": \\\"ok\\\", \\\"run_state\\\": \\\"com"
+    },
+    {
+      "name": "workflow_hash_ignored",
+      "result": "KILLED",
+      "reason": "raw model mismatch: [\"{\\\"state\\\": {\\\"binding\\\": \\\"wrong_hash\\\", \\\"run_state\\\": \\\"missing\\\", \\\"conclusion\\\": \\\"success\\\", \\\"job_case\\\": \\\"success\\\", \\\"jna\\\": \\\"none\\\", \\\"review_state\\\": \\\"approve\\\"}, \\\"expected\\\": \\\"BLOCK\\\", \\\"actual\\\": \\\"HOLD\\\"}\", \"{\\\"state\\\": {\\\"binding\\\": \\\"wrong_hash\\\", \\\"run_sta"
+    },
+    {
+      "name": "workflow_path_ignored",
+      "result": "KILLED",
+      "reason": "raw model mismatch: [\"{\\\"state\\\": {\\\"binding\\\": \\\"wrong_path\\\", \\\"run_state\\\": \\\"missing\\\", \\\"conclusion\\\": \\\"success\\\", \\\"job_case\\\": \\\"success\\\", \\\"jna\\\": \\\"none\\\", \\\"review_state\\\": \\\"approve\\\"}, \\\"expected\\\": \\\"BLOCK\\\", \\\"actual\\\": \\\"HOLD\\\"}\", \"{\\\"state\\\": {\\\"binding\\\": \\\"wrong_path\\\", \\\"run_sta"
+    },
+    {
+      "name": "old_attempt_selected",
+      "result": "KILLED",
+      "reason": "targeted controls failed: [\"{\\\"case\\\": \\\"rerun_latest_revision_failure\\\", \\\"expected\\\": \\\"BLOCK\\\", \\\"actual\\\": \\\"ELIGIBLE\\\"}\", \"{\\\"case\\\": \\\"rerun_pending_hold\\\", \\\"expected\\\": \\\"HOLD\\\", \\\"actual\\\": \\\"ELIGIBLE\\\"}\"]"
+    },
+    {
+      "name": "pending_run_accepted",
+      "result": "KILLED",
+      "reason": "targeted controls failed: [\"{\\\"case\\\": \\\"rerun_pending_hold\\\", \\\"expected\\\": \\\"HOLD\\\", \\\"actual\\\": \\\"BLOCK\\\"}\"]"
+    },
+    {
+      "name": "cancelled_run_ignored",
+      "result": "KILLED",
+      "reason": "raw model mismatch: [\"{\\\"state\\\": {\\\"binding\\\": \\\"ok\\\", \\\"run_state\\\": \\\"completed\\\", \\\"conclusion\\\": \\\"cancelled\\\", \\\"job_case\\\": \\\"success\\\", \\\"jna\\\": \\\"none\\\", \\\"review_state\\\": \\\"approve\\\"}, \\\"expected\\\": \\\"BLOCK\\\", \\\"actual\\\": \\\"ELIGIBLE\\\"}\", \"{\\\"state\\\": {\\\"binding\\\": \\\"ok\\\", \\\"run_state\\\": \\\""
+    }
+  ],
+  "survivors": [],
+  "targeted_checked": 23,
+  "targeted_failures": [],
+  "raw_states_checked": 24570,
+  "raw_failures": [],
+  "monotonicity_checks": 72,
+  "monotonicity_failures": [],
+  "two_requirement_states_checked": 324,
+  "two_requirement_failures": []
+}

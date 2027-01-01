@@ -1,0 +1,80 @@
+name: Merge gate
+
+# The trigger workflow lives on the protected default branch and never checks
+# out the pull request. Public repositories cannot use pull_request_target by
+# default, so the public bridge relies on required-workflow completion and
+# trusted review-attestation comment changes.
+on:
+  workflow_run:
+    workflows: ["checks"]
+    types: [completed]
+  issue_comment:
+    types: [created, edited, deleted]
+
+permissions:
+  contents: read
+  actions: read
+  checks: write
+  issues: read
+  pull-requests: read
+
+jobs:
+  resolve:
+    name: Resolve pull request revision
+    if: ${{ github.event_name == 'pull_request_target' || (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request') || (github.event_name == 'issue_comment' && github.event.issue.pull_request != null && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: write
+      pull-requests: read
+    outputs:
+      head_sha: ${{ steps.revision.outputs.head_sha }}
+    steps:
+      - name: Resolve the exact pull request HEAD
+        id: revision
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_SHA_INPUT: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.event.pull_request.head.sha }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sha="$HEAD_SHA_INPUT"
+          if [[ "$EVENT_NAME" == "issue_comment" ]]; then
+            pr="$ISSUE_NUMBER"
+            [[ "$pr" =~ ^[1-9][0-9]*$ ]] || exit 1
+            sha="$(gh api "repos/$REPOSITORY/pulls/$pr" --jq .head.sha)"
+          fi
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          post_in_progress() {
+            for attempt in 1 2 3; do
+              if gh api "repos/$REPOSITORY/check-runs" --method POST \
+                -f name="agent-ops / quality-gate" \
+                -f head_sha="$sha" \
+                -f status="in_progress" \
+                -f external_id="merge-gate:in-progress:$sha" \
+                >/dev/null; then
+                return 0
+              fi
+              sleep "$attempt"
+            done
+            return 1
+          }
+          post_in_progress || exit 1
+          printf 'head_sha=%s\n' "$sha" >> "$GITHUB_OUTPUT"
+
+  quality-gate:
+    name: Agent Ops merge gate
+    needs: resolve
+    # The event-filtered resolve job gates entry. Keeping this call job free of
+    # a duplicated dynamic condition relies on normal needs success semantics.
+    concurrency:
+      group: merge-gate-${{ github.repository }}-${{ needs.resolve.outputs.head_sha }}
+      cancel-in-progress: true
+    uses: ./.github/workflows/merge-gate.yml
+    with:
+      policy-revision: ${{ github.sha }}
+      head-sha: ${{ needs.resolve.outputs.head_sha }}

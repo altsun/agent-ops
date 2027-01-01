@@ -1,0 +1,54 @@
+name: Agent Ops merge gate (reusable)
+
+# Consumers pin this reusable workflow by full commit SHA. The evaluator only
+# reads GitHub metadata and never executes pull-request code or artifacts.
+on:
+  workflow_call:
+    inputs:
+      policy-revision:
+        description: Full merged Agent Ops commit SHA for policy, profiles and evaluator
+        required: true
+        type: string
+      head-sha:
+        description: Exact pull request HEAD resolved by the trusted bridge
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      checks: write
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: altsun/agent-ops
+          ref: ${{ inputs.policy-revision }}
+          path: trusted-policy
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: |
+            merge-gate
+            verification/merge-gate
+      - name: Evaluate required evidence and publish the stable gate check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MERGE_GATE_POLICY_REVISION: ${{ inputs.policy-revision }}
+          MERGE_GATE_HEAD_SHA: ${{ inputs.head-sha }}
+        run: |
+          set -euo pipefail
+          python3 -I -B trusted-policy/verification/merge-gate/run.py \
+            --repo "$GITHUB_REPOSITORY" \
+            --event-path "$GITHUB_EVENT_PATH" \
+            --policy-revision "$MERGE_GATE_POLICY_REVISION" \
+            --expected-head-sha "$MERGE_GATE_HEAD_SHA" \
+            --trusted-root "$PWD/trusted-policy" \
+            --output "$RUNNER_TEMP/merge-gate-decision.json"

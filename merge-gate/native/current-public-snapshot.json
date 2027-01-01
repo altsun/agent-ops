@@ -1,0 +1,1866 @@
+{
+  "schema_version": 1,
+  "observed_at": "2027-01-01T14:54:48Z",
+  "scope": "public repositories only; read-only snapshot; no private repository metadata",
+  "repositories": [
+    {
+      "repository": "altsun/agent-ops",
+      "default_branch": "main",
+      "repository_snapshot": {
+        "visibility": "public",
+        "private": false,
+        "default_branch": "main"
+      },
+      "rulesets": {
+        "ok": true,
+        "data": [
+          {
+            "id": 30858311,
+            "name": "Protect release tag v0.1.0",
+            "target": "tag",
+            "source_type": "Repository",
+            "source": "altsun/agent-ops",
+            "enforcement": "active",
+            "node_id": "RRS_lACqUmVwb3NpdG9yec5WbhCDzgHW3Ec",
+            "_links": {
+              "self": {
+                "href": "https://api.github.com/repos/altsun/agent-ops/rulesets/30858311"
+              },
+              "html": {
+                "href": "https://github.com/altsun/agent-ops/rules/30858311"
+              }
+            },
+            "created_at": "2026-12-30T10:15:05.536+07:00",
+            "updated_at": "2026-12-30T10:15:05.560+07:00"
+          },
+          {
+            "id": 30976176,
+            "name": "Require PR for primary branch",
+            "target": "branch",
+            "source_type": "Repository",
+            "source": "altsun/agent-ops",
+            "enforcement": "active",
+            "node_id": "RRS_lACqUmVwb3NpdG9yec5WbhCDzgHYqLA",
+            "_links": {
+              "self": {
+                "href": "https://api.github.com/repos/altsun/agent-ops/rulesets/30976176"
+              },
+              "html": {
+                "href": "https://github.com/altsun/agent-ops/rules/30976176"
+              }
+            },
+            "created_at": "2026-12-31T20:05:49.502+07:00",
+            "updated_at": "2026-12-31T20:05:49.529+07:00"
+          },
+          {
+            "id": 31013176,
+            "name": "Synthetic ledger CAS pilot 20261231-01",
+            "target": "branch",
+            "source_type": "Repository",
+            "source": "altsun/agent-ops",
+            "enforcement": "active",
+            "node_id": "RRS_lACqUmVwb3NpdG9yec5WbhCDzgHZOTg",
+            "_links": {
+              "self": {
+                "href": "https://api.github.com/repos/altsun/agent-ops/rulesets/31013176"
+              },
+              "html": {
+                "href": "https://github.com/altsun/agent-ops/rules/31013176"
+              }
+            },
+            "created_at": "2027-01-01T09:51:55.327+07:00",
+            "updated_at": "2027-01-01T09:51:55.357+07:00"
+          }
+        ]
+      },
+      "branch_protection": {
+        "ok": false,
+        "error": {
+          "status": "404",
+          "message": "Branch not protected"
+        }
+      },
+      "branch_rules": {
+        "ok": true,
+        "data": [
+          {
+            "type": "pull_request",
+            "parameters": {
+              "required_approving_review_count": 0,
+              "dismiss_stale_reviews_on_push": false,
+              "required_reviewers": [],
+              "require_code_owner_review": false,
+              "require_last_push_approval": false,
+              "required_review_thread_resolution": false,
+              "require_extra_approval_for_unattributed_changes": true,
+              "allowed_merge_methods": [
+                "merge",
+                "squash",
+                "rebase"
+              ]
+            },
+            "ruleset_source_type": "Repository",
+            "ruleset_source": "altsun/agent-ops",
+            "ruleset_id": 30976176
+          },
+          {
+            "type": "deletion",
+            "ruleset_source_type": "Repository",
+            "ruleset_source": "altsun/agent-ops",
+            "ruleset_id": 30976176
+          },
+          {
+            "type": "non_fast_forward",
+            "ruleset_source_type": "Repository",
+            "ruleset_source": "altsun/agent-ops",
+            "ruleset_id": 30976176
+          }
+        ]
+      },
+      "ruleset_details": [
+        {
+          "id": 30858311,
+          "name": "Protect release tag v0.1.0",
+          "target": "tag",
+          "enforcement": "active",
+          "detail": {
+            "ok": true,
+            "data": {
+              "id": 30858311,
+              "name": "Protect release tag v0.1.0",
+              "target": "tag",
+              "source_type": "Repository",
+              "source": "altsun/agent-ops",
+              "enforcement": "active",
+              "conditions": {
+                "ref_name": {
+                  "exclude": [],
+                  "include": [
+                    "refs/tags/v0.1.0"
+                  ]
+                }
+              },
+              "rules": [
+                {
+                  "type": "update"
+                },
+                {
+                  "type": "deletion"
+                }
+              ],
+              "node_id": "RRS_lACqUmVwb3NpdG9yec5WbhCDzgHW3Ec",
+              "created_at": "2026-12-30T10:15:05.536+07:00",
+              "updated_at": "2026-12-30T10:15:05.560+07:00",
+              "bypass_actors": [],
+              "current_user_can_bypass": "never",
+              "_links": {
+                "self": {
+                  "href": "https://api.github.com/repos/altsun/agent-ops/rulesets/30858311"
+                },
+                "html": {
+                  "href": "https://github.com/altsun/agent-ops/rules/30858311"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": 30976176,
+          "name": "Require PR for primary branch",
+          "target": "branch",
+          "enforcement": "active",
+          "detail": {
+            "ok": true,
+            "data": {
+              "id": 30976176,
+              "name": "Require PR for primary branch",
+              "target": "branch",
+              "source_type": "Repository",
+              "source": "altsun/agent-ops",
+              "enforcement": "active",
+              "conditions": {
+                "ref_name": {
+                  "exclude": [],
+                  "include": [
+                    "refs/heads/main"
+                  ]
+                }
+              },
+              "rules": [
+                {
+                  "type": "pull_request",
+                  "parameters": {
+                    "required_approving_review_count": 0,
+                    "dismiss_stale_reviews_on_push": false,
+                    "required_reviewers": [],
+                    "require_code_owner_review": false,
+                    "require_last_push_approval": false,
+                    "required_review_thread_resolution": false,
+                    "require_extra_approval_for_unattributed_changes": true,
+                    "allowed_merge_methods": [
+                      "merge",
+                      "squash",
+                      "rebase"
+                    ]
+                  }
+                },
+                {
+                  "type": "deletion"
+                },
+                {
+                  "type": "non_fast_forward"
+                }
+              ],
+              "node_id": "RRS_lACqUmVwb3NpdG9yec5WbhCDzgHYqLA",
+              "created_at": "2026-12-31T20:05:49.502+07:00",
+              "updated_at": "2026-12-31T20:05:49.529+07:00",
+              "bypass_actors": [],
+              "current_user_can_bypass": "never",
+              "_links": {
+                "self": {
+                  "href": "https://api.github.com/repos/altsun/agent-ops/rulesets/30976176"
+                },
+                "html": {
+                  "href": "https://github.com/altsun/agent-ops/rules/30976176"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": 31013176,
+          "name": "Synthetic ledger CAS pilot 20261231-01",
+          "target": "branch",
+          "enforcement": "active",
+          "detail": {
+            "ok": true,
+            "data": {
+              "id": 31013176,
+              "name": "Synthetic ledger CAS pilot 20261231-01",
+              "target": "branch",
+              "source_type": "Repository",
+              "source": "altsun/agent-ops",
+              "enforcement": "active",
+              "conditions": {
+                "ref_name": {
+                  "exclude": [],
+                  "include": [
+                    "refs/heads/mana-release-ledger-cas-pilot-20261231-01"
+                  ]
+                }
+              },
+              "rules": [
+                {
+                  "type": "deletion"
+                },
+                {
+                  "type": "non_fast_forward"
+                },
+                {
+                  "type": "required_linear_history"
+                },
+                {
+                  "type": "required_signatures"
+                }
+              ],
+              "node_id": "RRS_lACqUmVwb3NpdG9yec5WbhCDzgHZOTg",
+              "created_at": "2027-01-01T09:51:55.327+07:00",
+              "updated_at": "2027-01-01T09:51:55.357+07:00",
+              "bypass_actors": [],
+              "current_user_can_bypass": "never",
+              "_links": {
+                "self": {
+                  "href": "https://api.github.com/repos/altsun/agent-ops/rulesets/31013176"
+                },
+                "html": {
+                  "href": "https://github.com/altsun/agent-ops/rules/31013176"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "repository": "altsun/cv-studio",
+      "default_branch": "main",
+      "repository_snapshot": {
+        "visibility": "public",
+        "private": false,
+        "default_branch": "main"
+      },
+      "rulesets": {
+        "ok": true,
+        "data": [
+          {
+            "id": 30976211,
+            "name": "Require PR for primary branch",
+            "target": "branch",
+            "source_type": "Repository",
+            "source": "altsun/cv-studio",
+            "enforcement": "active",
+            "node_id": "RRS_lACqUmVwb3NpdG9yec5XefJizgHYqNM",
+            "_links": {
+              "self": {
+                "href": "https://api.github.com/repos/altsun/cv-studio/rulesets/30976211"
+              },
+              "html": {
+                "href": "https://github.com/altsun/cv-studio/rules/30976211"
+              }
+            },
+            "created_at": "2026-12-31T20:06:37.676+07:00",
+            "updated_at": "2026-12-31T20:06:37.702+07:00"
+          }
+        ]
+      },
+      "branch_protection": {
+        "ok": false,
+        "error": {
+          "status": "404",
+          "message": "Branch not protected"
+        }
+      },
+      "branch_rules": {
+        "ok": true,
+        "data": [
+          {
+            "type": "pull_request",
+            "parameters": {
+              "required_approving_review_count": 0,
+              "dismiss_stale_reviews_on_push": false,
+              "required_reviewers": [],
+              "require_code_owner_review": false,
+              "require_last_push_approval": false,
+              "required_review_thread_resolution": false,
+              "require_extra_approval_for_unattributed_changes": true,
+              "allowed_merge_methods": [
+                "merge",
+                "squash",
+                "rebase"
+              ]
+            },
+            "ruleset_source_type": "Repository",
+            "ruleset_source": "altsun/cv-studio",
+            "ruleset_id": 30976211
+          },
+          {
+            "type": "deletion",
+            "ruleset_source_type": "Repository",
+            "ruleset_source": "altsun/cv-studio",
+            "ruleset_id": 30976211
+          },
+          {
+            "type": "non_fast_forward",
+            "ruleset_source_type": "Repository",
+            "ruleset_source": "altsun/cv-studio",
+            "ruleset_id": 30976211
+          }
+        ]
+      },
+      "ruleset_details": [
+        {
+          "id": 30976211,
+          "name": "Require PR for primary branch",
+          "target": "branch",
+          "enforcement": "active",
+          "detail": {
+            "ok": true,
+            "data": {
+              "id": 30976211,
+              "name": "Require PR for primary branch",
+              "target": "branch",
+              "source_type": "Repository",
+              "source": "altsun/cv-studio",
+              "enforcement": "active",
+              "conditions": {
+                "ref_name": {
+                  "exclude": [],
+                  "include": [
+                    "refs/heads/main"
+                  ]
+                }
+              },
+              "rules": [
+                {
+                  "type": "pull_request",
+                  "parameters": {
+                    "required_approving_review_count": 0,
+                    "dismiss_stale_reviews_on_push": false,
+                    "required_reviewers": [],
+                    "require_code_owner_review": false,
+                    "require_last_push_approval": false,
+                    "required_review_thread_resolution": false,
+                    "require_extra_approval_for_unattributed_changes": true,
+                    "allowed_merge_methods": [
+                      "merge",
+                      "squash",
+                      "rebase"
+                    ]
+                  }
+                },
+                {
+                  "type": "deletion"
+                },
+                {
+                  "type": "non_fast_forward"
+                }
+              ],
+              "node_id": "RRS_lACqUmVwb3NpdG9yec5XefJizgHYqNM",
+              "created_at": "2026-12-31T20:06:37.676+07:00",
+              "updated_at": "2026-12-31T20:06:37.702+07:00",
+              "bypass_actors": [],
+              "current_user_can_bypass": "never",
+              "_links": {
+                "self": {
+                  "href": "https://api.github.com/repos/altsun/cv-studio/rulesets/30976211"
+                },
+                "html": {
+                  "href": "https://github.com/altsun/cv-studio/rules/30976211"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "repository": "altsun/dependency-updater",
+      "default_branch": "main",
+      "repository_snapshot": {
+        "visibility": "public",
+        "private": false,
+        "default_branch": "main"
+      },
+      "rulesets": {
+        "ok": true,
+        "data": [
+          {
+            "id": 30976222,
+            "name": "Require PR for primary branch",
+            "target": "branch",
+            "source_type": "Repository",
+            "source": "altsun/dependency-updater",
+            "enforcement": "active",
+            "node_id": "RRS_lACqUmVwb3NpdG9yec5Slx2qzgHYqN4",
+            "_links": {
+              "self": {
+                "href": "https://api.github.com/repos/altsun/dependency-updater/rulesets/30976222"
+              },
+              "html": {
+                "href": "https://github.com/altsun/dependency-updater/rules/30976222"
+              }
+            },
+            "created_at": "2026-12-31T20:06:55.879+07:00",
+            "updated_at": "2026-12-31T20:06:55.896+07:00"
+          }
+        ]
+      },
+      "branch_protection": {
+        "ok": false,
+        "error": {
+          "status": "404",
+          "message": "Branch not protected"
+        }
+      },
+      "branch_rules": {
+        "ok": true,
+        "data": [
+          {
+            "type": "pull_request",
+            "parameters": {
+              "required_approving_review_count": 0,
+              "dismiss_stale_reviews_on_push": false,
+              "required_reviewers": [],
+              "require_code_owner_review": false,
+              "require_last_push_approval": false,
+              "required_review_thread_resolution": false,
+              "require_extra_approval_for_unattributed_changes": true,
+              "allowed_merge_methods": [
+                "merge",
+                "squash",
+                "rebase"
+              ]
+            },
+            "ruleset_source_type": "Repository",
+            "ruleset_source": "altsun/dependency-updater",
+            "ruleset_id": 30976222
+          },
+          {
+            "type": "deletion",
+            "ruleset_source_type": "Repository",
+            "ruleset_source": "altsun/dependency-updater",
+            "ruleset_id": 30976222
+          },
+          {
+            "type": "non_fast_forward",
+            "ruleset_source_type": "Repository",
+            "ruleset_source": "altsun/dependency-updater",
+            "ruleset_id": 30976222
+          }
+        ]
+      },
+      "ruleset_details": [
+        {
+          "id": 30976222,
+          "name": "Require PR for primary branch",
+          "target": "branch",
+          "enforcement": "active",
+          "detail": {
+            "ok": true,
+            "data": {
+              "id": 30976222,
+              "name": "Require PR for primary branch",
+              "target": "branch",
+              "source_type": "Repository",
+              "source": "altsun/dependency-updater",
+              "enforcement": "active",
+              "conditions": {
+                "ref_name": {
+                  "exclude": [],
+                  "include": [
+                    "refs/heads/main"
+                  ]
+                }
+              },
+              "rules": [
+                {
+                  "type": "pull_request",
+                  "parameters": {
+                    "required_approving_review_count": 0,
+                    "dismiss_stale_reviews_on_push": false,
+                    "required_reviewers": [],
+                    "require_code_owner_review": false,
+                    "require_last_push_approval": false,
+                    "required_review_thread_resolution": false,
+                    "require_extra_approval_for_unattributed_changes": true,
+                    "allowed_merge_methods": [
+                      "merge",
+                      "squash",
+                      "rebase"
+                    ]
+                  }
+                },
+                {
+                  "type": "deletion"
+                },
+                {
+                  "type": "non_fast_forward"
+                }
+              ],
+              "node_id": "RRS_lACqUmVwb3NpdG9yec5Slx2qzgHYqN4",
+              "created_at": "2026-12-31T20:06:55.879+07:00",
+              "updated_at": "2026-12-31T20:06:55.896+07:00",
+              "bypass_actors": [],
+              "current_user_can_bypass": "never",
+              "_links": {
+                "self": {
+                  "href": "https://api.github.com/repos/altsun/dependency-updater/rulesets/30976222"
+                },
+                "html": {
+                  "href": "https://github.com/altsun/dependency-updater/rules/30976222"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "repository": "altsun/manga-reader",
+      "default_branch": "main",
+      "repository_snapshot": {
+        "visibility": "public",
+        "private": false,
+        "default_branch": "main"
+      },
+      "rulesets": {
+        "ok": true,
+        "data": [
+          {
+            "id": 30976200,
+            "name": "Require PR for primary branch",
+            "target": "branch",
+            "source_type": "Repository",
+            "source": "altsun/manga-reader",
+            "enforcement": "active",
+            "node_id": "RRS_lACqUmVwb3NpdG9yec5S2rc5zgHYqMg",
+            "_links": {
+              "self": {
+                "href": "https://api.github.com/repos/altsun/manga-reader/rulesets/30976200"
+              },
+              "html": {
+                "href": "https://github.com/altsun/manga-reader/rules/30976200"
+              }
+            },
+            "created_at": "2026-12-31T20:06:23.296+07:00",
+            "updated_at": "2026-12-31T20:06:23.321+07:00"
+          }
+        ]
+      },
+      "branch_protection": {
+        "ok": false,
+        "error": {
+          "status": "404",
+          "message": "Branch not protected"
+        }
+      },
+      "branch_rules": {
+        "ok": true,
+        "data": [
+          {
+            "type": "pull_request",
+            "parameters": {
+              "required_approving_review_count": 0,
+              "dismiss_stale_reviews_on_push": false,
+              "required_reviewers": [],
+              "require_code_owner_review": false,
+              "require_last_push_approval": false,
+              "required_review_thread_resolution": false,
+              "require_extra_approval_for_unattributed_changes": true,
+              "allowed_merge_methods": [
+                "merge",
+                "squash",
+                "rebase"
+              ]
+            },
+            "ruleset_source_type": "Repository",
+            "ruleset_source": "altsun/manga-reader",
+            "ruleset_id": 30976200
+          },
+          {
+            "type": "deletion",
+            "ruleset_source_type": "Repository",
+            "ruleset_source": "altsun/manga-reader",
+            "ruleset_id": 30976200
+          },
+          {
+            "type": "non_fast_forward",
+            "ruleset_source_type": "Repository",
+            "ruleset_source": "altsun/manga-reader",
+            "ruleset_id": 30976200
+          }
+        ]
+      },
+      "ruleset_details": [
+        {
+          "id": 30976200,
+          "name": "Require PR for primary branch",
+          "target": "branch",
+          "enforcement": "active",
+          "detail": {
+            "ok": true,
+            "data": {
+              "id": 30976200,
+              "name": "Require PR for primary branch",
+              "target": "branch",
+              "source_type": "Repository",
+              "source": "altsun/manga-reader",
+              "enforcement": "active",
+              "conditions": {
+                "ref_name": {
+                  "exclude": [],
+                  "include": [
+                    "refs/heads/main"
+                  ]
+                }
+              },
+              "rules": [
+                {
+                  "type": "pull_request",
+                  "parameters": {
+                    "required_approving_review_count": 0,
+                    "dismiss_stale_reviews_on_push": false,
+                    "required_reviewers": [],
+                    "require_code_owner_review": false,
+                    "require_last_push_approval": false,
+                    "required_review_thread_resolution": false,
+                    "require_extra_approval_for_unattributed_changes": true,
+                    "allowed_merge_methods": [
+                      "merge",
+                      "squash",
+                      "rebase"
+                    ]
+                  }
+                },
+                {
+                  "type": "deletion"
+                },
+                {
+                  "type": "non_fast_forward"
+                }
+              ],
+              "node_id": "RRS_lACqUmVwb3NpdG9yec5S2rc5zgHYqMg",
+              "created_at": "2026-12-31T20:06:23.296+07:00",
+              "updated_at": "2026-12-31T20:06:23.321+07:00",
+              "bypass_actors": [],
+              "current_user_can_bypass": "never",
+              "_links": {
+                "self": {
+                  "href": "https://api.github.com/repos/altsun/manga-reader/rulesets/30976200"
+                },
+                "html": {
+                  "href": "https://github.com/altsun/manga-reader/rules/30976200"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "repository": "altsun/manga-translator",
+      "default_branch": "fork-main",
+      "repository_snapshot": {
+        "visibility": "public",
+        "private": false,
+        "default_branch": "fork-main"
+      },
+      "rulesets": {
+        "ok": true,
+        "data": [
+          {
+            "id": 30976205,
+            "name": "Require PR for primary branch",
+            "target": "branch",
+            "source_type": "Repository",
+            "source": "altsun/manga-translator",
+            "enforcement": "active",
+            "node_id": "RRS_lACqUmVwb3NpdG9yec5Xl_9uzgHYqM0",
+            "_links": {
+              "self": {
+                "href": "https://api.github.com/repos/altsun/manga-translator/rulesets/30976205"
+              },
+              "html": {
+                "href": "https://github.com/altsun/manga-translator/rules/30976205"
+              }
+            },
+            "created_at": "2026-12-31T20:06:28.589+07:00",
+            "updated_at": "2026-12-31T20:06:28.628+07:00"
+          },
+          {
+            "id": 29410403,
+            "name": "default",
+            "target": "branch",
+            "source_type": "Repository",
+            "source": "altsun/manga-translator",
+            "enforcement": "active",
+            "node_id": "RRS_lACqUmVwb3NpdG9yec5Xl_9uzgHAxGM",
+            "_links": {
+              "self": {
+                "href": "https://api.github.com/repos/altsun/manga-translator/rulesets/29410403"
+              },
+              "html": {
+                "href": "https://github.com/altsun/manga-translator/rules/29410403"
+              }
+            },
+            "created_at": "2026-12-13T18:50:50.055+07:00",
+            "updated_at": "2026-12-15T23:16:38.921+07:00"
+          },
+          {
+            "id": 30277946,
+            "name": "release-pages CI integrity",
+            "target": "branch",
+            "source_type": "Repository",
+            "source": "altsun/manga-translator",
+            "enforcement": "active",
+            "node_id": "RRS_lACqUmVwb3NpdG9yec5Xl_9uzgHOATo",
+            "_links": {
+              "self": {
+                "href": "https://api.github.com/repos/altsun/manga-translator/rulesets/30277946"
+              },
+              "html": {
+                "href": "https://github.com/altsun/manga-translator/rules/30277946"
+              }
+            },
+            "created_at": "2026-12-23T08:12:59.657+07:00",
+            "updated_at": "2026-12-23T08:12:59.737+07:00"
+          },
+          {
+            "id": 30277895,
+            "name": "release-pages guard",
+            "target": "branch",
+            "source_type": "Repository",
+            "source": "altsun/manga-translator",
+            "enforcement": "active",
+            "node_id": "RRS_lACqUmVwb3NpdG9yec5Xl_9uzgHOAQc",
+            "_links": {
+              "self": {
+                "href": "https://api.github.com/repos/altsun/manga-translator/rulesets/30277895"
+              },
+              "html": {
+                "href": "https://github.com/altsun/manga-translator/rules/30277895"
+              }
+            },
+            "created_at": "2026-12-23T08:11:04.958+07:00",
+            "updated_at": "2026-12-23T08:11:05.053+07:00"
+          },
+          {
+            "id": 30298496,
+            "name": "release-ruleset-rehearsal integrity",
+            "target": "branch",
+            "source_type": "Repository",
+            "source": "altsun/manga-translator",
+            "enforcement": "active",
+            "node_id": "RRS_lACqUmVwb3NpdG9yec5Xl_9uzgHOUYA",
+            "_links": {
+              "self": {
+                "href": "https://api.github.com/repos/altsun/manga-translator/rulesets/30298496"
+              },
+              "html": {
+                "href": "https://github.com/altsun/manga-translator/rules/30298496"
+              }
+            },
+            "created_at": "2026-12-23T14:05:02.842+07:00",
+            "updated_at": "2026-12-23T14:05:02.919+07:00"
+          },
+          {
+            "id": 30298598,
+            "name": "release-ruleset-rehearsal writer",
+            "target": "branch",
+            "source_type": "Repository",
+            "source": "altsun/manga-translator",
+            "enforcement": "active",
+            "node_id": "RRS_lACqUmVwb3NpdG9yec5Xl_9uzgHOUeY",
+            "_links": {
+              "self": {
+                "href": "https://api.github.com/repos/altsun/manga-translator/rulesets/30298598"
+              },
+              "html": {
+                "href": "https://github.com/altsun/manga-translator/rules/30298598"
+              }
+            },
+            "created_at": "2026-12-23T14:06:30.065+07:00",
+            "updated_at": "2026-12-23T14:06:30.152+07:00"
+          },
+          {
+            "id": 30863620,
+            "name": "v0.14.119 tag integrity",
+            "target": "tag",
+            "source_type": "Repository",
+            "source": "altsun/manga-translator",
+            "enforcement": "active",
+            "node_id": "RRS_lACqUmVwb3NpdG9yec5Xl_9uzgHW8QQ",
+            "_links": {
+              "self": {
+                "href": "https://api.github.com/repos/altsun/manga-translator/rulesets/30863620"
+              },
+              "html": {
+                "href": "https://github.com/altsun/manga-translator/rules/30863620"
+              }
+            },
+            "created_at": "2026-12-30T11:40:34.834+07:00",
+            "updated_at": "2026-12-30T11:40:34.856+07:00"
+          }
+        ]
+      },
+      "branch_protection": {
+        "ok": false,
+        "error": {
+          "status": "404",
+          "message": "Branch not protected"
+        }
+      },
+      "branch_rules": {
+        "ok": true,
+        "data": [
+          {
+            "type": "pull_request",
+            "parameters": {
+              "required_approving_review_count": 0,
+              "dismiss_stale_reviews_on_push": false,
+              "required_reviewers": [],
+              "require_code_owner_review": false,
+              "require_last_push_approval": false,
+              "required_review_thread_resolution": false,
+              "require_extra_approval_for_unattributed_changes": true,
+              "allowed_merge_methods": [
+                "merge",
+                "squash",
+                "rebase"
+              ]
+            },
+            "ruleset_source_type": "Repository",
+            "ruleset_source": "altsun/manga-translator",
+            "ruleset_id": 30976205
+          },
+          {
+            "type": "deletion",
+            "ruleset_source_type": "Repository",
+            "ruleset_source": "altsun/manga-translator",
+            "ruleset_id": 29410403
+          },
+          {
+            "type": "non_fast_forward",
+            "ruleset_source_type": "Repository",
+            "ruleset_source": "altsun/manga-translator",
+            "ruleset_id": 29410403
+          }
+        ]
+      },
+      "ruleset_details": [
+        {
+          "id": 30976205,
+          "name": "Require PR for primary branch",
+          "target": "branch",
+          "enforcement": "active",
+          "detail": {
+            "ok": true,
+            "data": {
+              "id": 30976205,
+              "name": "Require PR for primary branch",
+              "target": "branch",
+              "source_type": "Repository",
+              "source": "altsun/manga-translator",
+              "enforcement": "active",
+              "conditions": {
+                "ref_name": {
+                  "exclude": [],
+                  "include": [
+                    "refs/heads/fork-main"
+                  ]
+                }
+              },
+              "rules": [
+                {
+                  "type": "pull_request",
+                  "parameters": {
+                    "required_approving_review_count": 0,
+                    "dismiss_stale_reviews_on_push": false,
+                    "required_reviewers": [],
+                    "require_code_owner_review": false,
+                    "require_last_push_approval": false,
+                    "required_review_thread_resolution": false,
+                    "require_extra_approval_for_unattributed_changes": true,
+                    "allowed_merge_methods": [
+                      "merge",
+                      "squash",
+                      "rebase"
+                    ]
+                  }
+                }
+              ],
+              "node_id": "RRS_lACqUmVwb3NpdG9yec5Xl_9uzgHYqM0",
+              "created_at": "2026-12-31T20:06:28.589+07:00",
+              "updated_at": "2026-12-31T20:06:28.628+07:00",
+              "bypass_actors": [],
+              "current_user_can_bypass": "never",
+              "_links": {
+                "self": {
+                  "href": "https://api.github.com/repos/altsun/manga-translator/rulesets/30976205"
+                },
+                "html": {
+                  "href": "https://github.com/altsun/manga-translator/rules/30976205"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": 29410403,
+          "name": "default",
+          "target": "branch",
+          "enforcement": "active",
+          "detail": {
+            "ok": true,
+            "data": {
+              "id": 29410403,
+              "name": "default",
+              "target": "branch",
+              "source_type": "Repository",
+              "source": "altsun/manga-translator",
+              "enforcement": "active",
+              "conditions": {
+                "ref_name": {
+                  "exclude": [],
+                  "include": [
+                    "~DEFAULT_BRANCH",
+                    "refs/heads/main"
+                  ]
+                }
+              },
+              "rules": [
+                {
+                  "type": "deletion"
+                },
+                {
+                  "type": "non_fast_forward"
+                }
+              ],
+              "node_id": "RRS_lACqUmVwb3NpdG9yec5Xl_9uzgHAxGM",
+              "created_at": "2026-12-13T18:50:50.055+07:00",
+              "updated_at": "2026-12-15T23:16:38.921+07:00",
+              "bypass_actors": [],
+              "current_user_can_bypass": "never",
+              "_links": {
+                "self": {
+                  "href": "https://api.github.com/repos/altsun/manga-translator/rulesets/29410403"
+                },
+                "html": {
+                  "href": "https://github.com/altsun/manga-translator/rules/29410403"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": 30277946,
+          "name": "release-pages CI integrity",
+          "target": "branch",
+          "enforcement": "active",
+          "detail": {
+            "ok": true,
+            "data": {
+              "id": 30277946,
+              "name": "release-pages CI integrity",
+              "target": "branch",
+              "source_type": "Repository",
+              "source": "altsun/manga-translator",
+              "enforcement": "active",
+              "conditions": {
+                "ref_name": {
+                  "exclude": [],
+                  "include": [
+                    "refs/heads/release-pages"
+                  ]
+                }
+              },
+              "rules": [
+                {
+                  "type": "deletion"
+                },
+                {
+                  "type": "non_fast_forward"
+                },
+                {
+                  "type": "required_status_checks",
+                  "parameters": {
+                    "strict_required_status_checks_policy": false,
+                    "do_not_enforce_on_create": false,
+                    "required_status_checks": [
+                      {
+                        "context": "Unit, verification, and static build",
+                        "integration_id": 15368
+                      }
+                    ]
+                  }
+                }
+              ],
+              "node_id": "RRS_lACqUmVwb3NpdG9yec5Xl_9uzgHOATo",
+              "created_at": "2026-12-23T08:12:59.657+07:00",
+              "updated_at": "2026-12-23T08:12:59.737+07:00",
+              "bypass_actors": [],
+              "current_user_can_bypass": "never",
+              "_links": {
+                "self": {
+                  "href": "https://api.github.com/repos/altsun/manga-translator/rulesets/30277946"
+                },
+                "html": {
+                  "href": "https://github.com/altsun/manga-translator/rules/30277946"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": 30277895,
+          "name": "release-pages guard",
+          "target": "branch",
+          "enforcement": "active",
+          "detail": {
+            "ok": true,
+            "data": {
+              "id": 30277895,
+              "name": "release-pages guard",
+              "target": "branch",
+              "source_type": "Repository",
+              "source": "altsun/manga-translator",
+              "enforcement": "active",
+              "conditions": {
+                "ref_name": {
+                  "exclude": [],
+                  "include": [
+                    "refs/heads/release-pages"
+                  ]
+                }
+              },
+              "rules": [
+                {
+                  "type": "deletion"
+                },
+                {
+                  "type": "non_fast_forward"
+                },
+                {
+                  "type": "creation"
+                },
+                {
+                  "type": "update",
+                  "parameters": {
+                    "update_allows_fetch_and_merge": false
+                  }
+                },
+                {
+                  "type": "required_status_checks",
+                  "parameters": {
+                    "strict_required_status_checks_policy": false,
+                    "do_not_enforce_on_create": false,
+                    "required_status_checks": [
+                      {
+                        "context": "Unit, verification, and static build",
+                        "integration_id": 15368
+                      }
+                    ]
+                  }
+                }
+              ],
+              "node_id": "RRS_lACqUmVwb3NpdG9yec5Xl_9uzgHOAQc",
+              "created_at": "2026-12-23T08:11:04.958+07:00",
+              "updated_at": "2026-12-23T08:11:05.053+07:00",
+              "bypass_actors": [],
+              "current_user_can_bypass": "never",
+              "_links": {
+                "self": {
+                  "href": "https://api.github.com/repos/altsun/manga-translator/rulesets/30277895"
+                },
+                "html": {
+                  "href": "https://github.com/altsun/manga-translator/rules/30277895"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": 30298496,
+          "name": "release-ruleset-rehearsal integrity",
+          "target": "branch",
+          "enforcement": "active",
+          "detail": {
+            "ok": true,
+            "data": {
+              "id": 30298496,
+              "name": "release-ruleset-rehearsal integrity",
+              "target": "branch",
+              "source_type": "Repository",
+              "source": "altsun/manga-translator",
+              "enforcement": "active",
+              "conditions": {
+                "ref_name": {
+                  "exclude": [],
+                  "include": [
+                    "refs/heads/release-ruleset-rehearsal-20261223"
+                  ]
+                }
+              },
+              "rules": [
+                {
+                  "type": "deletion"
+                },
+                {
+                  "type": "non_fast_forward"
+                },
+                {
+                  "type": "required_status_checks",
+                  "parameters": {
+                    "strict_required_status_checks_policy": false,
+                    "do_not_enforce_on_create": false,
+                    "required_status_checks": [
+                      {
+                        "context": "Unit, verification, and static build",
+                        "integration_id": 15368
+                      }
+                    ]
+                  }
+                }
+              ],
+              "node_id": "RRS_lACqUmVwb3NpdG9yec5Xl_9uzgHOUYA",
+              "created_at": "2026-12-23T14:05:02.842+07:00",
+              "updated_at": "2026-12-23T14:05:02.919+07:00",
+              "bypass_actors": [],
+              "current_user_can_bypass": "never",
+              "_links": {
+                "self": {
+                  "href": "https://api.github.com/repos/altsun/manga-translator/rulesets/30298496"
+                },
+                "html": {
+                  "href": "https://github.com/altsun/manga-translator/rules/30298496"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": 30298598,
+          "name": "release-ruleset-rehearsal writer",
+          "target": "branch",
+          "enforcement": "active",
+          "detail": {
+            "ok": true,
+            "data": {
+              "id": 30298598,
+              "name": "release-ruleset-rehearsal writer",
+              "target": "branch",
+              "source_type": "Repository",
+              "source": "altsun/manga-translator",
+              "enforcement": "active",
+              "conditions": {
+                "ref_name": {
+                  "exclude": [],
+                  "include": [
+                    "refs/heads/release-ruleset-rehearsal-20261223"
+                  ]
+                }
+              },
+              "rules": [
+                {
+                  "type": "creation"
+                },
+                {
+                  "type": "update",
+                  "parameters": {
+                    "update_allows_fetch_and_merge": false
+                  }
+                }
+              ],
+              "node_id": "RRS_lACqUmVwb3NpdG9yec5Xl_9uzgHOUeY",
+              "created_at": "2026-12-23T14:06:30.065+07:00",
+              "updated_at": "2026-12-23T14:06:30.152+07:00",
+              "bypass_actors": [
+                {
+                  "actor_id": 6354500,
+                  "actor_type": "Integration",
+                  "bypass_mode": "always"
+                }
+              ],
+              "current_user_can_bypass": "never",
+              "_links": {
+                "self": {
+                  "href": "https://api.github.com/repos/altsun/manga-translator/rulesets/30298598"
+                },
+                "html": {
+                  "href": "https://github.com/altsun/manga-translator/rules/30298598"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": 30863620,
+          "name": "v0.14.119 tag integrity",
+          "target": "tag",
+          "enforcement": "active",
+          "detail": {
+            "ok": true,
+            "data": {
+              "id": 30863620,
+              "name": "v0.14.119 tag integrity",
+              "target": "tag",
+              "source_type": "Repository",
+              "source": "altsun/manga-translator",
+              "enforcement": "active",
+              "conditions": {
+                "ref_name": {
+                  "exclude": [],
+                  "include": [
+                    "refs/tags/v0.14.119"
+                  ]
+                }
+              },
+              "rules": [
+                {
+                  "type": "update",
+                  "parameters": {
+                    "update_allows_fetch_and_merge": false
+                  }
+                },
+                {
+                  "type": "deletion"
+                }
+              ],
+              "node_id": "RRS_lACqUmVwb3NpdG9yec5Xl_9uzgHW8QQ",
+              "created_at": "2026-12-30T11:40:34.834+07:00",
+              "updated_at": "2026-12-30T11:40:34.856+07:00",
+              "bypass_actors": [],
+              "current_user_can_bypass": "never",
+              "_links": {
+                "self": {
+                  "href": "https://api.github.com/repos/altsun/manga-translator/rulesets/30863620"
+                },
+                "html": {
+                  "href": "https://github.com/altsun/manga-translator/rules/30863620"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "repository": "altsun/phi-calculator",
+      "default_branch": "main",
+      "repository_snapshot": {
+        "visibility": "public",
+        "private": false,
+        "default_branch": "main"
+      },
+      "rulesets": {
+        "ok": true,
+        "data": [
+          {
+            "id": 30976217,
+            "name": "Require PR for primary branch",
+            "target": "branch",
+            "source_type": "Repository",
+            "source": "altsun/phi-calculator",
+            "enforcement": "active",
+            "node_id": "RRS_lACqUmVwb3NpdG9yec5ZBsilzgHYqNk",
+            "_links": {
+              "self": {
+                "href": "https://api.github.com/repos/altsun/phi-calculator/rulesets/30976217"
+              },
+              "html": {
+                "href": "https://github.com/altsun/phi-calculator/rules/30976217"
+              }
+            },
+            "created_at": "2026-12-31T20:06:46.770+07:00",
+            "updated_at": "2026-12-31T20:06:46.804+07:00"
+          }
+        ]
+      },
+      "branch_protection": {
+        "ok": false,
+        "error": {
+          "status": "404",
+          "message": "Branch not protected"
+        }
+      },
+      "branch_rules": {
+        "ok": true,
+        "data": [
+          {
+            "type": "pull_request",
+            "parameters": {
+              "required_approving_review_count": 0,
+              "dismiss_stale_reviews_on_push": false,
+              "required_reviewers": [],
+              "require_code_owner_review": false,
+              "require_last_push_approval": false,
+              "required_review_thread_resolution": false,
+              "require_extra_approval_for_unattributed_changes": true,
+              "allowed_merge_methods": [
+                "merge",
+                "squash",
+                "rebase"
+              ]
+            },
+            "ruleset_source_type": "Repository",
+            "ruleset_source": "altsun/phi-calculator",
+            "ruleset_id": 30976217
+          },
+          {
+            "type": "deletion",
+            "ruleset_source_type": "Repository",
+            "ruleset_source": "altsun/phi-calculator",
+            "ruleset_id": 30976217
+          },
+          {
+            "type": "non_fast_forward",
+            "ruleset_source_type": "Repository",
+            "ruleset_source": "altsun/phi-calculator",
+            "ruleset_id": 30976217
+          }
+        ]
+      },
+      "ruleset_details": [
+        {
+          "id": 30976217,
+          "name": "Require PR for primary branch",
+          "target": "branch",
+          "enforcement": "active",
+          "detail": {
+            "ok": true,
+            "data": {
+              "id": 30976217,
+              "name": "Require PR for primary branch",
+              "target": "branch",
+              "source_type": "Repository",
+              "source": "altsun/phi-calculator",
+              "enforcement": "active",
+              "conditions": {
+                "ref_name": {
+                  "exclude": [],
+                  "include": [
+                    "refs/heads/main"
+                  ]
+                }
+              },
+              "rules": [
+                {
+                  "type": "pull_request",
+                  "parameters": {
+                    "required_approving_review_count": 0,
+                    "dismiss_stale_reviews_on_push": false,
+                    "required_reviewers": [],
+                    "require_code_owner_review": false,
+                    "require_last_push_approval": false,
+                    "required_review_thread_resolution": false,
+                    "require_extra_approval_for_unattributed_changes": true,
+                    "allowed_merge_methods": [
+                      "merge",
+                      "squash",
+                      "rebase"
+                    ]
+                  }
+                },
+                {
+                  "type": "deletion"
+                },
+                {
+                  "type": "non_fast_forward"
+                }
+              ],
+              "node_id": "RRS_lACqUmVwb3NpdG9yec5ZBsilzgHYqNk",
+              "created_at": "2026-12-31T20:06:46.770+07:00",
+              "updated_at": "2026-12-31T20:06:46.804+07:00",
+              "bypass_actors": [],
+              "current_user_can_bypass": "never",
+              "_links": {
+                "self": {
+                  "href": "https://api.github.com/repos/altsun/phi-calculator/rulesets/30976217"
+                },
+                "html": {
+                  "href": "https://github.com/altsun/phi-calculator/rules/30976217"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "repository": "altsun/relationships",
+      "default_branch": "main",
+      "repository_snapshot": {
+        "visibility": "public",
+        "private": false,
+        "default_branch": "main"
+      },
+      "rulesets": {
+        "ok": true,
+        "data": [
+          {
+            "id": 30976196,
+            "name": "Require PR for primary branch",
+            "target": "branch",
+            "source_type": "Repository",
+            "source": "altsun/relationships",
+            "enforcement": "active",
+            "node_id": "RRS_lACqUmVwb3NpdG9yec5Jkv4AzgHYqMQ",
+            "_links": {
+              "self": {
+                "href": "https://api.github.com/repos/altsun/relationships/rulesets/30976196"
+              },
+              "html": {
+                "href": "https://github.com/altsun/relationships/rules/30976196"
+              }
+            },
+            "created_at": "2026-12-31T20:06:18.547+07:00",
+            "updated_at": "2026-12-31T20:06:18.581+07:00"
+          }
+        ]
+      },
+      "branch_protection": {
+        "ok": false,
+        "error": {
+          "status": "404",
+          "message": "Branch not protected"
+        }
+      },
+      "branch_rules": {
+        "ok": true,
+        "data": [
+          {
+            "type": "pull_request",
+            "parameters": {
+              "required_approving_review_count": 0,
+              "dismiss_stale_reviews_on_push": false,
+              "required_reviewers": [],
+              "require_code_owner_review": false,
+              "require_last_push_approval": false,
+              "required_review_thread_resolution": false,
+              "require_extra_approval_for_unattributed_changes": true,
+              "allowed_merge_methods": [
+                "merge",
+                "squash",
+                "rebase"
+              ]
+            },
+            "ruleset_source_type": "Repository",
+            "ruleset_source": "altsun/relationships",
+            "ruleset_id": 30976196
+          },
+          {
+            "type": "deletion",
+            "ruleset_source_type": "Repository",
+            "ruleset_source": "altsun/relationships",
+            "ruleset_id": 30976196
+          },
+          {
+            "type": "non_fast_forward",
+            "ruleset_source_type": "Repository",
+            "ruleset_source": "altsun/relationships",
+            "ruleset_id": 30976196
+          }
+        ]
+      },
+      "ruleset_details": [
+        {
+          "id": 30976196,
+          "name": "Require PR for primary branch",
+          "target": "branch",
+          "enforcement": "active",
+          "detail": {
+            "ok": true,
+            "data": {
+              "id": 30976196,
+              "name": "Require PR for primary branch",
+              "target": "branch",
+              "source_type": "Repository",
+              "source": "altsun/relationships",
+              "enforcement": "active",
+              "conditions": {
+                "ref_name": {
+                  "exclude": [],
+                  "include": [
+                    "refs/heads/main"
+                  ]
+                }
+              },
+              "rules": [
+                {
+                  "type": "pull_request",
+                  "parameters": {
+                    "required_approving_review_count": 0,
+                    "dismiss_stale_reviews_on_push": false,
+                    "required_reviewers": [],
+                    "require_code_owner_review": false,
+                    "require_last_push_approval": false,
+                    "required_review_thread_resolution": false,
+                    "require_extra_approval_for_unattributed_changes": true,
+                    "allowed_merge_methods": [
+                      "merge",
+                      "squash",
+                      "rebase"
+                    ]
+                  }
+                },
+                {
+                  "type": "deletion"
+                },
+                {
+                  "type": "non_fast_forward"
+                }
+              ],
+              "node_id": "RRS_lACqUmVwb3NpdG9yec5Jkv4AzgHYqMQ",
+              "created_at": "2026-12-31T20:06:18.547+07:00",
+              "updated_at": "2026-12-31T20:06:18.581+07:00",
+              "bypass_actors": [],
+              "current_user_can_bypass": "never",
+              "_links": {
+                "self": {
+                  "href": "https://api.github.com/repos/altsun/relationships/rulesets/30976196"
+                },
+                "html": {
+                  "href": "https://github.com/altsun/relationships/rules/30976196"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "repository": "altsun/retry-policy-core",
+      "default_branch": "main",
+      "repository_snapshot": {
+        "visibility": "public",
+        "private": false,
+        "default_branch": "main"
+      },
+      "rulesets": {
+        "ok": true,
+        "data": [
+          {
+            "id": 30976216,
+            "name": "Require PR for primary branch",
+            "target": "branch",
+            "source_type": "Repository",
+            "source": "altsun/retry-policy-core",
+            "enforcement": "active",
+            "node_id": "RRS_lACqUmVwb3NpdG9yec5Yys2xzgHYqNg",
+            "_links": {
+              "self": {
+                "href": "https://api.github.com/repos/altsun/retry-policy-core/rulesets/30976216"
+              },
+              "html": {
+                "href": "https://github.com/altsun/retry-policy-core/rules/30976216"
+              }
+            },
+            "created_at": "2026-12-31T20:06:42.117+07:00",
+            "updated_at": "2026-12-31T20:06:42.157+07:00"
+          }
+        ]
+      },
+      "branch_protection": {
+        "ok": false,
+        "error": {
+          "status": "404",
+          "message": "Branch not protected"
+        }
+      },
+      "branch_rules": {
+        "ok": true,
+        "data": [
+          {
+            "type": "pull_request",
+            "parameters": {
+              "required_approving_review_count": 0,
+              "dismiss_stale_reviews_on_push": false,
+              "required_reviewers": [],
+              "require_code_owner_review": false,
+              "require_last_push_approval": false,
+              "required_review_thread_resolution": false,
+              "require_extra_approval_for_unattributed_changes": true,
+              "allowed_merge_methods": [
+                "merge",
+                "squash",
+                "rebase"
+              ]
+            },
+            "ruleset_source_type": "Repository",
+            "ruleset_source": "altsun/retry-policy-core",
+            "ruleset_id": 30976216
+          },
+          {
+            "type": "deletion",
+            "ruleset_source_type": "Repository",
+            "ruleset_source": "altsun/retry-policy-core",
+            "ruleset_id": 30976216
+          },
+          {
+            "type": "non_fast_forward",
+            "ruleset_source_type": "Repository",
+            "ruleset_source": "altsun/retry-policy-core",
+            "ruleset_id": 30976216
+          }
+        ]
+      },
+      "ruleset_details": [
+        {
+          "id": 30976216,
+          "name": "Require PR for primary branch",
+          "target": "branch",
+          "enforcement": "active",
+          "detail": {
+            "ok": true,
+            "data": {
+              "id": 30976216,
+              "name": "Require PR for primary branch",
+              "target": "branch",
+              "source_type": "Repository",
+              "source": "altsun/retry-policy-core",
+              "enforcement": "active",
+              "conditions": {
+                "ref_name": {
+                  "exclude": [],
+                  "include": [
+                    "refs/heads/main"
+                  ]
+                }
+              },
+              "rules": [
+                {
+                  "type": "pull_request",
+                  "parameters": {
+                    "required_approving_review_count": 0,
+                    "dismiss_stale_reviews_on_push": false,
+                    "required_reviewers": [],
+                    "require_code_owner_review": false,
+                    "require_last_push_approval": false,
+                    "required_review_thread_resolution": false,
+                    "require_extra_approval_for_unattributed_changes": true,
+                    "allowed_merge_methods": [
+                      "merge",
+                      "squash",
+                      "rebase"
+                    ]
+                  }
+                },
+                {
+                  "type": "deletion"
+                },
+                {
+                  "type": "non_fast_forward"
+                }
+              ],
+              "node_id": "RRS_lACqUmVwb3NpdG9yec5Yys2xzgHYqNg",
+              "created_at": "2026-12-31T20:06:42.117+07:00",
+              "updated_at": "2026-12-31T20:06:42.157+07:00",
+              "bypass_actors": [],
+              "current_user_can_bypass": "never",
+              "_links": {
+                "self": {
+                  "href": "https://api.github.com/repos/altsun/retry-policy-core/rulesets/30976216"
+                },
+                "html": {
+                  "href": "https://github.com/altsun/retry-policy-core/rules/30976216"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "repository": "altsun/trolailamnguoi-mirror",
+      "default_branch": "main",
+      "repository_snapshot": {
+        "visibility": "public",
+        "private": false,
+        "default_branch": "main"
+      },
+      "rulesets": {
+        "ok": true,
+        "data": [
+          {
+            "id": 30976219,
+            "name": "Require PR for primary branch",
+            "target": "branch",
+            "source_type": "Repository",
+            "source": "altsun/trolailamnguoi-mirror",
+            "enforcement": "active",
+            "node_id": "RRS_lACqUmVwb3NpdG9yec5Y9TA5zgHYqNs",
+            "_links": {
+              "self": {
+                "href": "https://api.github.com/repos/altsun/trolailamnguoi-mirror/rulesets/30976219"
+              },
+              "html": {
+                "href": "https://github.com/altsun/trolailamnguoi-mirror/rules/30976219"
+              }
+            },
+            "created_at": "2026-12-31T20:06:51.189+07:00",
+            "updated_at": "2026-12-31T20:06:51.225+07:00"
+          }
+        ]
+      },
+      "branch_protection": {
+        "ok": false,
+        "error": {
+          "status": "404",
+          "message": "Branch not protected"
+        }
+      },
+      "branch_rules": {
+        "ok": true,
+        "data": [
+          {
+            "type": "pull_request",
+            "parameters": {
+              "required_approving_review_count": 0,
+              "dismiss_stale_reviews_on_push": false,
+              "required_reviewers": [],
+              "require_code_owner_review": false,
+              "require_last_push_approval": false,
+              "required_review_thread_resolution": false,
+              "require_extra_approval_for_unattributed_changes": true,
+              "allowed_merge_methods": [
+                "merge",
+                "squash",
+                "rebase"
+              ]
+            },
+            "ruleset_source_type": "Repository",
+            "ruleset_source": "altsun/trolailamnguoi-mirror",
+            "ruleset_id": 30976219
+          },
+          {
+            "type": "deletion",
+            "ruleset_source_type": "Repository",
+            "ruleset_source": "altsun/trolailamnguoi-mirror",
+            "ruleset_id": 30976219
+          },
+          {
+            "type": "non_fast_forward",
+            "ruleset_source_type": "Repository",
+            "ruleset_source": "altsun/trolailamnguoi-mirror",
+            "ruleset_id": 30976219
+          }
+        ]
+      },
+      "ruleset_details": [
+        {
+          "id": 30976219,
+          "name": "Require PR for primary branch",
+          "target": "branch",
+          "enforcement": "active",
+          "detail": {
+            "ok": true,
+            "data": {
+              "id": 30976219,
+              "name": "Require PR for primary branch",
+              "target": "branch",
+              "source_type": "Repository",
+              "source": "altsun/trolailamnguoi-mirror",
+              "enforcement": "active",
+              "conditions": {
+                "ref_name": {
+                  "exclude": [],
+                  "include": [
+                    "refs/heads/main"
+                  ]
+                }
+              },
+              "rules": [
+                {
+                  "type": "pull_request",
+                  "parameters": {
+                    "required_approving_review_count": 0,
+                    "dismiss_stale_reviews_on_push": false,
+                    "required_reviewers": [],
+                    "require_code_owner_review": false,
+                    "require_last_push_approval": false,
+                    "required_review_thread_resolution": false,
+                    "require_extra_approval_for_unattributed_changes": true,
+                    "allowed_merge_methods": [
+                      "merge",
+                      "squash",
+                      "rebase"
+                    ]
+                  }
+                },
+                {
+                  "type": "deletion"
+                },
+                {
+                  "type": "non_fast_forward"
+                }
+              ],
+              "node_id": "RRS_lACqUmVwb3NpdG9yec5Y9TA5zgHYqNs",
+              "created_at": "2026-12-31T20:06:51.189+07:00",
+              "updated_at": "2026-12-31T20:06:51.225+07:00",
+              "bypass_actors": [],
+              "current_user_can_bypass": "never",
+              "_links": {
+                "self": {
+                  "href": "https://api.github.com/repos/altsun/trolailamnguoi-mirror/rulesets/30976219"
+                },
+                "html": {
+                  "href": "https://github.com/altsun/trolailamnguoi-mirror/rules/30976219"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
