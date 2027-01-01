@@ -1,0 +1,192 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://example.invalid/agent-ops/schemas/prototypes/capability-benchmark-receipt.v1.schema.json",
+  "title": "Synthetic capability benchmark receipt v1 (issue #274, inactive prototype)",
+  "description": "Offline scoring receipt for canned synthetic outputs. Synthetic-only evidence: no model was invoked and no billing class or availability claim is established.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "evidence", "admitted", "violations", "results", "summary"],
+  "properties": {
+    "schema": { "const": "capability-benchmark-receipt.v1" },
+    "evidence": { "const": "synthetic_only" },
+    "admitted": { "type": "boolean" },
+    "violations": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "corpus_schema_unsupported",
+          "responses_schema_unsupported",
+          "document_too_large",
+          "duplicate_fixture_id",
+          "unknown_category",
+          "unknown_rubric",
+          "invalid_fixture_id",
+          "invalid_expected",
+          "corpus_digest_mismatch",
+          "response_unknown_fixture",
+          "duplicate_attempt_id",
+          "duplicate_fixture_attempt",
+          "invalid_status",
+          "invalid_tokens",
+          "invalid_latency"
+        ]
+      }
+    },
+    "corpus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["corpus_version", "seed", "digest"],
+      "properties": {
+        "corpus_version": { "type": "string", "minLength": 1 },
+        "seed": { "type": "integer", "minimum": 0 },
+        "digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+      }
+    },
+    "responses_digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "runner": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version", "seed"],
+      "properties": {
+        "name": { "const": "canned-fixtures" },
+        "version": { "type": "string", "minLength": 1 },
+        "seed": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "results": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "fixture_id",
+          "category",
+          "verdict",
+          "availability",
+          "correctness",
+          "reason",
+          "latency_ms",
+          "tokens",
+          "billing_class"
+        ],
+        "properties": {
+          "fixture_id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{2,31}$" },
+          "category": {
+            "enum": [
+              "arithmetic",
+              "data_transform",
+              "instruction_compliance",
+              "tool_call_description"
+            ]
+          },
+          "verdict": {
+            "enum": [
+              "CORRECT",
+              "INCORRECT",
+              "MALFORMED",
+              "NOT_SCORED_TIMEOUT",
+              "NOT_SCORED_CAPACITY",
+              "NOT_SCORED_ERROR",
+              "NOT_SCORED_INCOMPLETE",
+              "NOT_RUN"
+            ]
+          },
+          "availability": {
+            "enum": ["AVAILABLE", "TIMEOUT", "CAPACITY", "ERROR", "INCOMPLETE", "UNKNOWN"]
+          },
+          "correctness": { "enum": ["CORRECT", "INCORRECT", "MALFORMED", "UNKNOWN"] },
+          "reason": {
+            "enum": [
+              "exact_match",
+              "exact_mismatch",
+              "json_match",
+              "json_mismatch",
+              "malformed_json",
+              "timeout_not_scored",
+              "capacity_not_scored",
+              "error_not_scored",
+              "incomplete_not_scored",
+              "no_attempt_recorded"
+            ]
+          },
+          "latency_ms": { "type": ["integer", "null"], "minimum": 0 },
+          "tokens": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["input", "output"],
+            "properties": {
+              "input": { "type": ["integer", "null"], "minimum": 0 },
+              "output": { "type": ["integer", "null"], "minimum": 0 }
+            }
+          },
+          "billing_class": { "const": "UNKNOWN" }
+        }
+      }
+    },
+    "summary": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": [
+        "fixtures",
+        "attempts_recorded",
+        "not_run",
+        "correct",
+        "incorrect",
+        "malformed",
+        "not_scored_timeout",
+        "not_scored_capacity",
+        "not_scored_error",
+        "not_scored_incomplete",
+        "accuracy"
+      ],
+      "properties": {
+        "fixtures": { "type": "integer", "minimum": 1 },
+        "attempts_recorded": { "type": "integer", "minimum": 0 },
+        "not_run": { "type": "integer", "minimum": 0 },
+        "correct": { "type": "integer", "minimum": 0 },
+        "incorrect": { "type": "integer", "minimum": 0 },
+        "malformed": { "type": "integer", "minimum": 0 },
+        "not_scored_timeout": { "type": "integer", "minimum": 0 },
+        "not_scored_capacity": { "type": "integer", "minimum": 0 },
+        "not_scored_error": { "type": "integer", "minimum": 0 },
+        "not_scored_incomplete": { "type": "integer", "minimum": 0 },
+        "accuracy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["correct", "valid_scored"],
+          "properties": {
+            "correct": { "type": "integer", "minimum": 0 },
+            "valid_scored": { "type": "integer", "minimum": 0 }
+          }
+        }
+      }
+    },
+    "limitations": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "admitted": { "const": true } } },
+      "then": {
+        "required": ["corpus", "responses_digest", "runner", "limitations"],
+        "properties": {
+          "violations": { "maxItems": 0 },
+          "results": { "minItems": 1 },
+          "summary": { "type": "object" }
+        }
+      },
+      "else": {
+        "required": ["violations"],
+        "properties": {
+          "violations": { "minItems": 1 },
+          "results": { "maxItems": 0 },
+          "summary": { "type": "null" }
+        }
+      }
+    }
+  ]
+}
