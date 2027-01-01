@@ -15,6 +15,7 @@ USES = re.compile(
     r"uses:\s+altsun/agent-ops/\.github/workflows/merge-gate\.yml@([0-9a-f]{40})"
 )
 REVISION = re.compile(r"policy-revision:\s*([0-9a-f]{40})")
+WORKFLOWS = re.compile(r"^\s*workflows:\s*(\[[^\n]*\])\s*$", re.MULTILINE)
 BRIDGE = Path(".github/workflows/merge-gate-trigger.yml")
 LOCAL = Path(".github/merge-gate/profile.v1.json")
 CANONICAL = Path(".github/merge-gate/canonical-profile.v1.json")
@@ -70,6 +71,19 @@ def main(argv: list[str] | None = None) -> int:
     pin = pin_match.group(1)
     if pin != revision_match.group(1):
         fail("bridge workflow pin and policy revision differ")
+    workflow_match = WORKFLOWS.search(bridge)
+    if not workflow_match:
+        fail("bridge does not declare a workflow_run workflow list")
+    try:
+        bridge_workflows = json.loads(workflow_match.group(1))
+    except json.JSONDecodeError:
+        fail("bridge workflow_run list is not a JSON/YAML-style workflow name array")
+    if (
+        not isinstance(bridge_workflows, list)
+        or not bridge_workflows
+        or any(not isinstance(item, str) or not item for item in bridge_workflows)
+    ):
+        fail("bridge workflow_run list is malformed")
     canonical_path = args.canonical_profile
     if canonical_path is None and (root / CANONICAL).exists():
         canonical_path = root / CANONICAL
@@ -86,6 +100,13 @@ def main(argv: list[str] | None = None) -> int:
         required = canonical.get("required_workflows")
         if not isinstance(required, list) or not required:
             fail("canonical mandatory workflow inventory is empty")
+        required_names = {
+            item.get("name")
+            for item in required
+            if isinstance(item, dict) and isinstance(item.get("name"), str)
+        }
+        if not required_names.issubset(set(bridge_workflows)):
+            fail("bridge workflow_run list omits one or more required workflow names")
         canonical_jobs: dict[str, set[str]] = {}
         checked_files: list[str] = []
         for item in required:

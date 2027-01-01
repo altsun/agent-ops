@@ -9,6 +9,10 @@ on:
         description: Full merged Agent Ops commit SHA for policy, profiles and evaluator
         required: true
         type: string
+      head-sha:
+        description: Exact pull request HEAD resolved by the trusted bridge
+        required: true
+        type: string
 
 permissions: {}
 
@@ -38,11 +42,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           MERGE_GATE_POLICY_REVISION: ${{ inputs.policy-revision }}
+          MERGE_GATE_HEAD_SHA: ${{ inputs.head-sha }}
         run: |
           set -euo pipefail
           python3 -I -B trusted-policy/verification/merge-gate/run.py \
             --repo "$GITHUB_REPOSITORY" \
             --event-path "$GITHUB_EVENT_PATH" \
             --policy-revision "$MERGE_GATE_POLICY_REVISION" \
+            --expected-head-sha "$MERGE_GATE_HEAD_SHA" \
             --trusted-root "$PWD/trusted-policy" \
             --output "$RUNNER_TEMP/merge-gate-decision.json"

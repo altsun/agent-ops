@@ -24,6 +24,11 @@ check out pull-request code, use secrets, or grant write permissions beyond
 `contents: read`, `actions: read`, `checks: write`, `issues: read` and
 `pull-requests: read`.
 
+`workflow_run.workflows` must list the exact name of **every** canonical
+required workflow. A multi-workflow consumer that lists only one name can miss
+the final completion event; `consumer_check.py` rejects that bridge before
+rollout.
+
 The canonical profile records the expected workflow ID, path, SHA-256 of the
 workflow file and every mandatory job display name. For a matrix job, list every
 matrix leg explicitly. A conditionally skipped or path-filtered job cannot be
@@ -47,6 +52,13 @@ attestation. This is an attestation, not proof of reviewer intent.
 If a required workflow or job changes, the canonical profile's digest and job
 list must be updated through the normal trusted review path before the new
 workflow can be accepted. A digest mismatch is `INVALID_EVIDENCE`, not a pass.
+
+During a bootstrap where a consumer must change a required workflow's trigger
+or fork guard, the canonical profile may be prepared for the pushed consumer
+rollout branch before that branch merges. The consumer bridge must remain
+absent/unactivated until the new workflow file is on its default branch; never
+activate a bridge whose profile digest does not yet match the consumer's
+default branch.
 
 Removing the bridge after native activation while the check is still required
 is a lockout risk. Follow [`ROLLBACK.md`](ROLLBACK.md) and do not bypass

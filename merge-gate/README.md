@@ -48,6 +48,15 @@ never checks out or executes pull-request code or artifacts. It calls
 `.github/workflows/merge-gate.yml` at the pinned Agent Ops SHA, which checks out
 only the trusted canonical policy and evaluator.
 
+The bridge first resolves the event's PR HEAD in a read-only job and immediately
+publishes an `in_progress` `agent-ops / quality-gate` check on that exact HEAD.
+Only then does the trusted reusable workflow collect evidence. Collection or
+validation errors publish a terminal HOLD/BLOCK on the same resolved head, so
+an old successful check is superseded while re-evaluation is running and on the
+normal error paths. If GitHub's API is unavailable before even the in-progress
+check can be created, no client-side design can revoke the previous check;
+that availability window is an explicit limitation of the GitHub check API.
+
 The evaluator:
 
 1. resolves the open pull request from GitHub metadata;
@@ -83,6 +92,9 @@ rejects partial matrix completion.
 - GitHub Actions, GitHub's REST API and the job metadata they report are in the
   trusted computing base. The model check does not prove the GitHub service or
   a runner executed a command correctly.
+- Review-marker comments from commenters outside the profile's allowed
+  associations are ignored; malformed or stale attestations from trusted
+  associations fail closed.
 - The reusable workflow and its checkout action are pinned by full SHA. Fork
   pull requests receive no secrets and no privileged context in the gate.
 - `review-gate` is a governance attestation. The gate binds the recorded
@@ -93,6 +105,9 @@ rejects partial matrix completion.
   `15368`). A workflow with `checks: write` can emit a same-app check name.
   Native activation must therefore be assessed with this producer-identity
   limitation in mind; native protection is not claimed as stronger than it is.
+- Evaluation is bound to the event's resolved PR head. If the PR advances, the
+  older event only posts to the older head and a synchronize/readiness/workflow
+  event for the new head owns the new head's decision.
 - `merge_group` execution is not enabled for this rollout. The reusable
   workflow targets `pull_request` evidence; a repository that enables a merge
   queue needs a separately tested bridge/evidence contract before activation.

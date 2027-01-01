@@ -380,6 +380,7 @@ def _review_records(
     repository: str,
     pr: int,
     head_sha: str,
+    allowed_associations: set[str],
 ) -> list[dict[str, Any]]:
     comments = client.get_pages(
         f"/repos/{repository}/issues/{pr}/comments",
@@ -392,6 +393,10 @@ def _review_records(
             raise EvidenceInvalid("PR comment is not an object")
         body = comment.get("body")
         if not isinstance(body, str):
+            continue
+        if comment.get("author_association") not in allowed_associations:
+            # Untrusted commenters cannot suppress a merge by quoting or
+            # malformedly copying the structured attestation marker.
             continue
         if POLICY_BEGIN not in body and POLICY_END not in body:
             continue
@@ -456,6 +461,8 @@ def collect_evidence(
     repository: str,
     pr: int,
     profile: Mapping[str, Any],
+    *,
+    expected_head_sha: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     """Return normalized evidence, context and the PR object."""
     pr_data = _require_mapping(
@@ -476,6 +483,10 @@ def collect_evidence(
     author = pr_data.get("user") if isinstance(pr_data.get("user"), Mapping) else {}
     if not isinstance(head_sha, str) or len(head_sha) != 40 or not isinstance(base_sha, str):
         raise EvidenceInvalid("pull request revisions are malformed")
+    if expected_head_sha is not None and expected_head_sha != head_sha:
+        raise EvidenceUnavailable(
+            "pull request HEAD advanced beyond the event revision"
+        )
     context = {
         "repository": repository,
         "pr": pr,
@@ -546,7 +557,17 @@ def collect_evidence(
                 "runs": runs,
             }
         )
-    reviews = _review_records(client, repository, pr, head_sha)
+    review_config = merged_profile.get("required_review")
+    allowed_associations: set[str] = set()
+    if isinstance(review_config, Mapping) and isinstance(
+        review_config.get("allowed_associations"), list
+    ):
+        allowed_associations = {
+            item for item in review_config["allowed_associations"] if isinstance(item, str)
+        }
+    reviews = _review_records(
+        client, repository, pr, head_sha, allowed_associations
+    )
     advisory: list[dict[str, Any]] = []
     for item in merged_profile.get("advisory_workflows", []):
         if not isinstance(item, Mapping):

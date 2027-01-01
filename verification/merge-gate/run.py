@@ -13,8 +13,10 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from decision import ALLOW, BLOCK, HOLD, evaluate
+from decision import ALLOW, BLOCK, DECISION_CONTRACT, HOLD, evaluate
 from github_collector import (
+    POLICY_BEGIN,
+    POLICY_END,
     EvidenceInvalid,
     EvidenceUnavailable,
     GitHubClient,
@@ -32,33 +34,6 @@ def _is_text(value: Any) -> bool:
 
 def _load_json(path: Path) -> Any:
     return strict_json(path.read_text(encoding="utf-8"))
-
-
-def _empty_report(
-    repository: str,
-    pr: int,
-    head_sha: str,
-    base_sha: str,
-    status: str,
-    reason: str,
-) -> dict[str, Any]:
-    decision = HOLD if status in {"MISSING", "PENDING", "QUEUED", "STALE", "UNKNOWN"} else BLOCK
-    return {
-        "schema_version": 1,
-        "repository": repository,
-        "pr": pr,
-        "head_sha": head_sha,
-        "base_sha": base_sha,
-        "event": "pull_request",
-        "draft": False,
-        "decision": decision,
-        "reasons": [{"code": "GATE_" + status, "message": reason}],
-        "requirements": [
-            {"id": "gate-context", "kind": "context", "status": status, "reason": reason}
-        ],
-        "advisory": [],
-        "limitations": ["No decision was made over partial evidence."],
-    }
 
 
 def _resolve_trigger(
@@ -172,12 +147,46 @@ def _write_summary(wrapper: dict[str, Any]) -> None:
         stream.write("\n".join(lines) + "\n")
 
 
+def _publish_error_check(
+    client: GitHubClient,
+    repository: str,
+    check_name: str,
+    head_sha: str | None,
+    result: str,
+    message: str,
+    policy_revision: str,
+) -> bool:
+    if not isinstance(head_sha, str) or not SHA.fullmatch(head_sha):
+        return False
+    try:
+        client.post_json(
+            f"/repos/{repository}/check-runs",
+            {
+                "name": check_name,
+                "head_sha": head_sha,
+                "status": "completed",
+                "conclusion": CONCLUSION[result],
+                "external_id": f"merge-gate:error:{repository}:{head_sha}:{policy_revision}",
+                "details_url": f"https://github.com/{repository}/commit/{head_sha}/checks",
+                "output": {
+                    "title": f"{check_name}: {result}",
+                    "summary": message[:65000],
+                    "text": "Evidence was not sufficient to make an ELIGIBLE decision.",
+                },
+            },
+        )
+    except (EvidenceUnavailable, EvidenceInvalid):
+        return False
+    return True
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", required=True)
     parser.add_argument("--pr", type=int)
     parser.add_argument("--trigger-run-id", type=int)
     parser.add_argument("--event-path", type=Path)
+    parser.add_argument("--expected-head-sha")
     parser.add_argument("--policy-revision", default=os.environ.get("MERGE_GATE_POLICY_REVISION", "local"))
     parser.add_argument("--trusted-root", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--preflight", action="store_true")
@@ -195,6 +204,9 @@ def main(argv: list[str] | None = None) -> int:
     if not args.preflight and not SHA.fullmatch(args.policy_revision):
         print("merge gate: workflow mode requires a full policy revision SHA", file=sys.stderr)
         return 2
+    if args.expected_head_sha is not None and not SHA.fullmatch(args.expected_head_sha):
+        print("merge gate: expected head SHA is malformed", file=sys.stderr)
+        return 2
 
     root = args.trusted_root
     try:
@@ -206,6 +218,18 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if not isinstance(policy, dict) or (profile is not None and not isinstance(profile, dict)):
         print("merge gate: canonical policy or profile is not an object", file=sys.stderr)
+        return 2
+    if policy.get("decision_contract") != DECISION_CONTRACT:
+        print("merge gate: policy decision contract drifted from the implementation", file=sys.stderr)
+        return 2
+    review_meta = policy.get("review_attestation")
+    if (
+        not isinstance(review_meta, dict)
+        or review_meta.get("schema_version") != 1
+        or review_meta.get("marker_begin") != POLICY_BEGIN
+        or review_meta.get("marker_end") != POLICY_END
+    ):
+        print("merge gate: policy review attestation metadata drifted", file=sys.stderr)
         return 2
 
     event = {}
@@ -219,6 +243,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"merge gate: {error}", file=sys.stderr)
         return 2
 
+    client: GitHubClient | None = None
     try:
         client = GitHubClient(token, args.api_url)
         pr = args.pr
@@ -260,13 +285,47 @@ def main(argv: list[str] | None = None) -> int:
             }
             if trigger_workflow_id not in allowed:
                 raise EvidenceInvalid("trigger workflow is not a required canonical workflow")
-        evidence, context, merged_profile = collect_evidence(client, args.repo, pr, profile)
+        evidence, context, merged_profile = collect_evidence(
+            client,
+            args.repo,
+            pr,
+            profile,
+            expected_head_sha=args.expected_head_sha,
+        )
         report = evaluate(merged_profile, evidence, context, policy)
     except EvidenceUnavailable as error:
         print(f"merge gate HOLD: {error}", file=sys.stderr)
+        if (
+            not args.preflight
+            and client is not None
+            and _publish_error_check(
+                client,
+                args.repo,
+                policy["gate_check_name"],
+                args.expected_head_sha,
+                HOLD,
+                str(error),
+                args.policy_revision,
+            )
+        ):
+            return 0
         return 2
     except EvidenceInvalid as error:
         print(f"merge gate BLOCK: {error}", file=sys.stderr)
+        if (
+            not args.preflight
+            and client is not None
+            and _publish_error_check(
+                client,
+                args.repo,
+                policy["gate_check_name"],
+                args.expected_head_sha,
+                BLOCK,
+                str(error),
+                args.policy_revision,
+            )
+        ):
+            return 0
         return 1
 
     wrapper = {

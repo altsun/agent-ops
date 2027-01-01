@@ -13,7 +13,14 @@ GATE_DIR = ROOT / "verification" / "merge-gate"
 sys.path.insert(0, str(GATE_DIR))
 
 from decision import apply_local_profile, evaluate  # noqa: E402
-from github_collector import strict_json  # noqa: E402
+from github_collector import (  # noqa: E402
+    POLICY_BEGIN,
+    POLICY_END,
+    EvidenceUnavailable,
+    _review_records,
+    collect_evidence,
+    strict_json,
+)
 
 HEAD = "a" * 40
 OLD = "9" * 40
@@ -395,9 +402,140 @@ def test_bridge_resolves_review_comments_and_serializes_by_head() -> None:
     gate = trigger["jobs"]["quality-gate"]
     assert gate["needs"] == "resolve"
     assert "needs.resolve.outputs.head_sha" in gate["concurrency"]["group"]
+    assert trigger["jobs"]["resolve"]["permissions"]["checks"] == "write"
+    assert gate["with"]["head-sha"] == "${{ needs.resolve.outputs.head_sha }}"
+    resolver_run = trigger["jobs"]["resolve"]["steps"][0]["run"]
+    assert "status=\"in_progress\"" in resolver_run
+    assert "check-runs" in resolver_run
     reusable = yaml.safe_load(
         (ROOT / ".github" / "workflows" / "merge-gate.yml").read_text()
     )
     permissions = reusable["jobs"]["evaluate"]["permissions"]
     assert permissions["issues"] == "read"
     assert permissions["checks"] == "write"
+
+
+def test_untrusted_review_markers_cannot_block_an_owner_approval() -> None:
+    class FakeClient:
+        def __init__(self, comments: list[dict[str, Any]]) -> None:
+            self.comments = comments
+
+        def get_pages(self, *_args: Any, **_kwargs: Any) -> list[dict[str, Any]]:
+            return self.comments
+
+    def comment(association: str, body: str, login: str = "external") -> dict[str, Any]:
+        return {
+            "id": 1,
+            "user": {"login": login},
+            "author_association": association,
+            "body": body,
+        }
+
+    attestation = {
+        "schema_version": 1,
+        "repository": REPO,
+        "pr": 7,
+        "head_sha": HEAD,
+        "verdict": "APPROVE",
+        "reviewer": "independent",
+        "reviewer_login": "owner",
+        "independence": "separate-run",
+    }
+    valid = POLICY_BEGIN + json.dumps(attestation) + POLICY_END
+    malformed = POLICY_BEGIN + "{not-json" + POLICY_END
+    owner = comment("OWNER", valid, "owner")
+    untrusted = [comment("NONE", malformed), comment("NONE", valid)]
+    records = _review_records(FakeClient([owner, *untrusted]), REPO, 7, HEAD, {"OWNER"})
+    assert len(records) == 1
+    assert records[0]["verdict"] == "APPROVE"
+    assert evaluate(profile(), evidence(reviews=records), context())["decision"] == "ELIGIBLE"
+    trusted_bad = _review_records(
+        FakeClient([comment("OWNER", malformed, "owner")]),
+        REPO,
+        7,
+        HEAD,
+        {"OWNER"},
+    )
+    assert trusted_bad[0]["schema_version"] == 0
+
+
+def test_policy_bounds_and_review_associations_are_enforced() -> None:
+    local = {
+        "schema_version": 1,
+        "repository": REPO,
+        "required_jobs": [
+            {"workflow_path": ".github/workflows/ci.yml", "name": "test"},
+            {"workflow_path": ".github/workflows/ci.yml", "name": "lint"},
+        ],
+        "test_commands": ["npm test"],
+    }
+    merged = apply_local_profile(profile(), local)
+    policy = {
+        "max_required_workflows": 64,
+        "max_required_jobs": 1,
+        "review_attestation": {"allowed_associations": ["OWNER"]},
+    }
+    report = evaluate(merged, evidence(), context(), policy)
+    assert report["decision"] == "BLOCK"
+    assert report["reasons"][0]["code"] == "REQUIRED_JOB_BOUND"
+    narrowed = {
+        "max_required_workflows": 64,
+        "max_required_jobs": 64,
+        "review_attestation": {"allowed_associations": ["OWNER"]},
+    }
+    report = evaluate(profile(), evidence(), context(), narrowed)
+    assert report["reasons"][0]["code"] == "REVIEW_POLICY_BOUND"
+
+
+def test_policy_contract_and_review_markers_match_runtime() -> None:
+    from decision import DECISION_CONTRACT
+
+    policy = json.loads((ROOT / "merge-gate" / "policy.v1.json").read_text())
+    assert policy["decision_contract"] == DECISION_CONTRACT
+    assert policy["review_attestation"]["marker_begin"] == POLICY_BEGIN
+    assert policy["review_attestation"]["marker_end"] == POLICY_END
+
+
+def test_advanced_pr_head_is_held_before_evidence_collection() -> None:
+    class FakeClient:
+        def get_json(self, _path: str, **_kwargs: Any) -> dict[str, Any]:
+            return {
+                "number": 7,
+                "state": "open",
+                "base": {
+                    "ref": "main",
+                    "sha": BASE,
+                    "repo": {"full_name": REPO},
+                },
+                "head": {"sha": HEAD},
+                "user": {"login": "altsun"},
+                "draft": False,
+            }
+
+    try:
+        collect_evidence(
+            FakeClient(), REPO, 7, profile(), expected_head_sha=OLD
+        )
+    except EvidenceUnavailable as error:
+        assert "advanced" in str(error)
+    else:
+        raise AssertionError("an advanced PR head must not be evaluated as current")
+
+
+def test_error_paths_publish_terminal_hold_and_block_checks() -> None:
+    import run as gate_run
+
+    class FakeClient:
+        def __init__(self) -> None:
+            self.body: dict[str, Any] | None = None
+
+        def post_json(self, _path: str, body: dict[str, Any]) -> None:
+            self.body = body
+
+    fake = FakeClient()
+    assert gate_run._publish_error_check(
+        fake, REPO, "agent-ops / quality-gate", HEAD, "HOLD", "unavailable", "a" * 40
+    )
+    assert fake.body is not None
+    assert fake.body["conclusion"] == "action_required"
+    assert fake.body["head_sha"] == HEAD

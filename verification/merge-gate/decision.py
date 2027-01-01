@@ -506,8 +506,30 @@ def evaluate(
     requirements = profile.get("required_workflows")
     if not isinstance(requirements, list) or not requirements:
         return reject("EMPTY_REQUIRED_INVENTORY", "the mandatory workflow inventory is empty")
-    if len(requirements) > 64:
+    max_workflows = policy.get("max_required_workflows", 64)
+    max_jobs = policy.get("max_required_jobs", 64)
+    if (
+        not _is_int(max_workflows)
+        or not 1 <= max_workflows <= 64
+        or not _is_int(max_jobs)
+        or not 1 <= max_jobs <= 64
+    ):
+        return reject("INVALID_POLICY", "policy workflow/job bounds are invalid")
+    if len(requirements) > max_workflows:
         return reject("REQUIRED_INVENTORY_BOUND", "the mandatory workflow inventory exceeds 64 entries")
+    for requirement in requirements:
+        if not isinstance(requirement, Mapping):
+            return reject("INVALID_POLICY", "a required workflow is not an object")
+        jobs = requirement.get("required_jobs")
+        if not isinstance(jobs, list) or len(jobs) > max_jobs:
+            return reject("REQUIRED_JOB_BOUND", "a required workflow exceeds the policy job bound")
+    review_policy = profile.get("required_review")
+    if isinstance(review_policy, Mapping) and review_policy.get("enabled") is True:
+        policy_allowed = (policy.get("review_attestation") or {}).get("allowed_associations")
+        if isinstance(policy_allowed, list) and not set(
+            review_policy.get("allowed_associations", [])
+        ).issubset(set(policy_allowed)):
+            return reject("REVIEW_POLICY_BOUND", "profile review associations exceed policy")
     ids: list[Any] = []
     for requirement in requirements:
         if not isinstance(requirement, Mapping):
