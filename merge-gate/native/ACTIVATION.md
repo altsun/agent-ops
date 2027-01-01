@@ -75,6 +75,18 @@ server-side rules cannot distinguish same-app producers. This is a material
 residual risk. Do not claim stronger provenance until a dedicated GitHub App
 or an approved organization-level trusted-workflow mechanism is available.
 
+## Actions event policy prerequisite
+
+GitHub's default public-repository Actions policy rejects
+`pull_request_target` at startup. The public rollout bridges therefore use
+`workflow_run` plus trusted `issue_comment` only. If immediate draft-to-ready
+lifecycle re-evaluation is required, the owner must separately approve and
+enable the repository Actions event policy for `pull_request_target`; this
+mission does not change that setting. Until then, a ready transition is
+evaluated when a required workflow runs for that transition or a trusted review
+comment triggers the bridge. Native ruleset activation must not be represented
+as complete while this prerequisite is unverified.
+
 Private repositories that receive HTTP 403 for rulesets are not eligible for
 this package. They remain `AGENT_ENFORCED` through the canonical preflight,
 which must refuse merge unless the exact-HEAD decision is ELIGIBLE. This is

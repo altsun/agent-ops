@@ -39,11 +39,16 @@ The implementation is a hybrid distribution architecture:
 
 The trusted producer is a bridge workflow on the consumer's protected default
 branch. It runs after a required workflow completes
-(`workflow_run: completed`) and on pull-request lifecycle events through
-`pull_request_target`, including `ready_for_review` and
-`converted_to_draft`. It also re-evaluates on pull-request
-`issue_comment` create/edit/delete events so adding, editing or removing the
-required review attestation cannot leave a stale successful check behind.
+(`workflow_run: completed`) and on pull-request `issue_comment`
+create/edit/delete events so adding, editing or removing the required review
+attestation cannot leave a stale successful check behind. GitHub restricts
+`pull_request_target` on public repositories by default; public bridges
+therefore omit that trigger. A public draft-to-ready transition is re-evaluated
+when a required workflow runs for the transition or a trusted review comment
+triggers it. An owner may separately approve the repository Actions event
+policy and add `pull_request_target` for immediate lifecycle re-evaluation;
+the canonical evaluator supports that event. Private or policy-enabled
+repositories may add the lifecycle trigger.
 Issue-comment triggers are limited to OWNER, MEMBER and COLLABORATOR
 associations; untrusted commenters cannot drive the gate. It
 never checks out or executes pull-request code or artifacts. It calls
@@ -116,6 +121,11 @@ rejects partial matrix completion.
 - `merge_group` execution is not enabled for this rollout. The reusable
   workflow targets `pull_request` evidence; a repository that enables a merge
   queue needs a separately tested bridge/evidence contract before activation.
+- Public repositories do not use `pull_request_target` in this rollout because
+  GitHub's default Actions policy rejects it at startup. Immediate draft/
+  ready lifecycle re-evaluation is therefore not claimed for public
+  repositories until a required workflow runs or the owner approves the
+  Actions event policy.
 - Private repositories whose GitHub plan returns HTTP 403 for rulesets cannot
   use native enforcement. Their fallback is **AGENT_ENFORCED**, not equivalent
   to server-side enforcement: the agent must run the canonical preflight and
