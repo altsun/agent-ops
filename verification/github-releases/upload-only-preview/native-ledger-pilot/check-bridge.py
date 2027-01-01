@@ -452,12 +452,15 @@ def post_owner_binding_controls():
     return controls,1
 
 
-# Exact timestamp strings observed on the approved provider setup, used
-# here solely as literal synthetic fixtures. No endpoint or credentials.
+# Actual public rule metadata and environment UTC timestamp observed on the
+# approved setup, reused only as literal synthetic fixtures. The alternate
+# environment offset pair below is constructed for a raw-binding regression,
+# not an observed provider value. No endpoint or credentials.
 OBS_CREATED="2027-01-01T09:51:55.327+07:00"
 OBS_UPDATED="2027-01-01T09:51:55.357+07:00"
 OBS_HISTORY="2027-01-01T09:51:55.427+07:00"
-OBS_ENV="2027-01-01T09:52:25.123+07:00"
+OBS_ENV_UTC="2027-01-01T02:47:56Z"
+SYNTH_ENV="2027-01-01T09:52:25.123+07:00"
 EQUIV_CREATED="2027-01-01T02:51:55.327Z"
 EQUIV_UPDATED="2027-01-01T02:51:55.357Z"
 EQUIV_ENV="2027-01-01T02:52:25.123Z"
@@ -493,15 +496,15 @@ def timestamp_oracle():
 def raw_provider_fixture():
     s=Service()
     s.created=OBS_CREATED
-    s.updated=OBS_ENV
+    s.updated=SYNTH_ENV
     s.public_rule["created_at"]=OBS_CREATED;s.public_rule["updated_at"]=OBS_UPDATED
     s.s["ruleset_public_sha256"]=digest(s.public_rule)
-    s.s["ruleset_updated_at"]=OBS_UPDATED;s.s["environment_updated_at"]=OBS_ENV
+    s.s["ruleset_updated_at"]=OBS_UPDATED;s.s["environment_updated_at"]=SYNTH_ENV
     return s
 
 
 def timestamp_controls():
-    for value in (OBS_CREATED,OBS_UPDATED,OBS_HISTORY,OBS_ENV,"2027-01-01T02:51:55.357Z",
+    for value in (OBS_CREATED,OBS_UPDATED,OBS_HISTORY,OBS_ENV_UTC,SYNTH_ENV,"2027-01-01T02:51:55.357Z",
                   "2027-01-01T02:51:55.357000000+00:00","2027-01-01T00:00:00-05:30"):
         need(b.valid_provider_timestamp(value),"literal positive timestamp")
     invalid=(None,True,7,[],{},"2027-01-01T09:51:55","2027-01-01 09:51:55Z",
@@ -509,16 +512,16 @@ def timestamp_controls():
              "２０２７-01-01T09:51:55Z","2027-01-01T09:51:55.1234567890Z",
              "2027-01-01T09:51:55-00:00","0001-01-01T00:00:00+00:01","9999-12-31T23:59:59-00:01")
     for value in invalid:need(not b.valid_provider_timestamp(value),"literal invalid timestamp")
-    controls=7+len(invalid)
+    controls=8+len(invalid)
     s=raw_provider_fixture();s.mode="hidden-both";s.s["allow_hidden_bypass_probe"]=True;a=s.admitted()
     m=b.strict_json(s.raw);pr=a["protection"]
-    need(m["setup"]["ruleset_updated_at"]==OBS_UPDATED and m["setup"]["environment_updated_at"]==OBS_ENV
+    need(m["setup"]["ruleset_updated_at"]==OBS_UPDATED and m["setup"]["environment_updated_at"]==SYNTH_ENV
          and m["protection"]==pr and pr["rules"]["ruleset_public_sha256"]==digest(s.public_rule)
-         and pr["rules"]["ruleset_updated_at"]==OBS_UPDATED and pr["environment"]["environment_updated_at"]==OBS_ENV,
+         and pr["rules"]["ruleset_updated_at"]==OBS_UPDATED and pr["environment"]["environment_updated_at"]==SYNTH_ENV,
          "exact raw provider input survives manifest and admission")
     r=call(s,a);request=r["post_owner_request"]
     need(r["result"]=="DISCOVERY_HOLD" and r["write_authority"] is False and len(s.writes)==2
-         and request["ruleset_updated_at"]==OBS_UPDATED and request["environment_updated_at"]==OBS_ENV
+         and request["ruleset_updated_at"]==OBS_UPDATED and request["environment_updated_at"]==SYNTH_ENV
          and request["protection"]==pr,"exact raw receipt no authority")
     controls+=2
     fields=("request_sha256","repository_id","setup_sha256","owner_id","run_id","pilot_job_id","target_ref","winner","rule_id","environment_id",
