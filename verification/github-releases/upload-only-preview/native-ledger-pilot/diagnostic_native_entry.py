@@ -18,6 +18,7 @@ import diagnostic_projection as projection
 from expiring_diagnostic_prepare import Diagnostic, ReadObserver
 import expiring_preview as old
 import hosted_cli as h
+import ruleset_diagnostic as ruleset_diag
 from native_adapter import explicit_tls, strict_json
 
 WORKFLOW_SHA256="c2880b2649331c96e332d2efaa28f4a42da98f08ba1c8e1a4e9f2444085438e9"
@@ -165,7 +166,7 @@ def snapshot(reader,s,run_id):
          and repo.get("private") is False and repo.get("archived") is False
          and repo.get("fork") is False and repo.get("owner",{}).get("id")==s["owner_id"],"repo-identity")
     one_prepare_job(reader,s,run_id)
-    b.read_rules(reader,s)
+    ruleset_diag.read_rules(reader,s)
     environment(reader,s)
     need(b.current_ref(reader)==s["genesis"],"genesis-head")
     genesis=reader.get("commit",s["genesis"])
@@ -212,7 +213,7 @@ def execute(env,*,read_connection,clock=None):
         return {"result":"DIAGNOSTIC_READ_ONLY","write_authority":False,
                 "stage":"complete","route":"none","reason":"none"}
     except Exception as error:
-        return d.held(error)
+        return ruleset_diag.receipt(error,d.stage,d.route) or d.held(error)
 
 def main(argv=None,*,env=None,read_connection=None,clock=None,emit=print):
     argv=sys.argv[1:] if argv is None else argv
