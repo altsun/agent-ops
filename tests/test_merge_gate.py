@@ -1,17 +1,20 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 from pathlib import Path
 from typing import Any
 
 import jsonschema
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 GATE_DIR = ROOT / "verification" / "merge-gate"
 sys.path.insert(0, str(GATE_DIR))
 
+from consumer_check import main as consumer_check_main  # noqa: E402
 from decision import apply_local_profile, evaluate  # noqa: E402
 from github_collector import (  # noqa: E402
     POLICY_BEGIN,
@@ -539,3 +542,77 @@ def test_error_paths_publish_terminal_hold_and_block_checks() -> None:
     assert fake.body is not None
     assert fake.body["conclusion"] == "action_required"
     assert fake.body["head_sha"] == HEAD
+
+
+def test_consumer_check_requires_all_required_workflows(tmp_path: Path) -> None:
+    workflows = tmp_path / ".github" / "workflows"
+    gate_dir = tmp_path / ".github" / "merge-gate"
+    workflows.mkdir(parents=True)
+    gate_dir.mkdir(parents=True)
+    ci = workflows / "ci.yml"
+    ci.write_text("name: CI\n", encoding="utf-8")
+    bridge = workflows / "merge-gate-trigger.yml"
+    bridge_text = (
+        "on:\n  workflow_run:\n    workflows: [\"CI\", \"Windows CI\"]\n"
+        "jobs:\n  q:\n    uses: altsun/agent-ops/.github/workflows/merge-gate.yml@"
+        + "a" * 40
+        + "\n    with:\n      policy-revision: "
+        + "a" * 40
+        + "\n"
+    )
+    bridge.write_text(bridge_text, encoding="utf-8")
+    local = {
+        "schema_version": 1,
+        "repository": REPO,
+        "required_jobs": [
+            {"workflow_path": ".github/workflows/ci.yml", "name": "test"},
+            {"workflow_path": ".github/workflows/ci.yml", "name": "windows"},
+        ],
+        "test_commands": ["npm test"],
+    }
+    canonical = {
+        "schema_version": 1,
+        "repository": REPO,
+        "base_branch": "main",
+        "enforcement_mode": "WORKFLOW_READY",
+        "gate_check_name": "agent-ops / quality-gate",
+        "required_workflows": [
+            {
+                "id": "ci",
+                "workflow_id": 1,
+                "name": "CI",
+                "path": ".github/workflows/ci.yml",
+                "file_sha256": hashlib.sha256(ci.read_bytes()).hexdigest(),
+                "required_jobs": ["test"],
+            },
+            {
+                "id": "windows-ci",
+                "workflow_id": 2,
+                "name": "Windows CI",
+                "path": ".github/workflows/ci.yml",
+                "file_sha256": hashlib.sha256(ci.read_bytes()).hexdigest(),
+                "required_jobs": ["windows"],
+            },
+        ],
+        "required_review": {
+            "enabled": True,
+            "allowed_associations": ["OWNER"],
+            "allow_same_account_reviewer": True,
+        },
+        "advisory_workflows": [],
+        "local_profile": {
+            "path": ".github/merge-gate/profile.v1.json",
+            "required": True,
+        },
+    }
+    (gate_dir / "profile.v1.json").write_text(json.dumps(local), encoding="utf-8")
+    canonical_path = gate_dir / "canonical-profile.v1.json"
+    canonical_path.write_text(json.dumps(canonical), encoding="utf-8")
+    assert consumer_check_main(
+        ["--repo-root", str(tmp_path), "--canonical-profile", str(canonical_path)]
+    ) == 0
+    bridge.write_text(bridge_text.replace('["CI", "Windows CI"]', '["CI"]'), encoding="utf-8")
+    with pytest.raises(SystemExit):
+        consumer_check_main(
+            ["--repo-root", str(tmp_path), "--canonical-profile", str(canonical_path)]
+        )
