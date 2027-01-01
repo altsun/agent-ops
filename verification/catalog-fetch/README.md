@@ -31,14 +31,30 @@ that a later offline `sync` consumes.
   the canonical manifest data bound to the archive.
 - Verification completes before materialization. Output is written to a
   temporary directory beside `--output` and atomically renamed; `--output` must
-  not exist. Failures exit nonzero with a specific reason and leave no output.
+  not exist. The destination path itself (including a dangling link) and its
+  parent directory must not be a symlink or junction
+  (`output_symlink_not_allowed`, `output_parent_symlink_not_allowed`). Failures
+  exit nonzero with a specific reason and leave no output.
+- Materialization mode contract: on POSIX each extracted file is chmod-ed to its
+  recorded `0644`/`0755` mode, permission bits are read back on the temporary
+  files, and `sync` re-verifies the same exact bits
+  (`materialize_mode_failed:<path>`, `materialize_mode_mismatch:<path>`,
+  `release_mode_mismatch:<path>`). On Windows/NTFS POSIX mode bits are not
+  representable: `os.chmod` only toggles the read-only attribute, so files must
+  be writable and the manifest/record mode remains authoritative metadata
+  without an asserted executable bit.
 - The verified directory carries `.agentops-release.json` (archive/manifest
   digests, version, tag, commit, tag object, repository, CI/provenance
   references, per-file list). `sync` requires that record, re-verifies all
   extracted files and `manifest.json` against it, rejects extra/missing files
   and symlinks/junctions, uses the recorded commit, and accepts `catalog.ref`
-  only when it equals that commit or the exact tag. The git-checkout path is
-  unchanged and takes no network access.
+  only when it equals that commit or the exact tag. The release source root
+  itself must not be a symlink or junction
+  (`release_source_symlink_not_allowed`). A normal Git checkout or worktree
+  (a source with `.git`) keeps the existing Git resolution path even when an
+  incidental `manifest.json` or `.agentops-release.json` exists at its root; a
+  non-Git directory with `manifest.json` but no record fails with
+  `release_record_missing`. The git-checkout path takes no network access.
 
 ## Independent oracle
 
@@ -49,7 +65,7 @@ documented release format in `docs/github-releases.md`, using only Python
 builders. `oracle_valid()` independently re-derives the expected allowlist,
 required paths/groups, digests, archive membership/order/metadata and manifest
 bindings and returns its own validity verdict. For every package-level control
-the oracle verdict is compared with the production verdict (32 compared,
+the oracle verdict is compared with the production verdict (33 compared,
 FP=0, FN=0). For the accepted package, production output bytes and recorded
 digests are also compared directly with the oracle's raw fixture bytes and
 independently computed SHA-256 values.
@@ -61,9 +77,10 @@ proof of Git or GitHub behavior.
 
 ## Controls
 
-- 3 positive controls: verified fetch + extracted byte/digest equality; offline
-  `sync` resolving the verified directory with recorded commit/tag; same-origin
-  redirect followed to the asset.
+- 5 positive controls: verified fetch plus extracted byte/digest and
+  platform-mode equality; offline `sync` resolving the verified directory with
+  recorded commit/tag; same-origin redirect followed to the asset; historical
+  v0.1.0-format package fetch; historical-format offline `sync`.
 - 48 negative controls: invalid arguments/tag/pin/repository/timeout/base URL,
   pre-existing output, HTTP 404/500, redirect without location/off-host/loop,
   declared and streamed response size bounds, read timeout, blocked output
@@ -79,27 +96,62 @@ and nothing contacts GitHub or any external host. The off-host redirect target
 is another loopback address (`127.0.0.9`) and is rejected before any request is
 made to it.
 
-## Targeted mutants
+## Historical v0.1.0-format compatibility
+
+The immutable `v0.1.0` producer allowlist had no `catalog/agents.yaml` entry and
+its historical verification rule has no generated Reviewer designations
+section. A synthetic package built offline from that exact allowlist shape
+(without `catalog/agents.yaml`) is fetched and then resolved by offline
+`sync`; both are accepted. This is a **format-level receipt only**: no actual
+released `v0.1.0` archive/manifest bytes were downloaded or used, and the real
+immutable artifact's compatibility remains NOT RUN. The current consumer
+requires the next release produced with the current allowlist for a verified
+release; see `docs/configuration.md`.
+
+## Mutation evidence (two separate families)
 
 Mutant source copies are made in a temporary directory from
-`src/agentops/catalog_release.py` via exact single-site replacements; no
-repository file is modified. A mutant is killed when the matching negative
-control (which checks the specific rejection reason) no longer sees the
-intended production rejection, either because the invalid package is accepted
-or because the rejection reason changes. The layered checks mean several
-mutants fall through to a different safeguard rather than being accepted; the
-reason-specific controls still detect them (defense in depth).
+`src/agentops/catalog_release.py`; no repository file is modified. Evidence
+schema 2 separates genuine behavioral mutations from rejection-reason
+diagnostics.
 
-| Mutant | Production reason | Mutant observation |
+### Acceptance-invariant mutants (verdict flips)
+
+Each mutant changes production so a known-invalid package is **accepted** or a
+known-valid package is **rejected**. A case is killed only when the verdict
+actually flips and the opposite control still keeps its baseline outcome
+(specificity). Result: **8/8 killed, 0 surviving**.
+
+| Mutant | Direction | Baseline | Mutant | Specificity |
+| --- | --- | --- | --- | --- |
+| `pin-binding-removed` | accepts-invalid | `archive_sha256_mismatch` | accepted | valid-still-accepted |
+| `tag-binding-removed` | accepts-invalid | `manifest_tag_mismatch` | accepted | valid-still-accepted |
+| `commit-format-binding-removed` | accepts-invalid | `manifest_commit_invalid` | accepted | valid-still-accepted |
+| `allowlist-binding-removed` | accepts-invalid | `allowlist_violation:evil.txt` | accepted | valid-still-accepted |
+| `archive-mode-binding-removed` | accepts-invalid | `archive_member_mode_mismatch:LICENSE` | accepted | valid-still-accepted |
+| `path-safety-and-allowlist-removed` | accepts-invalid | `unsafe_path:../evil` | accepted | valid-still-accepted |
+| `archive-and-materialize-hash-binding-removed` | accepts-invalid | `archive_member_hash_mismatch:catalog/rules/core/coding.md` | accepted | valid-still-accepted |
+| `overstrict-version-check` | rejects-valid | accepted | `manifest_version_mismatch` | invalid-still-rejected |
+
+Some acceptance flips require removing two layers (for example the explicit
+pin check and the manifest pin check, or archive-member hash and materialization
+readback). Single-layer removals that still refuse are recorded below as
+diagnostics, not as kills.
+
+### Diagnostic single-guard removals (not kills)
+
+These mutants still reject the invalid package because another layer holds;
+they record whether the rejection reason changed. Result: **6/6 still rejected,
+6 reason changed**.
+
+| Mutant | Baseline | Mutant |
 | --- | --- | --- |
-| `hash-pin-binding` | `archive_sha256_mismatch` | `manifest_archive_pin_mismatch` |
-| `version-binding` | `manifest_version_mismatch` | `manifest_inner_mismatch` |
-| `tag-binding` | `manifest_tag_mismatch` | `manifest_inner_mismatch` |
-| `commit-binding` | `manifest_commit_invalid` | `archive_inner_manifest_size_mismatch` |
-| `allowlist-binding` | `allowlist_violation:evil.txt` | `archive_missing_member:agent-ops-0.1.0/evil.txt` |
-| `path-safety-binding` | `unsafe_member_path:agent-ops-0.1.0/../evil` | `archive_extra_member:agent-ops-0.1.0/../evil` |
-
-Result: 6/6 killed, 0 surviving.
+| `hash-pin-diagnostic` | `archive_sha256_mismatch` | `manifest_archive_pin_mismatch` |
+| `version-diagnostic` | `manifest_version_mismatch` | `manifest_inner_mismatch` |
+| `tag-diagnostic` | `manifest_tag_mismatch` | `manifest_inner_mismatch` |
+| `commit-diagnostic` | `manifest_commit_invalid` | `archive_inner_manifest_size_mismatch` |
+| `allowlist-diagnostic` | `allowlist_violation:evil.txt` | `archive_missing_member:agent-ops-0.1.0/evil.txt` |
+| `path-safety-diagnostic` | `unsafe_member_path:agent-ops-0.1.0/../evil` | `archive_extra_member:agent-ops-0.1.0/../evil` |
 
 ## Reproduce
 
@@ -108,10 +160,13 @@ uv run python -B verification/catalog-fetch/check.py --evidence-out verification
 uv run python -m pytest -q tests/test_catalog_fetch_verification.py tests/test_catalog_release.py
 ```
 
-Expected stdout lines: `PASS controls: 3 positive, 48 negative`,
-`PASS oracle: 32 compared, FP=0 FN=0`,
-`PASS mutants: 6/6 killed, 0 surviving`. The pytest suite byte-compares
-[`evidence.json`](evidence.json) with a fresh deterministic run.
+Expected stdout lines: `PASS controls: 5 positive, 48 negative`,
+`PASS oracle: 33 compared, FP=0 FN=0`, and
+`PASS mutants: acceptance 8/8 killed, 0 surviving; diagnostic 6 still rejected, 6 reason changed`.
+The pytest suite byte-compares [`evidence.json`](evidence.json) with a fresh
+deterministic run. Platform-specific mode/link controls (POSIX exact mode bits
+and symlinks; Windows writable-only mode, junction rejection) live in
+`tests/test_catalog_release.py` and run on the respective CI platform.
 
 ## NOT RUN / limits
 
@@ -122,9 +177,14 @@ Expected stdout lines: `PASS controls: 3 positive, 48 negative`,
 - Signature/timestamp verification beyond the manifest's recorded CI/provenance
   references is out of scope; the local verification record is a trusted local
   record like the lock/snapshot, not a signature.
-- Filesystem mode/executable-bit fidelity on Windows is not asserted; the
-  archive/manifest modes are verified in the archive, and the write attempt is
-  best effort.
+- Windows NTFS has no POSIX mode bits: executable 0755 fidelity is verified in
+  the archive/manifest/record and is not asserted on disk; Windows filesystem
+  checks cover the writable attribute and read-only rejection. POSIX mode
+  checks are in `tests/test_catalog_release.py` and run on the Linux CI
+  platform; this authoring session ran on Windows and the POSIX-only readback
+  test was skipped there.
+- The actual immutable `v0.1.0` release artifact was not downloaded or
+  verified; only the synthetic historical-format receipt above was run.
 - `sync` cannot re-hash the original archive after fetch (only the extracted
   files, inner manifest and record fields); record tampering is detected only
   insofar as it disagrees with extracted content/manifest structure. This is the

@@ -16,6 +16,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import tarfile
 import tempfile
 import time
@@ -48,6 +49,7 @@ GITHUB_ASSET_HOSTS = frozenset(
 )
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
+MODE_BITS = {"0644": 0o644, "0755": 0o755}
 VERSION_RE = re.compile(
     r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)"
     r"(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?\Z"
@@ -580,6 +582,56 @@ def verify_archive(
     return extracted
 
 
+def _is_link_like(path: Path) -> bool:
+    return path.is_symlink() or bool(getattr(path, "is_junction", lambda: False)())
+
+
+def _expected_mode(item: dict[str, Any]) -> int:
+    return MODE_BITS[item["mode"]]
+
+
+def _verify_platform_mode(path: Path, item: dict[str, Any], *, prefix: str) -> None:
+    """Verify the documented platform mode semantics for a materialized file.
+
+    POSIX: permission bits must equal the manifest/record mode exactly
+    (0644 or 0755). Windows/NTFS has no POSIX permission bits; os.chmod only
+    toggles the read-only attribute, so a materialized file must be writable
+    and the manifest/record mode remains authoritative metadata (an executable
+    bit is not representable or asserted on NTFS).
+    """
+    try:
+        mode = stat.S_IMODE(path.stat().st_mode)
+    except OSError as error:
+        raise FetchError(f"{prefix}_stat_failed:{item['path']}") from error
+    if os.name == "nt":
+        require(bool(mode & stat.S_IWRITE), f"{prefix}_mode_mismatch:{item['path']}")
+    else:
+        require(mode == _expected_mode(item), f"{prefix}_mode_mismatch:{item['path']}")
+
+
+def _apply_platform_mode(path: Path, item: dict[str, Any], *, prefix: str) -> None:
+    try:
+        os.chmod(path, _expected_mode(item))
+    except OSError as error:
+        raise FetchError(f"{prefix}_mode_failed:{item['path']}") from error
+
+
+def _check_output_path(output: Path) -> Path:
+    """Validate the lexical destination path before resolving it.
+
+    Mirrors the catalog no-symlink/junction policy: neither the destination
+    itself (including a dangling symlink/junction) nor its parent directory may
+    be a link, and the destination must not exist. Ancestors above the parent
+    are the caller's chosen filesystem location, as with a project root.
+    """
+    path = Path(output)
+    require(not any(part == ".." for part in path.parts), "unsafe_output_path")
+    require(not _is_link_like(path), "output_symlink_not_allowed")
+    require(not os.path.lexists(path), "output_exists")
+    require(not _is_link_like(path.parent), "output_parent_symlink_not_allowed")
+    return path
+
+
 def _write_record_file(path: Path, content: str) -> None:
     with path.open("w", encoding="utf-8", newline="\n") as stream:
         stream.write(content)
@@ -593,23 +645,27 @@ def materialize_release(
     inner_bytes: bytes,
     record: dict[str, Any],
 ) -> None:
-    output = output.resolve()
+    output = _check_output_path(output).resolve()
     require(not output.exists() and not output.is_symlink(), "output_exists")
     try:
         output.parent.mkdir(parents=True, exist_ok=True)
     except OSError as error:
         raise FetchError("output_write_failed") from error
+    require(not _is_link_like(output.parent), "output_parent_symlink_not_allowed")
     temp = Path(tempfile.mkdtemp(prefix=f".{output.name}.", suffix=".tmp", dir=output.parent))
     try:
         for item in files:
             target = temp.joinpath(*item["path"].split("/"))
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(extracted[item["path"]])
             try:
-                os.chmod(target, 0o755 if item["mode"] == "0755" else 0o644)
-            except OSError:
-                pass
-        (temp / "manifest.json").write_bytes(inner_bytes)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(extracted[item["path"]])
+            except OSError as error:
+                raise FetchError(f"output_write_failed:{item['path']}") from error
+            _apply_platform_mode(target, item, prefix="materialize")
+        manifest_target = temp / "manifest.json"
+        manifest_target.write_bytes(inner_bytes)
+        _apply_platform_mode(manifest_target, {"path": "manifest.json", "mode": "0644"},
+                             prefix="materialize")
         for item in files:
             target = temp.joinpath(*item["path"].split("/"))
             data = target.read_bytes()
@@ -617,10 +673,13 @@ def materialize_release(
                 len(data) == item["size"] and sha256_hex(data) == item["sha256"],
                 f"materialize_mismatch:{item['path']}",
             )
+            _verify_platform_mode(target, item, prefix="materialize")
         require(
-            (temp / "manifest.json").read_bytes() == inner_bytes,
+            manifest_target.read_bytes() == inner_bytes,
             "materialize_manifest_mismatch",
         )
+        _verify_platform_mode(manifest_target, {"path": "manifest.json", "mode": "0644"},
+                              prefix="materialize")
         _write_record_file(
             temp / RELEASE_RECORD,
             json.dumps(record, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
@@ -667,8 +726,7 @@ def fetch_release(
         isinstance(timeout_seconds, (int, float)) and timeout_seconds > 0,
         "invalid_timeout",
     )
-    output = Path(output)
-    require(not output.exists() and not output.is_symlink(), "output_exists")
+    output = _check_output_path(Path(output))
     manifest_name = f"{PACKAGE_NAME}-{version}.manifest.json"
     archive_name = f"{PACKAGE_NAME}-{version}.tar.gz"
     prefix = f"{base}/{validated_repository}/releases/download/{release}"
@@ -764,7 +822,9 @@ def _validate_file_entry_list(value: Any) -> list[dict[str, Any]]:
 
 def verify_release_source(source: Path) -> dict[str, Any]:
     """Re-verify an extracted release directory for offline ``sync``."""
-    source = source.resolve()
+    original = Path(source)
+    require(not _is_link_like(original), "release_source_symlink_not_allowed")
+    source = original.resolve()
     record_path = source / RELEASE_RECORD
     require(record_path.is_file() and not record_path.is_symlink(), "release_record_missing")
     try:
@@ -881,11 +941,14 @@ def verify_release_source(source: Path) -> dict[str, Any]:
             len(data) == item["size"] and sha256_hex(data) == item["sha256"],
             f"release_file_hash_mismatch:{relative}",
         )
+        _verify_platform_mode(target, item, prefix="release")
     manifest_path = source / "manifest.json"
     require(
         manifest_path.is_file() and not manifest_path.is_symlink(),
         "release_manifest_unreadable",
     )
+    _verify_platform_mode(manifest_path, {"path": "manifest.json", "mode": "0644"},
+                          prefix="release")
     require(
         manifest_path.stat().st_size <= MAX_MANIFEST_BYTES,
         "release_manifest_too_large",

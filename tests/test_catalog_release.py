@@ -8,7 +8,9 @@ import hashlib
 import http.server
 import io
 import json
+import os
 import shutil
+import stat
 import tarfile
 import threading
 
@@ -76,13 +78,15 @@ def _tar_bytes(entries):
     return compressed.getvalue()
 
 
-def make_package():
+def make_package(*, include_agents: bool = True):
     """Build a synthetic verified package using only the documented format."""
     raw_files = {
         "LICENSE": (b"MIT synthetic license\n", "license", "0644"),
         "catalog/rules/core/coding.md": (b"# Coding rule\n", "rules", "0644"),
         "catalog/rules/core/verification.md": (
-            b"# Verification rule\n\nReviewer designations are generated.\n",
+            b"# Verification rule\n\nReviewer designations are generated.\n"
+            if include_agents
+            else b"# Historical verification rule\n",
             "rules",
             "0644",
         ),
@@ -106,6 +110,8 @@ def make_package():
         ".githooks/pre-push": (b"#!/bin/sh\nexit 0\n", "hooks", "0755"),
         "schemas/project-manifest.v1.schema.json": (b"{}\n", "manifest", "0644"),
     }
+    if not include_agents:
+        raw_files.pop("catalog/agents.yaml")
     files = [
         {
             "path": path,
@@ -583,3 +589,165 @@ def test_sync_rejects_tampered_or_incomplete_release_directory(server, tmp_path)
     (incomplete / RELEASE_RECORD).unlink()
     with pytest.raises(ValueError, match="release_record_missing"):
         resolve(incomplete, project)
+
+
+def _git_catalog_source(root):
+    from agentops.catalog import git
+    source = root / "git-catalog-origin"
+    (source / "catalog/rules/core").mkdir(parents=True)
+    (source / "catalog/profiles").mkdir(parents=True)
+    (source / "config").mkdir(parents=True)
+    (source / "catalog/rules/core/coding.md").write_text("# Coding rule\n", encoding="utf-8")
+    (source / "catalog/profiles/default.yaml").write_text(
+        "rules:\n  include: []\nskills:\n  include: []\n", encoding="utf-8")
+    (source / "config/defaults.yaml").write_text(
+        "rules:\n  include: [core/coding]\nskills:\n  include: []\n", encoding="utf-8")
+    git(source, "init")
+    git(source, "add", ".")
+    git(source, "-c", "user.name=Synthetic Test", "-c",
+        "user.email=synthetic@example.invalid", "commit", "-m", "fixture")
+    return source
+
+
+def test_git_checkout_classification_precedes_incidental_root_files(tmp_path):
+    from agentops.catalog import git
+    source = _git_catalog_source(tmp_path)
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / ".agentops.yaml").write_text(project_manifest(), encoding="utf-8")
+    head = git(source, "rev-parse", "HEAD")
+    for name in ("manifest.json", ".agentops-release.json"):
+        (source / name).write_text("{}\n", encoding="utf-8")
+        resolved = resolve(source, project)
+        assert resolved["catalog_commit"] == head
+        assert resolved["unreproducible"] is False
+        (source / name).unlink()
+
+
+def test_release_like_directory_without_record_is_rejected(tmp_path):
+    source = tmp_path / "incomplete-release"
+    source.mkdir()
+    (source / "manifest.json").write_text("{}\n", encoding="utf-8")
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / ".agentops.yaml").write_text(project_manifest(), encoding="utf-8")
+    with pytest.raises(ValueError, match="release_record_missing"):
+        resolve(source, project)
+
+
+def test_historical_v0_1_0_format_package_fetches_and_syncs(server, tmp_path, monkeypatch):
+    monkeypatch.setattr("agentops.catalog.user_data_path", lambda *a, **kw: tmp_path / "userdata")
+    package = make_package(include_agents=False)
+    server.install(package)
+    output = tmp_path / "historical"
+    result = fetch_release(**fetch_kwargs(server, output, package))
+    assert result["status"] == "verified"
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / ".agentops.yaml").write_text(project_manifest(), encoding="utf-8")
+    resolved = resolve(output, project)
+    assert resolved["catalog_commit"] == COMMIT
+    assert "Historical verification rule" in resolved["files"]["AGENTS.md"]
+
+
+def test_materialized_modes_and_sync_readback_contract(server, tmp_path, monkeypatch):
+    monkeypatch.setattr("agentops.catalog.user_data_path", lambda *a, **kw: tmp_path / "userdata")
+    package = make_package()
+    server.install(package)
+    output = tmp_path / "modes"
+    fetch_release(**fetch_kwargs(server, output, package))
+    for item in json.loads(package["sidecar_bytes"])["files"]:
+        target = output.joinpath(*item["path"].split("/"))
+        mode = stat.S_IMODE(target.stat().st_mode)
+        if os.name == "nt":
+            assert mode & stat.S_IWRITE
+        else:
+            assert mode == (0o755 if item["mode"] == "0755" else 0o644)
+    manifest_mode = stat.S_IMODE((output / "manifest.json").stat().st_mode)
+    if os.name == "nt":
+        assert manifest_mode & stat.S_IWRITE
+    else:
+        assert manifest_mode == 0o644
+    hook = output / ".githooks/pre-push"
+    os.chmod(hook, 0o444)
+    try:
+        with pytest.raises(FetchError, match="release_mode_mismatch:.githooks/pre-push"):
+            verify_release_source(output)
+    finally:
+        os.chmod(hook, 0o755)
+
+
+def test_materialization_mode_failure_leaves_no_output(server, tmp_path, monkeypatch):
+    import agentops.catalog_release as release_module
+    package = make_package()
+    server.install(package)
+
+    def fail_chmod(path, mode):
+        raise OSError("simulated chmod failure")
+
+    monkeypatch.setattr(release_module.os, "chmod", fail_chmod)
+    output = tmp_path / "mode-fail"
+    with pytest.raises(FetchError, match="materialize_mode_failed:"):
+        fetch_release(**fetch_kwargs(server, output, package))
+    assert not output.exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX mode bits are not represented on NTFS")
+def test_materialization_readback_rejects_wrong_mode(server, tmp_path, monkeypatch):
+    import agentops.catalog_release as release_module
+    package = make_package()
+    server.install(package)
+
+    def noop_chmod(path, mode):
+        return None
+
+    monkeypatch.setattr(release_module.os, "chmod", noop_chmod)
+    output = tmp_path / "mode-readback"
+    with pytest.raises(FetchError, match="materialize_mode_mismatch:"):
+        fetch_release(**fetch_kwargs(server, output, package))
+    assert not output.exists()
+
+
+def _try_symlink(link, target):
+    try:
+        link.symlink_to(target, target_is_directory=target.is_dir())
+        return True
+    except (OSError, NotImplementedError):
+        return False
+
+
+def test_destination_and_source_link_safety(server, tmp_path, monkeypatch):
+    monkeypatch.setattr("agentops.catalog.user_data_path", lambda *a, **kw: tmp_path / "userdata")
+    package = make_package()
+    server.install(package)
+
+    dangling = tmp_path / "dangling-output"
+    if _try_symlink(dangling, tmp_path / "missing-target"):
+        with pytest.raises(FetchError, match="output_symlink_not_allowed"):
+            fetch_release(**fetch_kwargs(server, dangling, package))
+
+    real_parent = tmp_path / "real-parent"
+    real_parent.mkdir()
+    parent_link = tmp_path / "parent-link"
+    if _try_symlink(parent_link, real_parent):
+        with pytest.raises(FetchError, match="output_parent_symlink_not_allowed"):
+            fetch_release(**fetch_kwargs(server, parent_link / "out", package))
+
+    output = tmp_path / "release"
+    fetch_release(**fetch_kwargs(server, output, package))
+    source_link = tmp_path / "release-link"
+    if _try_symlink(source_link, output):
+        with pytest.raises(FetchError, match="release_source_symlink_not_allowed"):
+            verify_release_source(source_link)
+        project = tmp_path / "project"
+        project.mkdir()
+        (project / ".agentops.yaml").write_text(project_manifest(), encoding="utf-8")
+        with pytest.raises(ValueError, match="release_source_symlink_not_allowed"):
+            resolve(source_link, project)
+
+    if os.name == "nt":
+        import _winapi
+        junction = tmp_path / "parent-junction"
+        _winapi.CreateJunction(str(real_parent), str(junction))
+        with pytest.raises(FetchError, match="output_parent_symlink_not_allowed"):
+            fetch_release(**fetch_kwargs(server, junction / "out", package))

@@ -140,7 +140,8 @@ def git(source: Path, *args: str) -> str:
 
 def resolve(source: Path, project: Path, allow_dirty: bool = False,
             update: bool = False) -> dict[str, Any]:
-    source, project = source.resolve(), project.resolve()
+    original_source = Path(source)
+    source, project = original_source.resolve(), Path(project).resolve()
     manifest = read_yaml(safe_path(project, ".agentops.yaml"))
     allowed = {"schema_version", "project", "catalog", "agents", "rules", "skills",
                "context", "telemetry", "sync", "verification"}
@@ -153,10 +154,17 @@ def resolve(source: Path, project: Path, allow_dirty: bool = False,
         raise ValueError("unknown_catalog_key")
     release = None
     record_path = source / RELEASE_RECORD
-    if record_path.exists() or record_path.is_symlink():
+    git_marker = source / ".git"
+    if git_marker.exists() or git_marker.is_symlink():
+        # An ordinary Git checkout or worktree (".git" directory or gitfile)
+        # keeps the existing Git resolution path even when an incidental file
+        # such as manifest.json or .agentops-release.json exists at its root.
+        commit = git(source, "rev-parse", "HEAD")
+        dirty = bool(git(source, "status", "--porcelain", "--", "catalog", "config"))
+    elif record_path.exists() or record_path.is_symlink():
         # An extracted, fetch-verified release directory is not a Git checkout.
         # Require and re-verify its local record; never fall back to Git here.
-        release = verify_release_source(source)
+        release = verify_release_source(original_source)
         commit = release["commit"]
         dirty = False
     elif (source / "manifest.json").exists() or (source / "manifest.json").is_symlink():

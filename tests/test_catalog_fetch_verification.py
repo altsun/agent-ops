@@ -35,26 +35,45 @@ def test_catalog_fetch_offline_verification_evidence(tmp_path):
     assert "PASS controls:" in result.stdout
     assert "PASS oracle:" in result.stdout
     assert "FP=0 FN=0" in result.stdout
-    assert "PASS mutants: 6/6 killed, 0 surviving" in result.stdout
+    assert (
+        "PASS mutants: acceptance 8/8 killed, 0 surviving; "
+        "diagnostic 6 still rejected, 6 reason changed"
+    ) in result.stdout
     assert "surviving mutation" not in result.stderr
     assert EVIDENCE.read_bytes() == output.read_bytes()
     evidence = json.loads(output.read_text(encoding="utf-8"))
-    assert evidence["controls"]["positive"] >= 3
+    assert evidence["schema_version"] == 2
+    assert evidence["controls"]["positive"] >= 5
     assert evidence["controls"]["negative"] >= 30
     assert evidence["oracle"]["false_positive"] == 0
     assert evidence["oracle"]["false_negative"] == 0
-    assert evidence["mutants"]["total"] == 6
-    assert evidence["mutants"]["survived"] == 0
-    assert evidence["mutants"]["killed"] == evidence["mutants"]["total"]
-    names = {item["name"] for item in evidence["mutants"]["items"]}
-    assert names == {
-        "hash-pin-binding",
-        "version-binding",
-        "tag-binding",
-        "commit-binding",
-        "allowlist-binding",
-        "path-safety-binding",
+    acceptance = evidence["mutants"]["acceptance_invariant"]
+    assert acceptance["total"] == 8
+    assert acceptance["survived"] == 0
+    assert acceptance["killed"] == acceptance["total"]
+    assert {item["name"] for item in acceptance["items"]} == {
+        "pin-binding-removed",
+        "tag-binding-removed",
+        "commit-format-binding-removed",
+        "allowlist-binding-removed",
+        "archive-mode-binding-removed",
+        "path-safety-and-allowlist-removed",
+        "archive-and-materialize-hash-binding-removed",
+        "overstrict-version-check",
     }
+    for item in acceptance["items"]:
+        assert item["verdict_flipped"] is True
+        assert item["killed"] is True
+        assert "failed" not in item["specificity"]
+    diagnostic = evidence["mutants"]["diagnostic"]
+    assert diagnostic["total"] == 6
+    assert diagnostic["still_rejected"] == 6
+    assert diagnostic["reason_changed"] == 6
+    assert all(item["still_rejected"] for item in diagnostic["items"])
+    historical = evidence["historical_v0_1_0_format"]
+    assert historical["fetch"] == "accepted"
+    assert historical["offline_sync"] == "accepted"
+    assert "NOT RUN" in historical["actual_v0_1_0_release_artifact"]
 
 
 def test_release_verification_allowlist_matches_packager():

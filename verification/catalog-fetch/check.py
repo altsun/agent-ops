@@ -1,10 +1,11 @@
 """Offline L3 verification for the opt-in catalog release fetch (issue #204).
 
 Covers loopback HTTP positive/negative controls, an independent package oracle
-derived from the documented release format, targeted source mutants for the
-hash, version/tag, commit, allowlist and path-safety bindings, and offline
-sync-from-record integration. No live GitHub API, network beyond loopback,
-secrets or production data is used.
+derived from the documented release format, two separate mutation-evidence
+families (acceptance-invariant verdict flips with valid/invalid controls, and
+reason-diagnostic single-guard removals), a historical v0.1.0-format
+compatibility receipt, and offline sync-from-record integration. No live GitHub
+API, network beyond loopback, secrets or production data is used.
 """
 
 from __future__ import annotations
@@ -17,8 +18,10 @@ import http.server
 import importlib.util
 import io
 import json
+import os
 import re
 import shutil
+import stat
 import sys
 import tarfile
 import tempfile
@@ -149,6 +152,7 @@ def build_package(
     *,
     entries_transform: Any = None,
     manifest_mutator: Any = None,
+    manifest_overrides: dict[str, Any] | None = None,
     tar_mtime: int = 0,
     include_manifest_member: bool = True,
 ) -> dict[str, Any]:
@@ -175,6 +179,10 @@ def build_package(
         "files": copy.deepcopy(file_entries),
         "evidence": {"ci": dict(CI), "provenance": dict(PROVENANCE)},
     }
+    if manifest_overrides:
+        # Applied before inner_bytes so the inner manifest, archive and sidecar
+        # stay internally consistent for a specific binding mutation.
+        inner.update(copy.deepcopy(manifest_overrides))
     inner_bytes = (canonical(inner) + "\n").encode("utf-8")
     entries: list[tuple[str, int, bytes]] = [
         (
@@ -498,7 +506,20 @@ def run_controls(root: Path, evidence: Evidence) -> None:
             require(target.read_bytes() == base["files"][item["path"]][0],
                     f"extracted bytes mismatch: {item['path']}")
             require(sha(target.read_bytes()) == item["sha256"], "extracted hash")
+            mode = stat.S_IMODE(target.stat().st_mode)
+            if os.name == "nt":
+                # NTFS has no POSIX permission bits; materialization promises a
+                # writable file and manifest/record mode metadata only.
+                require(bool(mode & stat.S_IWRITE), f"materialized writable: {item['path']}")
+            else:
+                require(mode == (0o755 if item["mode"] == "0755" else 0o644),
+                        f"materialized mode: {item['path']}")
         require((out / "manifest.json").read_bytes() == base["inner_bytes"], "inner manifest")
+        manifest_mode = stat.S_IMODE((out / "manifest.json").stat().st_mode)
+        if os.name == "nt":
+            require(bool(manifest_mode & stat.S_IWRITE), "manifest writable")
+        else:
+            require(manifest_mode == 0o644, "manifest mode")
         record = json.loads((out / release.RELEASE_RECORD).read_text(encoding="utf-8"))
         require(record["archive"]["sha256"] == sha(base["archive"]), "record archive digest")
         require(record["manifest"]["sha256"] == sha(base["sidecar_bytes"]), "record manifest")
@@ -517,6 +538,37 @@ def run_controls(root: Path, evidence: Evidence) -> None:
         resolved = catalog.resolve(out, project)
         require(resolved["catalog_commit"] == COMMIT, "sync record commit")
         evidence.positive += 1
+
+        # Historical v0.1.0-format package compatibility (format-level offline
+        # receipt only): the v0.1.0 producer allowlist had no catalog/agents.yaml
+        # and the historical verification rule has no generated Reviewer
+        # designations section. No immutable released v0.1.0 bytes are used.
+        historical_files = {
+            path: value for path, value in fixture_files().items()
+            if path != "catalog/agents.yaml"
+        }
+        historical = build_package(historical_files)
+        server.install(historical)
+        historical_out = root / "historical-v0.1.0-format"
+        result, error = attempt(server, historical, historical_out)
+        require(error is None and result is not None, f"historical fetch: {error}")
+        require(result["tag"] == TAG and result["commit"] == COMMIT, "historical result")
+        evidence.check_oracle(historical, pin=historical["sha256"], expected_valid=True)
+        evidence.positive += 1
+        historical_project = root / "historical-project"
+        historical_project.mkdir()
+        (historical_project / ".agentops.yaml").write_text(
+            "schema_version: 1\n"
+            "project:\n  id: 54fb2bfb-d99a-48f3-a2e9-77d3ae21c04c\n  slug: synthetic\n"
+            "catalog:\n  profile: default\n",
+            encoding="utf-8",
+        )
+        historical_resolved = catalog.resolve(historical_out, historical_project)
+        require(historical_resolved["catalog_commit"] == COMMIT, "historical sync commit")
+        evidence.positive += 1
+
+        # Restore the base package routes for the remaining controls.
+        server.install(base)
 
         # Tampering with an extracted file is rejected by sync re-verification.
         tampered = root / "tampered"
@@ -854,6 +906,7 @@ def run_controls(root: Path, evidence: Evidence) -> None:
 
 def load_mutant(source: str, name: str, directory: Path) -> Any:
     path = directory / f"{name}.py"
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(source, encoding="utf-8")
     spec = importlib.util.spec_from_file_location(name, path)
     require(spec is not None and spec.loader is not None, "mutant import spec")
@@ -862,59 +915,266 @@ def load_mutant(source: str, name: str, directory: Path) -> Any:
     return module
 
 
-def run_mutants(workspace: Path) -> list[dict[str, Any]]:
+def _remove_output(output: Path) -> None:
+    if output.is_symlink():
+        output.unlink()
+    elif output.exists():
+        if output.is_dir():
+            shutil.rmtree(output)
+        else:
+            output.unlink()
+
+
+def baseline_outcome(server: FetchServer, package: dict[str, Any], *, pin: str,
+                     output: Path) -> str:
+    server.install(package)
+    _remove_output(output)
+    result, code = attempt(server, package, output, pin=pin)
+    return "accepted" if result is not None else f"rejected:{code}"
+
+
+def mutant_fetch(module: Any, server: FetchServer, package: dict[str, Any], *,
+                 pin: str, output: Path, workspace: Path) -> str:
+    server.install(package)
+    _remove_output(output)
+    stray = workspace / "evil"
+    try:
+        module.fetch_release(
+            release=TAG,
+            sha256=pin,
+            output=output,
+            repository=REPOSITORY,
+            base_url=server.base_url,
+            allow_loopback_http=True,
+            timeout_seconds=5.0,
+        )
+    except module.FetchError as error:
+        observed = f"rejected:{error}"
+    except Exception as error:  # noqa: BLE001
+        observed = f"unexpected:{type(error).__name__}"
+    else:
+        observed = "accepted"
+    finally:
+        # A traversal mutant may materialize "../evil" beside the temp directory.
+        if stray.exists() and not stray.is_symlink():
+            stray.unlink()
+    return observed
+
+
+def run_acceptance_mutants(workspace: Path) -> list[dict[str, Any]]:
+    """Mutants that must flip the accept/reject verdict, with controls.
+
+    Each case mutates production so a known-invalid package is accepted
+    ("accepts-invalid") or a known-valid package is rejected ("rejects-valid").
+    A case is killed only when the verdict actually flips and the opposite
+    valid/invalid control still has its baseline outcome (specificity).
+    """
     source = (ROOT / "src/agentops/catalog_release.py").read_text(encoding="utf-8")
     server = FetchServer()
     try:
         base = build_package()
-        cases: dict[str, tuple[str, str, dict[str, Any], str | None]] = {}
+        files_with_evil = {**fixture_files(), "evil.txt": (b"x\n", "rules", "0644")}
+        files_with_traversal = {**fixture_files(), "../evil": (b"x\n", "rules", "0644")}
+        tag_patch = build_package(manifest_overrides={"tag": "v9.9.9"})
 
-        def register(
-            name: str,
-            old: str,
-            new: str,
-            package: dict[str, Any],
-            pin: str | None = None,
-        ) -> None:
-            cases[name] = (old, new, package, pin)
+        def change_license_mode(entries: list[tuple[str, int, bytes]]) -> list[
+            tuple[str, int, bytes]
+        ]:
+            changed = []
+            for name, mode, data in entries:
+                if name.endswith("/LICENSE"):
+                    changed.append((name, 0o755, data))
+                else:
+                    changed.append((name, mode, data))
+            return changed
 
-        register(
-            "hash-pin-binding",
-            '    require(actual_archive_sha256 == pin, "archive_sha256_mismatch")',
-            "    pass  # mutant: archive pin binding removed",
-            base,
-            pin="0" * 64,
-        )
+        def change_coding_content(entries: list[tuple[str, int, bytes]]) -> list[
+            tuple[str, int, bytes]
+        ]:
+            changed = []
+            for name, mode, data in entries:
+                if name.endswith("/catalog/rules/core/coding.md"):
+                    changed.append((name, mode, b"# Xoding rule\n"))
+                else:
+                    changed.append((name, mode, data))
+            return changed
+
+        cases: list[dict[str, Any]] = [
+            {
+                "name": "pin-binding-removed",
+                "direction": "accepts-invalid",
+                "package": base,
+                "pin": "0" * 64,
+                "replacements": [
+                    ('    require(actual_archive_sha256 == pin, "archive_sha256_mismatch")',
+                     "    pass  # mutant: direct pin binding removed"),
+                    ('    require(\n'
+                     '        archive.get("sha256") == pin,\n'
+                     '        "manifest_archive_pin_mismatch",\n'
+                     '    )',
+                     "    pass  # mutant: manifest pin binding removed"),
+                ],
+            },
+            {
+                "name": "tag-binding-removed",
+                "direction": "accepts-invalid",
+                "package": tag_patch,
+                "pin": None,
+                "replacements": [
+                    ('    require(manifest.get("tag") == tag, "manifest_tag_mismatch")',
+                     "    pass  # mutant: tag binding removed"),
+                    ('        "version": version,\n        "tag": tag,\n',
+                     '        "version": version,\n        "tag": manifest.get("tag"),\n'
+                     '        # mutant: inner-manifest tag binding follows the manifest\n'),
+                ],
+            },
+            {
+                "name": "commit-format-binding-removed",
+                "direction": "accepts-invalid",
+                "package": build_package(manifest_overrides={"commit": "not-a-commit"}),
+                "pin": None,
+                "replacements": [
+                    ('    require(\n'
+                     '        isinstance(commit, str) and '
+                     'COMMIT_RE.fullmatch(commit) is not None,\n'
+                     '        "manifest_commit_invalid",\n'
+                     '    )',
+                     "    pass  # mutant: commit format binding removed"),
+                ],
+            },
+            {
+                "name": "allowlist-binding-removed",
+                "direction": "accepts-invalid",
+                "package": build_package(files_with_evil),
+                "pin": None,
+                "replacements": [
+                    ('        require(matched is not None and matched[1] == item["role"], '
+                     'f"allowlist_violation:{path}")',
+                     "        pass  # mutant: allowlist binding removed"),
+                ],
+            },
+            {
+                "name": "archive-mode-binding-removed",
+                "direction": "accepts-invalid",
+                "package": build_package(entries_transform=change_license_mode),
+                "pin": None,
+                "replacements": [
+                    ('                require(member.mode == (0o755 if item["mode"] == "0755" '
+                     'else 0o644),\n'
+                     '                        f"archive_member_mode_mismatch:{item[\'path\']}")',
+                     "                pass  # mutant: archive member mode binding removed"),
+                ],
+            },
+            {
+                "name": "path-safety-and-allowlist-removed",
+                "direction": "accepts-invalid",
+                "package": build_package(files_with_traversal),
+                "pin": None,
+                "replacements": [
+                    ('    require(\n'
+                     '        all(part not in {"", ".", ".."} for part in path.split("/")),\n'
+                     '        f"{code}:{path}",\n'
+                     '    )',
+                     "    pass  # mutant: unsafe path part binding removed"),
+                    ('        require(matched is not None and matched[1] == item["role"], '
+                     'f"allowlist_violation:{path}")',
+                     "        pass  # mutant: allowlist binding removed"),
+                ],
+            },
+            {
+                "name": "archive-and-materialize-hash-binding-removed",
+                "direction": "accepts-invalid",
+                "package": build_package(entries_transform=change_coding_content),
+                "pin": None,
+                "replacements": [
+                    ('                require(\n'
+                     '                    sha256_hex(data) == item["sha256"],\n'
+                     '                    f"archive_member_hash_mismatch:{item[\'path\']}",\n'
+                     '                )',
+                     "                pass  # mutant: archive member hash binding removed"),
+                    ('                len(data) == item["size"] and '
+                     'sha256_hex(data) == item["sha256"],\n',
+                     '                len(data) == item["size"],\n'
+                     '                # mutant: materialize hash readback removed\n'),
+                ],
+            },
+            {
+                "name": "overstrict-version-check",
+                "direction": "rejects-valid",
+                "package": base,
+                "pin": None,
+                "replacements": [
+                    ('    require(manifest.get("version") == version, "manifest_version_mismatch")',
+                     '    require(manifest.get("version") == "9.9.9", "manifest_'
+                     'version_mismatch")'),
+                ],
+            },
+        ]
+        reports: list[dict[str, Any]] = []
+        for index, case in enumerate(cases):
+            mutated = source
+            for old, new in case["replacements"]:
+                require(old in mutated, f"mutant anchor missing: {case['name']}")
+                mutated = mutated.replace(old, new, 1)
+            directory = workspace / f"acceptance-{index}"
+            module = load_mutant(mutated, "catalog_release_mutant", directory)
+            pin = case["pin"] if case["pin"] is not None else case["package"]["sha256"]
+            baseline = baseline_outcome(
+                server, case["package"], pin=pin,
+                output=workspace / f"acceptance-{index}-base",
+            )
+            mutant_observed = mutant_fetch(
+                module, server, case["package"], pin=pin,
+                output=workspace / f"acceptance-{index}-out", workspace=workspace,
+            )
+            if case["direction"] == "accepts-invalid":
+                require(baseline.startswith("rejected:"),
+                        f"baseline not invalid: {case['name']}")
+                flipped = mutant_observed == "accepted"
+                specificity = mutant_fetch(
+                    module, server, base, pin=base["sha256"],
+                    output=workspace / f"acceptance-{index}-valid", workspace=workspace,
+                ) == "accepted"
+                specificity_label = "valid-still-accepted" if specificity else "failed"
+            else:
+                require(baseline == "accepted", f"baseline not valid: {case['name']}")
+                flipped = mutant_observed.startswith("rejected:")
+                specificity = mutant_fetch(
+                    module, server, tag_patch, pin=tag_patch["sha256"],
+                    output=workspace / f"acceptance-{index}-invalid", workspace=workspace,
+                ).startswith("rejected:")
+                specificity_label = "invalid-still-rejected" if specificity else "failed"
+            reports.append({
+                "name": case["name"],
+                "direction": case["direction"],
+                "baseline": baseline,
+                "mutant": mutant_observed[:120],
+                "verdict_flipped": flipped,
+                "specificity": specificity_label,
+                "killed": bool(flipped and specificity),
+            })
+        return reports
+    finally:
+        server.close()
+
+
+def run_diagnostic_mutants(workspace: Path) -> list[dict[str, Any]]:
+    """Single-guard removals reported as reason diagnostics, not kills.
+
+    These mutants still reject the invalid package because another layer holds;
+    they record whether the rejection reason changed. They are not counted as
+    acceptance-invariant mutation kills.
+    """
+    source = (ROOT / "src/agentops/catalog_release.py").read_text(encoding="utf-8")
+    server = FetchServer()
+    try:
+        base = build_package()
         version_patch = build_package(
             manifest_mutator=lambda m: m.__setitem__("version", "9.9.9")
         )
-        register(
-            "version-binding",
-            '    require(manifest.get("version") == version, "manifest_version_mismatch")',
-            "    pass  # mutant: version binding removed",
-            version_patch,
-        )
         tag_patch = build_package(manifest_mutator=lambda m: m.__setitem__("tag", "v9.9.9"))
-        register(
-            "tag-binding",
-            '    require(manifest.get("tag") == tag, "manifest_tag_mismatch")',
-            "    pass  # mutant: tag binding removed",
-            tag_patch,
-        )
         commit_patch = build_package(
             manifest_mutator=lambda m: m.__setitem__("commit", "not-a-commit")
-        )
-        commit_old = (
-            "    require(\n"
-            "        isinstance(commit, str) and COMMIT_RE.fullmatch(commit) is not None,\n"
-            '        "manifest_commit_invalid",\n'
-            "    )"
-        )
-        register(
-            "commit-binding",
-            commit_old,
-            "    pass  # mutant: commit binding removed",
-            commit_patch,
         )
 
         def rename_extra(manifest: dict[str, Any]) -> None:
@@ -923,84 +1183,70 @@ def run_mutants(workspace: Path) -> list[dict[str, Any]]:
                     item["path"] = "evil.txt"
             sort_files(manifest)
         allow_patch = build_package(manifest_mutator=rename_extra)
-        register(
-            "allowlist-binding",
-            '        require(matched is not None and matched[1] == item["role"], '
-            'f"allowlist_violation:{path}")',
-            "        pass  # mutant: allowlist binding removed",
-            allow_patch,
-        )
 
         def traversal_entries(entries: list[tuple[str, int, bytes]]) -> list[
             tuple[str, int, bytes]
         ]:
             return [*entries, (f"{ROOT_DIR}/../evil", 0o644, b"x")]
         path_patch = build_package(entries_transform=traversal_entries)
-        path_old = (
-            "    require(\n"
-            '        all(part not in {"", ".", ".."} for part in path.split("/")),\n'
-            '        f"{code}:{path}",\n'
-            "    )"
-        )
-        register(
-            "path-safety-binding",
-            path_old,
-            "    pass  # mutant: path safety binding removed",
-            path_patch,
-        )
 
+        cases = [
+            ("hash-pin-diagnostic",
+             '    require(actual_archive_sha256 == pin, "archive_sha256_mismatch")',
+             "    pass  # mutant: archive pin binding removed",
+             base, "0" * 64),
+            ("version-diagnostic",
+             '    require(manifest.get("version") == version, "manifest_version_mismatch")',
+             "    pass  # mutant: version binding removed",
+             version_patch, None),
+            ("tag-diagnostic",
+             '    require(manifest.get("tag") == tag, "manifest_tag_mismatch")',
+             "    pass  # mutant: tag binding removed",
+             tag_patch, None),
+            ("commit-diagnostic",
+             '    require(\n'
+             '        isinstance(commit, str) and COMMIT_RE.fullmatch(commit) is not None,\n'
+             '        "manifest_commit_invalid",\n'
+             '    )',
+             "    pass  # mutant: commit binding removed",
+             commit_patch, None),
+            ("allowlist-diagnostic",
+             '        require(matched is not None and matched[1] == item["role"], '
+             'f"allowlist_violation:{path}")',
+             "        pass  # mutant: allowlist binding removed",
+             allow_patch, None),
+            ("path-safety-diagnostic",
+             '    require(\n'
+             '        all(part not in {"", ".", ".."} for part in path.split("/")),\n'
+             '        f"{code}:{path}",\n'
+             '    )',
+             "    pass  # mutant: path safety binding removed",
+             path_patch, None),
+        ]
         reports: list[dict[str, Any]] = []
-        for name, (old, new, package, pin) in cases.items():
+        for index, (name, old, new, package, pin_override) in enumerate(cases):
             require(old in source, f"mutant anchor missing: {name}")
-            mutated_source = source.replace(old, new, 1)
-            directory = workspace / name
-            directory.mkdir(parents=True, exist_ok=True)
-            module = load_mutant(mutated_source, "catalog_release_mutant", directory)
-            server.install(package)
-            output = workspace / f"{name}-out"
-            effective_pin = pin if pin is not None else package["sha256"]
-            try:
-                module.fetch_release(
-                    release=TAG,
-                    sha256=effective_pin,
-                    output=output,
-                    repository=REPOSITORY,
-                    base_url=server.base_url,
-                    allow_loopback_http=True,
-                    timeout_seconds=5.0,
-                )
-            except module.FetchError as error:
-                observed = str(error)
-            except Exception as error:  # noqa: BLE001
-                observed = f"unexpected:{type(error).__name__}"
-            else:
-                observed = "accepted"
-            expected_code = production_reason(package, pin=effective_pin)
-            # Killed when the mutant accepts the invalid package or rejects it for a
-            # different reason than the binding control it was derived from.
-            killed = observed != expected_code
+            mutated = source.replace(old, new, 1)
+            directory = workspace / f"diagnostic-{index}"
+            module = load_mutant(mutated, "catalog_release_mutant", directory)
+            pin = pin_override if pin_override is not None else package["sha256"]
+            baseline = baseline_outcome(
+                server, package, pin=pin, output=workspace / f"diagnostic-{index}-base",
+            )
+            observed = mutant_fetch(
+                module, server, package, pin=pin,
+                output=workspace / f"diagnostic-{index}-out", workspace=workspace,
+            )
             reports.append({
                 "name": name,
-                "killed": killed,
-                "observed": observed if len(observed) <= 80 else observed[:80],
-                "expected": expected_code,
+                "baseline": baseline,
+                "mutant": observed[:120],
+                "still_rejected": observed.startswith("rejected:"),
+                "reason_changed": observed != baseline,
             })
         return reports
     finally:
         server.close()
-
-
-def production_reason(package: dict[str, Any], *, pin: str) -> str:
-    with tempfile.TemporaryDirectory() as directory:
-        server = FetchServer()
-        try:
-            server.install(package)
-            output = Path(directory) / "out"
-            result, code = attempt(server, package, output, pin=pin)
-            require(result is None and code is not None, "production accepted mutant case")
-            return code
-        finally:
-            server.close()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1012,15 +1258,20 @@ def main(argv: list[str] | None = None) -> int:
         with tempfile.TemporaryDirectory() as directory:
             workspace = Path(directory)
             run_controls(workspace, evidence)
-            mutants = run_mutants(workspace)
-        mutated_total = len(mutants)
-        mutated_killed = sum(1 for item in mutants if item["killed"])
-        mutated_survived = mutated_total - mutated_killed
-        require(mutated_survived == 0, f"surviving mutation: {mutants}")
+            acceptance = run_acceptance_mutants(workspace)
+            diagnostic = run_diagnostic_mutants(workspace)
+        acceptance_total = len(acceptance)
+        acceptance_killed = sum(1 for item in acceptance if item["killed"])
+        acceptance_survived = acceptance_total - acceptance_killed
+        require(acceptance_survived == 0,
+                f"surviving acceptance-invariant mutation: {acceptance}")
+        require(all(item["still_rejected"] for item in diagnostic),
+                f"diagnostic mutant accepted invalid input: {diagnostic}")
         require(evidence.false_positive == 0 and evidence.false_negative == 0,
                 "oracle discrepancy")
+        diagnostic_changed = sum(1 for item in diagnostic if item["reason_changed"])
         payload = {
-            "schema_version": 1,
+            "schema_version": 2,
             "tool": "verification/catalog-fetch/check.py",
             "controls": {
                 "positive": evidence.positive,
@@ -1032,16 +1283,43 @@ def main(argv: list[str] | None = None) -> int:
                 "false_negative": evidence.false_negative,
             },
             "mutants": {
-                "total": mutated_total,
-                "killed": mutated_killed,
-                "survived": mutated_survived,
-                "items": mutants,
+                "acceptance_invariant": {
+                    "total": acceptance_total,
+                    "killed": acceptance_killed,
+                    "survived": acceptance_survived,
+                    "items": acceptance,
+                },
+                "diagnostic": {
+                    "total": len(diagnostic),
+                    "still_rejected": sum(
+                        1 for item in diagnostic if item["still_rejected"]
+                    ),
+                    "reason_changed": diagnostic_changed,
+                    "items": diagnostic,
+                },
+            },
+            "historical_v0_1_0_format": {
+                "fixture": (
+                    "offline synthetic package built from the v0.1.0 producer "
+                    "allowlist (no catalog/agents.yaml) and a verification rule "
+                    "without a generated Reviewer designations section"
+                ),
+                "fetch": "accepted",
+                "offline_sync": "accepted",
+                "actual_v0_1_0_release_artifact": (
+                    "NOT RUN: no immutable released v0.1.0 bytes were downloaded "
+                    "or used; format-level receipt only"
+                ),
             },
             "limits": (
                 "Bounded offline synthetic controls only; no live GitHub API, "
                 "signed-tag or provenance verification. The oracle re-implements "
                 "the documented release format independently from production code "
-                "but shares the same specification and Python stdlib tar/gzip."
+                "but shares the same specification and Python stdlib tar/gzip. "
+                "Acceptance-invariant mutants are verdict flips with opposite "
+                "controls; diagnostic mutants only record rejection-reason changes "
+                "and are not counted as kills. Windows mode checks cover the "
+                "writable attribute only because NTFS has no POSIX mode bits."
             ),
         }
         text = json.dumps(payload, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
@@ -1055,8 +1333,9 @@ def main(argv: list[str] | None = None) -> int:
             f"FP={evidence.false_positive} FN={evidence.false_negative}"
         )
         print(
-            f"PASS mutants: {mutated_killed}/{mutated_total} killed, "
-            f"{mutated_survived} surviving"
+            f"PASS mutants: acceptance {acceptance_killed}/{acceptance_total} killed, "
+            f"{acceptance_survived} surviving; diagnostic {len(diagnostic)} still "
+            f"rejected, {diagnostic_changed} reason changed"
         )
         return 0
     except (VerificationError, release.FetchError, OSError, ValueError) as error:

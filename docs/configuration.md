@@ -80,10 +80,20 @@ fetch a pinned release package and verify it into a new local directory for a
 later offline `sync`:
 
 ```powershell
-uv run agentops catalog fetch --release v0.1.0 --sha256 <64-hex-digits> --output C:/Work/agent-ops-release
+uv run agentops catalog fetch --release v<next-version> --sha256 <64-hex-digits> --output C:/Work/agent-ops-release
 uv run agentops sync C:/Work/agent-ops-release --project C:/Work/my-project
 uv run agentops sync C:/Work/agent-ops-release --project C:/Work/my-project --adopt --no-dry-run
 ```
+
+Use the first release package produced with the current allowlist, which includes
+`catalog/agents.yaml` and the generated Reviewer designations section. The
+immutable historical `v0.1.0` package predates that allowlist; its actual
+release artifact is **not verified** by this consumer (no immutable `v0.1.0`
+bytes were downloaded or used). The offline historical-format receipt under
+`verification/catalog-fetch/` builds a synthetic package from the `v0.1.0`
+producer allowlist (no `catalog/agents.yaml`) and a rule without the generated
+section, and exercises fetch plus offline `sync`; that is format-level evidence
+only, not verification of the real `v0.1.0` artifact.
 
 The operator must supply the exact release tag and the expected archive SHA-256
 from a trusted pin. `latest`, moving tags, branches and arbitrary URLs are
@@ -120,10 +130,25 @@ A failed fetch exits nonzero with a specific reason code (for example
 `manifest_version_mismatch`, `manifest_tag_mismatch`, `manifest_commit_invalid`,
 `allowlist_violation:<path>`, `unsafe_path:<path>`,
 `archive_member_hash_mismatch:<path>`, `archive_duplicate_member`,
-`untrusted_release_host`, `response_too_large`, `download_timeout` or
-`output_exists`) and leaves no output directory. Verified files are written to a
-temporary directory beside `--output` and atomically renamed; `--output` must
-not already exist.
+`untrusted_release_host`, `response_too_large`, `download_timeout`,
+`output_exists`, `output_symlink_not_allowed`,
+`output_parent_symlink_not_allowed`, `materialize_mode_failed:<path>` or
+`materialize_mode_mismatch:<path>`) and leaves no output directory. Verified
+files are written to a temporary directory beside `--output` and atomically
+renamed; `--output` must not already exist. The destination path itself
+(including a dangling symlink or junction) and its parent directory must not be
+a symlink or junction.
+
+Materialization and offline verification use an explicit platform mode
+contract. On POSIX, each extracted file is chmod-ed to its recorded `0644` or
+`0755` mode and the permission bits are read back during materialization;
+`sync` re-verifies those exact bits (`release_mode_mismatch:<path>` on
+mismatch). On Windows, NTFS has no POSIX permission bits: `os.chmod` only
+toggles the read-only attribute, so materialization and `sync` require each
+file to be writable, and the manifest/record mode value stays authoritative
+metadata without an asserted executable bit. The `--output` destination and
+the release source root are checked with the same no-symlink/junction policy as
+other catalog paths (the source root itself as well as files inside it).
 
 A successful fetch writes `.agentops-release.json` beside the extracted files.
 It records the archive and manifest digests/sizes, `version`, `tag`, `commit`,
@@ -134,7 +159,13 @@ against it (rejecting tampering, extra/missing files, symlinks and junctions),
 uses the recorded full commit as the catalog commit, and accepts `catalog.ref`
 only when it equals that commit or the exact tag. A directory with a tampered or
 incomplete record is rejected fail closed; deleting the record does not make the
-directory syncable because it is not a Git checkout. `sync` does not use the
+directory syncable because it is not a Git checkout (an incomplete release-like
+directory with `manifest.json` but no record fails with
+`release_record_missing`). A normal Git checkout or worktree (a source with
+`.git`) always keeps the existing Git resolution path, even when an incidental
+`manifest.json` or `.agentops-release.json` file exists at its root; a release
+source root that is itself a symlink or junction is rejected with
+`release_source_symlink_not_allowed`. `sync` does not use the
 network. The record is a local trust record like the lock and snapshots, not a
 signature or attestation; signed tag/provenance verification beyond the
 manifest's recorded references, automatic updates and CLI/wheel distribution

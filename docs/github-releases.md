@@ -86,8 +86,12 @@ Issue #204 adds an explicit consumer command that fetches a pinned release
 package and verifies it before extraction:
 
 ```powershell
-uv run agentops catalog fetch --release v0.1.0 --sha256 <64-hex> --output C:/Work/agent-ops-release
+uv run agentops catalog fetch --release v<next-version> --sha256 <64-hex> --output C:/Work/agent-ops-release
 ```
+
+The example targets the first release produced with the current allowlist
+(including `catalog/agents.yaml`); the immutable historical `v0.1.0` package
+predates that allowlist and its real release artifact is not verified here.
 
 The operator supplies the exact release tag and a trusted archive SHA-256 pin.
 The command never resolves `latest` or follows a moving tag, talks only over
@@ -103,7 +107,12 @@ needed; it only detects corruption and is not an independent signature. The
 expected digest must come from the trusted consumer pin. Successful output is
 materialized into a temporary directory, atomically renamed, and carries a
 local `.agentops-release.json` verification record that `sync` requires and
-re-verifies offline. See [configuration](configuration.md#opt-in-verified-release-package-fetch)
+re-verifies offline. The destination and release source root follow the
+no-symlink/junction policy; on POSIX exact 0644/0755 modes are applied and read
+back during materialization and re-verified by `sync`, while on Windows NTFS
+mode bits are not representable and files must be writable with the
+manifest/record mode kept as authoritative metadata (no asserted executable
+bit). See [configuration](configuration.md#opt-in-verified-release-package-fetch)
 for usage, pinning guidance and failure modes. Signature/timestamp verification
 beyond the manifest's recorded provenance references and automatic updates
 remain out of scope; `.agentops.yaml` cannot choose a URL or remote source and
