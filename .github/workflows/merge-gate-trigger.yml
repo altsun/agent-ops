@@ -77,7 +77,9 @@ jobs:
   quality-gate:
     name: Agent Ops merge gate
     needs: resolve
-    if: ${{ needs.resolve.result == 'success' && (github.event_name == 'pull_request_target' || (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request') || (github.event_name == 'issue_comment' && github.event.issue.pull_request != null && (github.event.comment.author_association == 'OWNER' || github.event.comment.author_association == 'MEMBER' || github.event.comment.author_association == 'COLLABORATOR'))) }}
+    # Do not add a dynamic needs-based if to this reusable-workflow call:
+    # GitHub rejects it at startup. The needs dependency already skips this job
+    # when the event-filtered resolve job is skipped or fails.
     concurrency:
       group: merge-gate-${{ github.repository }}-${{ needs.resolve.outputs.head_sha }}
       cancel-in-progress: true
