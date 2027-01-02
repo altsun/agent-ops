@@ -59,55 +59,77 @@ def check(value, message):
         raise AssertionError(message)
 
 
-def fixture_apply(repo, wt, obs, *, fault=None):
+def fixture_apply(root, repo, wt, obs, *, fault=None, prior=None):
     """Synthetic-only witness, not a callable production deletion path.
 
     The temp fixture owns every writer. The exclusive lock is cooperative.
     Test deliberate noncooperative ref updates via Git's CAS. Never delete remote.
     """
-    check(repo.parent.name.startswith("case-"), "not a disposable test case")
+    root, repo, wt = root.resolve(), repo.resolve(), wt.resolve()
+    case = repo.parent
+    check(case.parent == root and case.name.startswith("case-"), "outside fixture root")
+    check(repo == case / "repo" and wt == case / "linked", "unrecognized fixture path")
+    check(obs.candidate == "topic" and obs.target == "main", "unrecognized fixture ref")
+    check(Path(obs.remote_url).resolve() == (case / "origin.git").resolve(),
+          "unrecognized fixture origin")
+    local_ref = "refs/heads/" + obs.candidate
+    def outcome(status, reason, partial=None):
+        return status, reason, partial
     common = Path(run(repo, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+    check(common.resolve().is_relative_to(repo), "git directory outside fixture")
     lease = common / "fixture-cleanup.lock"
     try:
         lease.mkdir()
     except FileExistsError:
-        return "HOLD", "LEASE_BUSY"
+        return outcome("HOLD", "LEASE_BUSY")
     try:
         receipt = decide(repo, obs)
         if receipt["decision"] != "ELIGIBLE":
-            return "HOLD", receipt["reason"]
+            return outcome("HOLD", receipt["reason"])
+        paths = [Path(path).resolve() for path in receipt["worktrees"]]
+        if paths != [wt]:
+            if paths or wt.exists() or prior != {
+                "worktree": str(wt), "local_tip": obs.merged_head,
+                "local_ref": local_ref, "status": "PARTIAL_WORKTREE_REMOVED",
+            }:
+                return outcome("HOLD", "NO_VERIFIED_WORKTREE_RECEIPT")
         if fault == "before_remove":
             (wt / "late.txt").write_text("preserve", encoding="utf-8")
         receipt = decide(repo, obs)
         if receipt["decision"] != "ELIGIBLE":
-            return "HOLD", receipt["reason"]
+            return outcome("HOLD", receipt["reason"])
         if fault == "remove_failure":
             run(repo, "worktree", "lock", str(wt))
         if receipt["worktrees"]:
+            if [Path(path).resolve() for path in receipt["worktrees"]] != [wt]:
+                return outcome("HOLD", "WORKTREE_IDENTITY_CHANGED")
             if git(repo, "worktree", "remove", str(wt)).returncode:
-                return "HOLD", "REMOVE_FAILED"
+                return outcome("HOLD", "REMOVE_FAILED")
             if wt.exists() or any(Path(w["worktree"]) == wt for w in worktrees(repo)):
-                return "HOLD", "REMOVE_UNVERIFIED"
+                return outcome("HOLD", "REMOVE_UNVERIFIED")
         if fault == "partial":
-            return "HOLD", "PARTIAL_WORKTREE_REMOVED"
+            return outcome("HOLD", "PARTIAL_WORKTREE_REMOVED", {
+                "worktree": str(wt), "local_tip": obs.merged_head,
+                "local_ref": local_ref, "status": "PARTIAL_WORKTREE_REMOVED",
+            })
         if fault == "race":
             # A normal concurrent ref advance; no history rewrite.
             new = run(repo, "commit-tree", obs.merged_head + "^{tree}", "-p",
                       obs.merged_head, "-m", "concurrent")
-            run(repo, "update-ref", "refs/heads/topic", new, obs.merged_head)
+            run(repo, "update-ref", local_ref, new, obs.merged_head)
         receipt = decide(repo, obs)
         if receipt["decision"] != "ELIGIBLE":
-            return "HOLD", receipt["reason"]
+            return outcome("HOLD", receipt["reason"])
         if fault == "cas_race":
             new = run(repo, "commit-tree", obs.merged_head + "^{tree}", "-p",
                       obs.merged_head, "-m", "concurrent")
-            run(repo, "update-ref", "refs/heads/topic", new, obs.merged_head)
-        removed = git(repo, "update-ref", "-d", "refs/heads/topic", receipt["local_tip"])
+            run(repo, "update-ref", local_ref, new, obs.merged_head)
+        removed = git(repo, "update-ref", "-d", local_ref, receipt["local_tip"])
         if removed.returncode:
-            return "HOLD", "CAS_REF_CHANGED_OR_FAILED"
-        check(git(repo, "show-ref", "--verify", "refs/heads/topic").returncode != 0,
+            return outcome("HOLD", "CAS_REF_CHANGED_OR_FAILED")
+        check(git(repo, "show-ref", "--verify", local_ref).returncode != 0,
               "local ref still exists")
-        return "ELIGIBLE", "LOCAL_REMOVED_REMOTE_RETAINED"
+        return outcome("ELIGIBLE", "LOCAL_REMOVED_REMOTE_RETAINED")
     finally:
         lease.rmdir()
 
@@ -133,7 +155,7 @@ def model():
             check(not (actual and all(i in after for i in labels)), "race model")
     check(admitted == 1 and killed == labels, "non-vacuity or mutant survivor")
     print("MODEL PASS: 2048 states; 1 eligible; 11/11 abstract omission mutants; "
-          "22528 invalidating transitions; FP/FN=0/0 (model only)")
+          "22528 transition checks; FP/FN=0/0 (model only)")
 
 
 def source_mutations(repo, wt, obs):
@@ -148,6 +170,7 @@ def source_mutations(repo, wt, obs):
         ("ci", 'obs.ci == "success"', 'obs.ci in ("success", "pending")', {"ci": "pending"}),
         ("protected", "if obs.protected_or_shared_or_foreign is not False:", "if False:",
          {"protected_or_shared_or_foreign": True}),
+        ("fetch", "if fetched.returncode:", "if False:", {}),
         ("cleanliness", 'if item.get("HEAD") != local or not clean(path):',
          'if item.get("HEAD") != local:', {}),
     ]
@@ -158,6 +181,10 @@ def source_mutations(repo, wt, obs):
         exec(compile(source.replace(before, after), module.__name__, "exec"), module.__dict__)
         if label == "cleanliness":
             (wt / "valuable.ignore").write_text("keep", encoding="utf-8")
+        if label == "fetch":
+            missing = str(repo.parent / "missing.git")
+            run(repo, "remote", "set-url", "origin", missing)
+            fields = {"remote_url": missing}
         try:
             invalid = replace(obs, **fields)
             check(decide(repo, invalid)["decision"] == "HOLD", label + " real guard")
@@ -166,6 +193,8 @@ def source_mutations(repo, wt, obs):
         finally:
             if label == "cleanliness":
                 (wt / "valuable.ignore").unlink()
+            if label == "fetch":
+                run(repo, "remote", "set-url", "origin", obs.remote_url)
             del sys.modules[module.__name__]
     print(f"SOURCE MUTATION PASS: {len(cases)}/{len(cases)} killed; 0 survivors")
 
@@ -206,7 +235,8 @@ def main():
             fn += actual["decision"] != "ELIGIBLE" and expected == "ELIGIBLE"
             check((actual["decision"], actual["reason"]) == (expected, reason), name)
         source_mutations(repo, wt, obs)
-        for name in ("dirty", "staged", "untracked", "ignored", "locked", "fetch", "later"):
+        for name in ("dirty", "staged", "untracked", "ignored", "locked", "fetch", "later",
+                     "assume_unchanged", "skip_worktree", "replace_graph"):
             r, w, o = fixture(root / ("case-" + name))
             if name == "dirty":
                 (w / "1").write_text("dirty", encoding="utf-8")
@@ -215,6 +245,12 @@ def main():
                 run(w, "add", "1")
             elif name in ("untracked", "ignored"):
                 (w / ("valuable.ignore" if name == "ignored" else "new")).write_text("keep", encoding="utf-8")
+            elif name in ("assume_unchanged", "skip_worktree"):
+                flag = "--assume-unchanged" if name == "assume_unchanged" else "--skip-worktree"
+                run(w, "update-index", flag, "1")
+                (w / "1").write_text("hidden modified content", encoding="utf-8")
+            elif name == "replace_graph":
+                run(r, "replace", o.integration, o.merged_head)
             elif name == "locked":
                 run(r, "worktree", "lock", str(w))
             elif name == "fetch":
@@ -225,13 +261,29 @@ def main():
                 run(w, "commit", "--allow-empty", "-m", "later")
             actual = decide(r, o)
             reason = {"locked": "WORKTREE_LOCKED_OR_PRIMARY", "fetch": "FETCH_FAILED",
-                      "later": "CANDIDATE_TIP_CHANGED"}.get(name, "WORKTREE_DIRTY_OR_UNKNOWN")
+                      "later": "CANDIDATE_TIP_CHANGED",
+                      "replace_graph": "REPLACED_GRAPH"}.get(name, "WORKTREE_DIRTY_OR_UNKNOWN")
             check((actual["decision"], actual["reason"]) == ("HOLD", reason), name)
             cases += 1
         for method in ("squash", "rebase"):
             r, w, o = fixture(root / ("case-" + method), method)
             check(not ancestor(r, o.merged_head, o.integration), "fixture topology")
             check(decide(r, o)["reason"] == "LEGACY_NON_ANCESTOR", method)
+            cases += 1
+        # Wrong-resource and untrusted-root requests must fail before mutation.
+        for label, args, evidence in (
+            ("wrong-worktree", (root, repo, repo), obs),
+            ("wrong-root", (root / "elsewhere", repo, wt), obs),
+            ("wrong-ref", (root, repo, wt), replace(obs, candidate="other")),
+        ):
+            try:
+                fixture_apply(*args, evidence)
+            except AssertionError:
+                pass
+            else:
+                raise AssertionError(label + " not refused")
+            check(wt.exists() and run(repo, "rev-parse", "topic") == obs.merged_head,
+                  label + " modified a fixture resource")
             cases += 1
         for fault, expected in ((None, "LOCAL_REMOVED_REMOTE_RETAINED"),
                                 ("partial", "PARTIAL_WORKTREE_REMOVED"),
@@ -240,12 +292,15 @@ def main():
                                 ("race", "CANDIDATE_TIP_CHANGED"),
                                 ("cas_race", "CAS_REF_CHANGED_OR_FAILED")):
             r, w, o = fixture(root / ("case-apply-" + str(fault)))
-            state, reason = fixture_apply(r, w, o, fault=fault)
+            state, reason, partial = fixture_apply(root, r, w, o, fault=fault)
             check(reason == expected, f"apply: {fault}: {state} {reason}")
             if fault == "partial":
-                check(fixture_apply(r, w, o)[1] == "LOCAL_REMOVED_REMOTE_RETAINED", "recovery")
+                check(fixture_apply(root, r, w, o)[1] == "NO_VERIFIED_WORKTREE_RECEIPT",
+                      "unreceipted recovery must hold")
+                check(fixture_apply(root, r, w, o, prior=partial)[1] ==
+                      "LOCAL_REMOVED_REMOTE_RETAINED", "recovery")
             if fault is None:
-                check(fixture_apply(r, w, o)[0] == "HOLD", "unknown absence must not authorize retry")
+                check(fixture_apply(root, r, w, o)[0] == "HOLD", "unknown absence must not authorize retry")
             if fault in ("race", "cas_race"):
                 check(run(r, "rev-parse", "topic") != o.merged_head, "concurrent ref was lost")
             if fault == "remove_failure":

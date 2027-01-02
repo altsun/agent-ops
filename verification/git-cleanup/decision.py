@@ -80,6 +80,13 @@ def clean(path):
                  "--ignored", "--ignore-submodules=none")
     if result.returncode or result.stdout:
         return False
+    # Git status may hide tracked changes with assume-unchanged/skip-worktree.
+    flags = git(path, "ls-files", "-v", "-z")
+    if flags.returncode or any(
+        entry[:1].islower() or entry.startswith(b"S ")
+        for entry in flags.stdout.split(b"\0") if entry
+    ):
+        return False
     # Refuse all submodules, including uninitialized ones.
     tracked = git(path, "ls-files", "--stage", "-z")
     if tracked.returncode or any(r.startswith(b"160000 ") for r in tracked.stdout.split(b"\0")):
@@ -140,6 +147,13 @@ def decide(repo, obs: Observation):
             return result("REMOTE_MISMATCH")
         if output(repo, "rev-parse", "--is-shallow-repository") != "false":
             return result("SHALLOW_REPOSITORY")
+        if output(repo, "for-each-ref", "--format=%(refname)", "refs/replace"):
+            return result("REPLACED_GRAPH")
+        grafts = Path(output(repo, "rev-parse", "--git-path", "info/grafts"))
+        if not grafts.is_absolute():
+            grafts = Path(repo) / grafts
+        if grafts.exists():
+            return result("REPLACED_GRAPH")
         for sha in (obs.merged_head, obs.integration):
             if len(sha) not in (40, 64) or any(c not in "0123456789abcdef" for c in sha):
                 return result("INVALID_SHA")

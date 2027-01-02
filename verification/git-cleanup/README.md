@@ -25,8 +25,8 @@ Freshness and ownership are external evidence, not deductions from branch names.
 The bounded Boolean model in check.py enumerates every subset of the eleven
 necessary predicates. The independent oracle is the full-set containment
 criterion; one valid state witnesses non-vacuity. Removal of each predicate
-is rejected by a known invalid state. Every single invalidating transition
-from every state is checked. This proves the finite abstraction only, not
+is rejected by a known invalid state. Each single-predicate removal transition from every state is checked,
+including transitions where the predicate is already absent. This proves the finite abstraction only, not
 live Git/GitHub behavior or the completeness of external observations.
 
 Real fixture expectations are fixed from constructed histories and known
@@ -36,7 +36,10 @@ temporary bare origin, clone and linked worktree. Squash and replay give
 equivalent file changes without original ancestry. Source mutants exercise
 specific real decision guards separately from abstract omissions. The suite
 also injects a late file, partial worktree removal and concurrent ref advance;
-a compare-and-delete of the exact old SHA refuses a changed ref. A cooperative
+a compare-and-delete of the exact old SHA refuses a changed ref.
+Index assume-unchanged/skip-worktree flags and replaced commit graphs are
+explicitly refused. Wrong fixture roots/refs/worktree paths are rejected;
+partial recovery requires a prior matching fixture receipt. A cooperative
 directory lock is held during fixture application. No remote deletion occurs.
 Noncooperating worktree/session writers cannot be excluded with this lock alone:
 this is a hard HOLD for a live application until a trusted coordinator exists.
