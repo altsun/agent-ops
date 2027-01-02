@@ -160,3 +160,83 @@ See [the synthetic guarded coordinator, exact receipt limits, bounded
 remote transport and continuation evidence](GUARDED-CONTINUATION.md).
 This does not grant apply authority, establish operational writer
 coordination or resolve #290/#291. Existing acceptance remains HOLD.
+
+## Synthetic fixture startup experiment (offline only)
+
+Scope: L3 evidence integrity for the test fixture constructor. The cleanup
+policy, decision logic, live authority, CI configuration and existing control
+expectations are unchanged. The old cold graph construction is retained for
+the direct positive, inherited-environment witness, squash and rebase cases,
+and one process-owned local seed. Every other merge case starts a new bare
+origin, local object transfer, `--no-local` repository and linked worktree.
+There is no shared mutable repository, ref, worktree, alternates or hardlinked
+object file; object and ref identity checks remain separate per fixture. The
+seed is not an external repository or an operational source of authority.
+
+Independent added witnesses in `check.py` derive the expected graph from the
+cold fixture: topic has 3 commits, integration 5 and its second parent is the
+topic tip; tree OIDs match the independently constructed cold graph. Two fresh
+cases and the seed have distinct real object-directory identities, and a
+synthetic advance in one case must leave the other, both origins and the seed
+unchanged. Fake non-Git object-storage negatives reject an alternate marker
+and a hardlink; both corresponding actual source omission mutants admit the
+negative, so both are killed. No actual Git call reads either fake marker.
+The original named cases, mutation witnesses and failure/recovery checks are
+retained. The seed is an ordinary process-owned temporary graph, not a proof
+against an untrusted same-user writer or a power-loss receipt.
+
+### Reproduce and measure
+
+In disposable exact-source checkouts with fresh private home/temp, no user Git
+configuration/credentials, no external remotes or network, existing pinned
+Windows Python 3.12.0 and Git 2.45.2.windows.1, run each verifier once:
+
+```sh
+python -B verification/git-cleanup/profile_fixture.py check
+python -B verification/git-cleanup/profile_fixture.py check_guarded
+python -B verification/git-cleanup/profile_fixture.py check_durable
+```
+
+The profiler wraps the original `subprocess.run` and fixture constructor, with
+unchanged arguments, return values and exceptions. It reports only aggregate
+call counts and elapsed seconds; no command arguments, paths or private data.
+Counts concern parent Python calls (not Git-internal children or spawned worker
+processes). Timing includes the verifier body; process shutdown/seed finalizer
+is included in the separately measured candidate outer times. The observer
+bytes are identical to the isolated copy used in the measured runs, SHA256
+`a4bb11178fd4abb57de46437a3f5327e28742c199629ea420b7be239f3b0a312`.
+
+One serial run per version, exact base `ce25ce66df27369a477fd5fa8f56a33475840bf5`,
+locked dependency file SHA256 `e7abc9253edefbf9c4cb1304e41a42ebc0a4d5b19cc12730e23ab3349e39f861`;
+candidate tested working-source `check.py` SHA256
+`d5eaf0b05a4b99291dd1bb2bcf47e92d21cb692ec1bbd080c28987b3018c9842`
+(Windows raw working bytes). All six executions exited 0, stderr empty and
+private temp roots empty after exit. Measured elapsed seconds and Git-child
+counts, baseline → candidate:
+
+| Entry | Total body (s) | Fixture setup (s) | Setup Git calls | Other Git calls |
+| --- | ---: | ---: | ---: | ---: |
+| check | 119.323 → 114.200 | 52.931 → 38.600 | 484 → 421 | 1387 → 1410 |
+| check_guarded | 92.980 → 94.728 | 30.863 → 21.148 | 294 → 231 | 1365 → 1365 |
+| check_durable | 113.382 → 87.000 | 40.642 → 21.853 | 336 → 261 | 1260 → 1260 |
+| total | 325.685 → 295.928 | 124.436 → 81.601 | 1114 → 913 | 4012 → 4035 |
+
+Candidate outer wall time including shutdown: 114.425 + 94.969 + 87.214 =
+296.608 seconds. The observed total body reduction is 29.757 s (9.14%),
+setup 42.835 s (34.42%) and 201 fewer setup calls (18.04%), despite 55 vs 53
+outer case constructors (two new isolation cases and internal cold seed per
+process). Nonfixture wall times varied even at identical call counts, so one
+paired run is not a confidence interval or proof of hosted Windows/Linux speedup;
+no CI time claim or performance threshold is used to waive any evidence.
+
+Original proof outputs preserved: `check` 2,048 bounded worlds, 22,528
+transitions, 11 abstract and 7/7 source mutants, 47 named real synthetic Git
+controls; `check_guarded` 64 authority worlds, 512 transition worlds, 24 actual
+fixture controls, 6+4 mutants and 12 typed negatives; `check_durable` 240
+journal worlds, 22 actual controls, 10 literal invalid, 4+3 mutants. All their
+reported FP/FN remain 0/0. New literal fixture graph/ref/storage witness and
+2/2 storage omission mutants passed. Actual historical hosted CI and a live
+cleanup are NOT RUN. WSL existing Git 2.34.1 does not implement `show-ref
+--exists`; real fixture profiling there is NOT RUN (no installation or weaker
+control path). No production activation, real branch cleanup, provider or
+external call is authorized by these receipts.
