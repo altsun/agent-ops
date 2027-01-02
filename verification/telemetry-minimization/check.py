@@ -509,14 +509,19 @@ def verify() -> dict[str, int]:
 
             # Leak controls against real persisted sinks: the scanner/oracle must detect each.
             leak_controls = 0
-            leaky_event = {**normalized, "prompt": SENTINELS[0]}
-            if not event_keys_allowed(leaky_event) and sentinel_hits(json.dumps(leaky_event)):
-                leak_controls += 1
             leak_box = Outbox(tmp / "leak-box")
             leak_box.initialize()
             leak_fixture = make_event_fixture("6e90db91-0fb0-4908-8b29-57238bfeb719")
             assert leak_fixture["synthetic"] is True
             leak_box.capture(leak_fixture["event"])
+            leaky_event = {**leak_fixture["event"], "prompt": SENTINELS[0]}
+            with leak_box.connection() as db:
+                db.execute("UPDATE outbox SET payload_json=? WHERE event_id=?",
+                           (json.dumps(leaky_event), leaky_event["event_id"]))
+            hits = scan_sinks(leak_box)
+            assert "outbox.payload_json" in hits, hits
+            assert not event_keys_allowed(leaky_event)
+            leak_controls += 1
             with leak_box.connection() as db:
                 db.execute("UPDATE outbox SET last_error_code=?", (SENTINELS[2],))
             hits = scan_sinks(leak_box)
