@@ -22,7 +22,7 @@ def check(condition, message):
 
 
 def side(name, ref, oid):
-    return {"repo": {"full_name": name}, "ref": ref, "sha": oid}
+    return {"repo": {"full_name": name, "id": 1 if name.casefold() == R.casefold() else 2}, "ref": ref, "sha": oid}
 
 
 def fixture():
@@ -38,7 +38,7 @@ def fixture():
         PRS: [[{"id": 11, "number": 10, "state": "open", "head": side(R, "other", H),
                 "base": side(R, "main", T)}]],
         RUNS: [{"total_count": 1, "workflow_runs": [{"id": 71, "workflow_id": W,
-                "repository": {"full_name": R}, "event": "push", "head_sha": M,
+                "repository": {"full_name": R, "id": 1}, "event": "push", "head_sha": M,
                 "head_branch": "main", "run_attempt": 1, "status": "completed",
                 "conclusion": "success"}]}],
         JOBS: [{"total_count": 2, "jobs": [
@@ -84,6 +84,12 @@ def cases():
         d = fixture()
         d[P + "/pulls/9"][field] = value
         yield "pr-" + field, d, False, reason
+    d = fixture()
+    d[P + "/pulls/9"]["head"]["repo"]["id"] = 999
+    yield "pr-id-conflict", d, False, "PR_IDENTITY_MISMATCH"
+    d = fixture()
+    d[RUNS][0]["workflow_runs"][0]["repository"]["id"] = 999
+    yield "run-id-conflict", d, False, "CI_RUN_IDENTITY_MISMATCH"
     for path, field, value, reason in (
         (P, "archived", True, "REPOSITORY_SCOPE_UNKNOWN"),
         (P, "default_branch", "other", "REPOSITORY_SCOPE_UNKNOWN"),
@@ -103,6 +109,12 @@ def cases():
         d = fixture()
         d[PRS][0][0][dep] = side(R, "topic", H)
         yield "dependent-" + dep, d, False, "OPEN_PR_DEPENDENCY"
+        d = fixture()
+        d[PRS][0][0][dep] = side(R.upper(), "topic", H)
+        yield "dependent-case-" + dep, d, False, "OPEN_PR_DEPENDENCY"
+        d = fixture()
+        d[PRS][0][0][dep]["repo"]["id"] = 999
+        yield "dependency-id-conflict-" + dep, d, False, "OPEN_PR_REPOSITORY_CONFLICT"
     for field in ("head", "base"):
         for bad_name, bad_ref in (("", "other"), (R, ""), ("malformed", "other"),
                                   (R, "bad..ref")):
@@ -177,7 +189,7 @@ def mutants():
         ('data.get("merged") is True', 'True', "pr-merged"),
         ('candidate_tip == head', 'True', "commit"),
         ('not protected, "CANDIDATE_PROTECTED"', 'True, "CANDIDATE_PROTECTED"', "protected"),
-        ('(name, ref) != (repository, candidate)', 'True', "dependent-base"),
+        ('not (same_id and ref == candidate)', 'True', "dependent-case-base"),
         ('totals == {len(rows)}', 'True', "run-total"),
         ('run.get("conclusion") == "success"', 'True', "run-conclusion"),
         ('branch_name(ref) and repo_name(name)', 'True', "dependency-malformed-head--other"),

@@ -109,7 +109,7 @@ def pages(client, path, *, collection=None):
     return rows
 
 
-def pr_identity(data, repository, pr, target, candidate):
+def pr_identity(data, repository, repository_id, pr, target, candidate):
     data = object_(data)
     base, head = object_(data.get("base")), object_(data.get("head"))
     require(data.get("number") == pr and type(data.get("id")) is int
@@ -119,6 +119,8 @@ def pr_identity(data, repository, pr, target, candidate):
             "PR_NOT_VERIFIED_MERGED")
     require(object_(base.get("repo")).get("full_name") == repository
             and object_(head.get("repo")).get("full_name") == repository
+            and object_(base.get("repo")).get("id") == repository_id
+            and object_(head.get("repo")).get("id") == repository_id
             and base.get("ref") == target and head.get("ref") == candidate,
             "PR_IDENTITY_MISMATCH")
     return (sha(head.get("sha")), sha(data.get("merge_commit_sha")), data["merged_at"], data["id"])
@@ -131,7 +133,7 @@ def branch_identity(client, prefix, name):
     return sha(object_(data.get("commit")).get("sha")), data["protected"]
 
 
-def open_prs(client, prefix, repository, candidate):
+def open_prs(client, prefix, repository, repository_id, candidate):
     rows = pages(client, prefix + "/pulls?state=open&per_page=100")
     identity = []
     for row in rows:
@@ -141,16 +143,22 @@ def open_prs(client, prefix, repository, candidate):
         for side in ("head", "base"):
             obj = object_(row.get(side))
             ref = obj.get("ref")
-            name = object_(obj.get("repo")).get("full_name")
-            require(branch_name(ref) and repo_name(name),
+            side_repo = object_(obj.get("repo"))
+            name = side_repo.get("full_name")
+            side_id = side_repo.get("id")
+            require(branch_name(ref) and repo_name(name)
+                    and type(side_id) is int and side_id > 0,
                     "OPEN_PR_IDENTITY_UNKNOWN")
-            sides.append((name, ref, sha(obj.get("sha"))))
-            require((name, ref) != (repository, candidate), "OPEN_PR_DEPENDENCY")
+            same_id = side_id == repository_id
+            same_name = name.casefold() == repository.casefold()
+            require(same_id == same_name, "OPEN_PR_REPOSITORY_CONFLICT")
+            sides.append((side_id, name.casefold(), ref, sha(obj.get("sha"))))
+            require(not (same_id and ref == candidate), "OPEN_PR_DEPENDENCY")
         identity.append((row["id"], row["number"], tuple(sides)))
     return sorted(identity)
 
 
-def post_merge_ci(client, prefix, repository, target, integration, requirements):
+def post_merge_ci(client, prefix, repository, repository_id, target, integration, requirements):
     # This list is *declared*, not proof it covers all governing CI. No empty
     # list/N/A exemption can establish passing post-merge CI here.
     require(isinstance(requirements, dict) and bool(requirements), "CI_POLICY_MISSING")
@@ -167,7 +175,8 @@ def post_merge_ci(client, prefix, repository, target, integration, requirements)
         for run in runs:
             require(run.get("workflow_id") == workflow_id and run.get("event") == "push"
                     and run.get("head_sha") == integration
-                    and object_(run.get("repository")).get("full_name") == repository,
+                    and object_(run.get("repository")).get("full_name") == repository
+                    and object_(run.get("repository")).get("id") == repository_id,
                     "CI_RUN_IDENTITY_MISMATCH")
             require(branch_name(run.get("head_branch")),
                     "CI_RUN_BRANCH_UNKNOWN")
@@ -211,7 +220,7 @@ def collect(client, repository, pr, target, candidate, requirements):
                 and meta.get("disabled") is False and meta.get("default_branch") == target,
                 "REPOSITORY_SCOPE_UNKNOWN")
         endpoint = f"{prefix}/pulls/{pr}"
-        original = pr_identity(client.get(endpoint), repository, pr, target, candidate)
+        original = pr_identity(client.get(endpoint), repository, meta["id"], pr, target, candidate)
         head, integration, merged_at, pr_id = original
         target_tip, target_protected = branch_identity(client, prefix, target)
         candidate_tip, protected = branch_identity(client, prefix, candidate)
@@ -222,11 +231,11 @@ def collect(client, repository, pr, target, candidate, requirements):
         require(not protected, "CANDIDATE_PROTECTED")
         rules = client.get(f"{prefix}/rules/branches/{quote(candidate, safe='')}")
         require(isinstance(rules, list) and not rules, "CANDIDATE_RULES_OR_UNKNOWN")
-        deps = open_prs(client, prefix, repository, candidate)
-        ci = post_merge_ci(client, prefix, repository, target, integration, requirements)
+        deps = open_prs(client, prefix, repository, meta["id"], candidate)
+        ci = post_merge_ci(client, prefix, repository, meta["id"], target, integration, requirements)
         # Reobserve all decision-bearing remote identities. This is drift
         # detection, not atomic remote writer exclusion.
-        require(pr_identity(client.get(endpoint), repository, pr, target, candidate)
+        require(pr_identity(client.get(endpoint), repository, meta["id"], pr, target, candidate)
                 == (head, integration, merged_at, pr_id), "PR_CHANGED")
         current_meta = object_(client.get(prefix))
         require(all(current_meta.get(key) == meta.get(key) for key in
@@ -237,8 +246,8 @@ def collect(client, repository, pr, target, candidate, requirements):
                 "BRANCH_CHANGED")
         require(client.get(f"{prefix}/rules/branches/{quote(candidate, safe='')}") == [],
                 "CANDIDATE_RULES_CHANGED")
-        require(open_prs(client, prefix, repository, candidate) == deps, "DEPENDENCIES_CHANGED")
-        require(post_merge_ci(client, prefix, repository, target, integration, requirements)
+        require(open_prs(client, prefix, repository, meta["id"], candidate) == deps, "DEPENDENCIES_CHANGED")
+        require(post_merge_ci(client, prefix, repository, meta["id"], target, integration, requirements)
                 == ci, "CI_CHANGED")
         receipt["observations"].update(open_pr_count=len(deps), declared_ci_runs=ci)
         receipt.update(remote_observed=True, reason="LOCAL_AUTHORITY_AND_POLICY_UNVERIFIED")
