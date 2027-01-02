@@ -664,3 +664,35 @@ exact independent review must assess the complete text and every
 operative requirement, not treat this guard as approval. All prior
 executable verification evidence remains separate; the full exact-current
 native wrapper replay will be recorded below.
+
+### Exact Phase 1 scope replay receipt
+
+Signed scope-only behavior tree
+`500c8eb51faaaa3480e3b940c1abdc64bbfc7cc5` at local
+`b0166b26e39caa4febd805f5558d206753af9831`, base
+`7b0c7d2b386935a16edeb84a059baa6c0fe55c7d`. All thirteen executable
+PR blob IDs match prior reviewed/published `f0144a7`; only the three
+rule/documentation paths clarify the staged boundary. The cumulative
+binary/full-index sixteen-path source patch SHA-256 is
+`93ce17f75c824fd4a161943a1ad108e54c2399e1ca6585421ac1446c24d81280`.
+Both new local signatures were verified against the existing public signer.
+Whitespace/ancestry/scope checks passed.
+
+Actual exact-current native Windows Python 3.12 / Git 2.45.2.windows.1:
+
+    python -I -B -m pytest -p no:cacheprovider -q tests/test_git_cleanup.py
+
+Exit 0, 1 wrapper passed in 465.28 seconds (all six inner verifier
+commands). The document scope guard above also passed actual native
+normal/optimized and WSL normal/optimized (Ubuntu 22.04 existing
+Python 3.10.12, isolated network namespace), both one positive and
+seven selected omissions; same exact rule SHA-256. Source code and
+previous optimized actual proof remain unchanged.
+
+Designated independent reviewer confirmed APPROVE for this exact source
+tree/base, all twelve modern Linux standalone normal/optimized verifier
+commands and both document scope guards passed. This receipt-only
+descendant has unchanged reviewed rule, README and executable bytes;
+fresh exact final review remains required. No provider call, real
+cleanup, deployment or automatic deletion is authorized by these
+results. Phase 2 #309 and overall #288 remain open/HOLD.
