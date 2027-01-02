@@ -4,7 +4,7 @@ from itertools import product
 from pathlib import Path
 import types
 
-from remote_snapshot import collect, Unknown, strict_json
+from remote_snapshot import collect, Unknown, strict_json, parse_requirements
 
 R = "synthetic/repo"
 H, M, T = "a" * 40, "b" * 40, "c" * 40
@@ -224,6 +224,16 @@ def main():
             n += 1
         else:
             raise AssertionError("ambiguous JSON accepted")
+    check(parse_requirements(jobs=["42:linux", "42:windows"]) == REQ, "CLI job parsing")
+    n += 1
+    for raw, jobs in (("{malformed", None), (None, ["x:linux"]),
+                      ('{"42":"linux"}', None), (None, ["42:"])):
+        try:
+            parse_requirements(raw, jobs)
+        except (Unknown, ValueError):
+            n += 1
+        else:
+            raise AssertionError("malformed CI requirement accepted")
     mutants()
     print(f"REMOTE IMPLEMENTATION PASS: {n} controls; FP/FN={fp}/{fn}; synthetic API only")
 

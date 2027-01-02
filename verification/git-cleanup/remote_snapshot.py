@@ -235,23 +235,45 @@ def collect(client, repository, pr, target, candidate, requirements):
     return receipt
 
 
+def parse_requirements(raw=None, jobs=None):
+    requirements = {}
+    if raw is not None:
+        for k, v in object_(strict_json(raw)).items():
+            require(k.isdecimal() and str(int(k)) == k and isinstance(v, list),
+                    "CI_POLICY_MALFORMED")
+            requirements[int(k)] = tuple(v)
+    else:
+        require(isinstance(jobs, list) and bool(jobs), "CI_POLICY_MISSING")
+        for entry in jobs:
+            key, sep, name = entry.partition(":")
+            require(sep and key.isdecimal() and str(int(key)) == key and name,
+                    "CI_POLICY_MALFORMED")
+            workflow = int(key)
+            requirements[workflow] = requirements.get(workflow, ()) + (name,)
+    return requirements
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repository", required=True)
     parser.add_argument("--pr", type=int, required=True)
     parser.add_argument("--target", required=True)
     parser.add_argument("--candidate", required=True)
-    parser.add_argument("--ci-json", required=True,
-                        help='Declared workflow ID to required job names, e.g. {"123":["test"]}')
+    ci = parser.add_mutually_exclusive_group(required=True)
+    ci.add_argument("--ci-json",
+                    help='Declared workflow ID to required job names, e.g. {"123":["test"]}')
+    ci.add_argument("--ci-job", action="append",
+                    help="Repeatable WORKFLOW_ID:JOB_NAME (shell-safe alternative to JSON)")
     args = parser.parse_args()
-    raw = strict_json(args.ci_json)
-    requirements = {}
-    for k, v in object_(raw).items():
-        require(k.isdecimal() and str(int(k)) == k and isinstance(v, list),
-                "CI_POLICY_MALFORMED")
-        requirements[int(k)] = tuple(v)
-    result = collect(GhReadOnly(), args.repository, args.pr, args.target,
-                     args.candidate, requirements)
+    try:
+        requirements = parse_requirements(args.ci_json, args.ci_job)
+        result = collect(GhReadOnly(), args.repository, args.pr, args.target,
+                         args.candidate, requirements)
+    except (Unknown, ValueError, TypeError):
+        result = {"repository": args.repository, "pr": args.pr, "target": args.target,
+                  "candidate": args.candidate, "decision": "HOLD",
+                  "apply_authorized": False, "remote_observed": False,
+                  "reason": "CI_POLICY_MALFORMED", "observations": {}}
     print(json.dumps(result, sort_keys=True))
     # Deliberately nonzero even if remote observations pass: no apply authority.
     return 1

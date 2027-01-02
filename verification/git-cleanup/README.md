@@ -121,7 +121,7 @@ detects drift before returning. It never deletes or makes a GitHub write.
 For a real authorized read-only observation, supply the exact repository,
 PR, target, candidate, and declared workflow IDs/job names:
 
-    python -B verification/git-cleanup/remote_snapshot.py --repository OWNER/REPO --pr 123 --target main --candidate topic --ci-json '{"42":["client-linux"]}'
+    python -B verification/git-cleanup/remote_snapshot.py --repository OWNER/REPO --pr 123 --target main --candidate topic --ci-job '42:client-linux'
 
 A successful remote observation still returns HOLD (exit 1): the supplied
 CI requirements are not themselves authoritative; local ancestry, ownership,
