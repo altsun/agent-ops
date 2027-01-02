@@ -1,0 +1,56 @@
+name: artifact-only source projection
+on:
+  pull_request:
+    types: [opened]
+    paths:
+      - '.github/workflows/artifact-only-projection.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  source-projection:
+    if: >-
+      github.repository == 'altsun/agent-ops' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'mana/agentops-artifact-only-2404-20270102' &&
+      github.event.pull_request.base.ref == 'main' &&
+      github.event.pull_request.base.sha == 'c89b8de05a84534e872311e2772f87ccca221b3d' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+          fetch-tags: false
+      - name: Build exact bounded public source specimen (NOT A RELEASE)
+        shell: bash
+        env:
+          PROJECTION_REPO: ${{ github.repository }}
+          PROJECTION_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PROJECTION_BRANCH: ${{ github.event.pull_request.head.ref }}
+          PROJECTION_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          PROJECTION_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PROJECTION_HEAD: ${{ github.event.pull_request.head.sha }}
+          PROJECTION_EVENT: ${{ github.event_name }}
+          PROJECTION_ACTION: ${{ github.event.action }}
+          PROJECTION_ATTEMPT: ${{ github.run_attempt }}
+          PROJECTION_RUN_ID: ${{ github.run_id }}
+          PROJECTION_PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          umask 077
+          /usr/bin/python3 -I -B verification/artifact-only-projection/build.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: NOT-A-RELEASE-source-projection-${{ github.run_id }}-attempt1
+          path: |
+            ${{ runner.temp }}/agent-ops-source-projection/source-projection.NOT-RELEASE.tar
+            ${{ runner.temp }}/agent-ops-source-projection/source-projection.NOT-RELEASE.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 6
+          overwrite: false
