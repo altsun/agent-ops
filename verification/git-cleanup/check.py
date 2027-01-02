@@ -136,8 +136,13 @@ def fixture_apply(root, repo, wt, obs, *, fault=None, prior=None):
             return outcome("HOLD", "CAS_REF_CHANGED_OR_FAILED")
         # Exercise a real command error separately from a missing ref.
         lookup_repo = root / "missing-repo" if fault == "lookup_failure" else repo
-        absent = git(lookup_repo, "show-ref", "--verify", "--quiet", local_ref)
-        if absent.returncode != 1:
+        if fault == "malformed_ref":
+            # Fault-inject a corrupt *synthetic* loose ref, not a valid commit.
+            (common / local_ref).write_text("malformed synthetic ref\n", encoding="utf-8")
+        # --exists: 0 exists, 2 missing, 1 lookup error; older Git unsupported
+        # also results in HOLD rather than interpreting it as absence.
+        absent = git(lookup_repo, "show-ref", "--exists", local_ref)
+        if absent.returncode != 2:
             return outcome("HOLD", "LOCAL_ABSENCE_UNVERIFIED")
         return outcome("ELIGIBLE", "LOCAL_REMOVED_REMOTE_RETAINED")
     finally:
@@ -322,6 +327,7 @@ def main():
                                 ("partial", "PARTIAL_WORKTREE_REMOVED"),
                                 ("ci_after_remove", "POST_MERGE_CI_UNVERIFIED"),
                                 ("lookup_failure", "LOCAL_ABSENCE_UNVERIFIED"),
+                                ("malformed_ref", "LOCAL_ABSENCE_UNVERIFIED"),
                                 ("before_remove", "WORKTREE_DIRTY_OR_UNKNOWN"),
                                 ("remove_failure", "REMOVE_FAILED"),
                                 ("race", "CANDIDATE_TIP_CHANGED"),
@@ -334,7 +340,7 @@ def main():
                       "unreceipted recovery must hold")
                 check(fixture_apply(root, r, w, o, prior=partial)[1] ==
                       "LOCAL_REMOVED_REMOTE_RETAINED", "recovery")
-            if fault == "lookup_failure":
+            if fault in ("lookup_failure", "malformed_ref"):
                 check(partial is not None, "unverified branch deletion lost receipt")
                 check(fixture_apply(root, r, w, o, prior=partial)[0] == "HOLD",
                       "unverified absence must not authorize retry")

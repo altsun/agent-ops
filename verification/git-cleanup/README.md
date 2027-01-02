@@ -41,7 +41,9 @@ Index assume-unchanged/skip-worktree flags and replaced commit graphs are
 explicitly refused. Wrong fixture roots/refs/worktree paths are rejected;
 partial recovery requires a prior matching fixture receipt. All Git subprocesses
 exclude inherited Git location/config overrides, tested against a sentinel
-repository. The absence postcondition distinguishes missing ref from errors. A cooperative
+repository. The absence postcondition requires `git show-ref --exists` exit 2,
+not verify/quiet exit 1 (also returned for a malformed ref). A failing lookup
+or a malformed loose ref stays HOLD; unsupported Git stays HOLD. A cooperative
 directory lock is held during fixture application. No remote deletion occurs.
 Noncooperating worktree/session writers cannot be excluded with this lock alone:
 this is a hard HOLD for a live application until a trusted coordinator exists.
