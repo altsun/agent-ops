@@ -248,6 +248,13 @@ class FixtureWorld:
 
     def _complete_verified(self):
         self._registered()
+        if self.phase not in ("WORKTREE_REMOVED", "COMPLETE") or not self._journal_valid():
+            return False
+        # Terminal replay must not read a changed/configured network destination.
+        if Path(self.obs.remote_url).resolve() != (self.repo.parent / "origin.git").resolve():
+            return False
+        if run(self.repo, "remote", "get-url", "origin") != self.obs.remote_url:
+            return False
         if git(self.repo, "show-ref", "--exists", BRANCH).returncode != 2:
             return False
         if os.path.lexists(self.wt) or any(
@@ -255,9 +262,11 @@ class FixtureWorld:
             for item in worktrees(self.repo)
         ):
             return False
-        refs = run(self.repo, "ls-remote", "origin", "refs/heads/main", BRANCH).splitlines()
+        # The minted destination is a local bare fixture. Inspect it without transport.
+        refs = run(self.repo.parent / "origin.git", "show-ref", "--verify",
+                   "refs/heads/main", BRANCH).splitlines()
         return set(refs) == {
-            self.obs.integration + "\trefs/heads/main", self.obs.merged_head + "\t" + BRANCH,
+            self.obs.integration + " refs/heads/main", self.obs.merged_head + " " + BRANCH,
         }
 
     def plan(self):

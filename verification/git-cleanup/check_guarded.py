@@ -176,11 +176,40 @@ def phase_controls():
         plan = world.plan()
         complete(world, world.apply(plan))
         check(world.apply(plan).reason == "PLAN_NOT_ISSUED", "completed plan replay")
-        again = world.plan()
+        original_run = gc.run
+        attempts = []
+
+        def observe(repo, *args):
+            if repo == world.repo.parent / "origin.git" and args[0] == "show-ref":
+                attempts.append(args)
+            return original_run(repo, *args)
+
+        gc.run = observe
+        try:
+            again = world.plan()
+        finally:
+            gc.run = original_run
         check(again.reason == "ALREADY_COMPLETE" and again.decision == "SYNTHETIC_COMPLETE",
               "idempotent completion")
+        check(attempts == [("show-ref", "--verify", "refs/heads/main", gc.BRANCH)],
+              "completion did not use exact fixture destination")
         complete(world, again)
         cases += 2
+        # A synthetic origin configuration drift must HOLD before any remote read.
+        gc.run(world.repo, "remote", "set-url", "origin", str(world.root / "missing-origin.git"))
+        attempts.clear()
+        gc.run = observe
+        try:
+            drifted = world.plan()
+        finally:
+            gc.run = original_run
+        check(drifted.reason == "COMPLETION_DRIFT" and not attempts,
+              "terminal origin drift was observed remotely")
+        check(git(world.repo, "show-ref", "--exists", gc.BRANCH).returncode == 2
+              and not os.path.lexists(world.wt), "terminal drift changed prior completion")
+        gc.run(world.repo, "remote", "set-url", "origin", world.obs.remote_url)
+        remote_preserved(world)
+        cases += 1
 
     for fault, reason in (
         ("partial", "INTERRUPTED_AFTER_WORKTREE"),
@@ -351,7 +380,34 @@ def mutations(*, real):
         check(gc.run(world.repo, "rev-parse", gc.BRANCH) == world.obs.merged_head,
               "lease mutant deletion executed")
         remote_preserved(world)
-    return killed, 3
+    anchor = 'if run(self.repo, "remote", "get-url", "origin") != self.obs.remote_url:'
+    check(source.count(anchor) == 1, "terminal origin mutation selector")
+    mod = load_mutant(source.replace(anchor, "if False:"), "terminal_origin")
+    with mod.FixtureWorld() as world:
+        complete(world, world.apply(world.plan()))
+        mod.run(world.repo, "remote", "set-url", "origin", str(world.root / "missing-origin.git"))
+        original_run = mod.run
+        attempted = []
+
+        def refuse_readback(repo, *args):
+            if repo == world.repo.parent / "origin.git" and args[0] == "show-ref":
+                attempted.append(args)
+                raise RuntimeError("synthetic readback inhibited")
+            return original_run(repo, *args)
+
+        mod.run = refuse_readback
+        try:
+            result = world.plan()
+        finally:
+            mod.run = original_run
+        check(result.reason == "OBSERVATION_FAILED"
+              and attempted == [("show-ref", "--verify", "refs/heads/main", gc.BRANCH)],
+              "terminal origin omission not witnessed")
+        check(git(world.repo, "show-ref", "--exists", gc.BRANCH).returncode == 2
+              and not os.path.lexists(world.wt), "terminal omission changed prior completion")
+        mod.run(world.repo, "remote", "set-url", "origin", world.obs.remote_url)
+        remote_preserved(world)
+    return killed, 4
 
 
 def main():

@@ -213,4 +213,3 @@ See [cleanup specification and verification](../../../verification/git-cleanup/R
   backup of refs and evidence and periodically test restoration offline.
 - Report gaps before release. Never change settings, schedule jobs, publish
   evidence, contact timestamp services or transfer source without authorization.
-

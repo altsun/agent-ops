@@ -239,3 +239,48 @@ The proof is tied to the above exact source, not arbitrary future HEAD.
 Fresh base integration and independent exact-HEAD review remain required.
 Actual live writer exclusion, trustworthy CI policy, session authority
 and durable recovery are not established; retain all actual resources.
+## Main integration and terminal replay supplement
+
+The normal local signed merge `b957a74c62a0730a8f78dcff5fad28d4f1a4042b`
+(tree `02969a20d3b0f971b6a9fdc3e3ca2119657c2f1f`, ordered parents
+`70518e562da13ca8449b3eaec9f91e2e19bdfd15` and
+`16d0c95e3a9fd85da7a6b132fc444cc625c915f4`) preserved all nine prior
+PR commits, previous canonical rule and decision, and seven independently
+merged current-main paths. This is local integration evidence, not a GitHub
+merge or live cleanup.
+
+Actual native Python 3.12 wrapper command
+`python -I -B -m pytest -p no:cacheprovider -q tests/test_git_cleanup.py`
+exit 0 (1 wrapper passed in 381.79 s, all four inner scripts).
+The explicit optimized standalone `python -B -O verification/git-cleanup/<script>`
+commands all exit 0: check.py 47 actual controls/7 source mutants (224.89 s);
+check_remote.py 57/9 (0.31 s); check_remote_bounds.py 39 actual controls
+(0.77 s); check_guarded.py 23 controls/3 transition mutants (157.44 s).
+WSL reran remote and bounded verifiers and unsupported-Git guard witness
+normal and optimized, all six exit 0; the old Git remains HOLD, not
+full Linux apply proof.
+
+Terminal fixture replay now separately requires the exact registered resource,
+verified phase/journal, known local bare destination, and effective configured
+origin equality **before any terminal origin readback**. The readback itself
+uses `show-ref --verify` in the registered local bare repository (both exact
+refs), not the configured origin or a network transport. A valid completion
+must use that exact bare readback; configuration drift must HOLD before it;
+the selected omission mutant intercepts the forbidden read before executing
+it. The previous noncooperating-writer, moving refs, path-race, and
+durable-recovery limits remain; this is not a live authorization bridge.
+
+The single inherited blank line at EOF of `catalog/rules/core/git.md`
+was removed to satisfy cumulative diff whitespace validation (no policy
+semantics changed). Historical rule digest retained above:
+`41ebd4c8397ca396f06142a32069e808a7afcdb1ab2b747c2907068b74c8507d`.
+New exact rule SHA-256:
+`73245d055090a277da67d00dcb5e0eafc5872788bd9cd8f90cb6eff529584dee`.
+New exact source SHA-256:
+`guarded_cleanup.py` `6be1be3049438da379dcf256b922769c43e4efd1efd25fb05da0cd1e5eacaa04`,
+`check_guarded.py` `d02c80cb623a250ad092fe75ac9fbe020562e8da457bf3c57d4bf4fe10a6f07f`.
+Focused pinned Ruff exit 0; standalone normal and optimized model-only
+both exit 0 (64 authority worlds/512 transitions/12 typed negatives,
+6 omission mutants). An initial standalone attempt with `-I` failed
+import before execution (exit 1); the documented `-B` entry point is
+required. Actual revised fixture verification is recorded separately below.
