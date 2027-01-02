@@ -204,6 +204,96 @@ def document_rejection(document: Any) -> str | None:
     return None
 
 
+def _contains_non_string_key(value: Any) -> bool:
+    stack = [value]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            for key, item in node.items():
+                if not isinstance(key, str):
+                    return True
+                stack.append(item)
+        elif isinstance(node, list):
+            stack.extend(node)
+    return False
+
+
+def _json_expected_has_non_string_key(corpus: Any) -> bool:
+    """True when a json-rubric expected object carries a non-string key."""
+    if not isinstance(corpus, dict) or not isinstance(corpus.get("tasks"), list):
+        return False
+    for task in corpus["tasks"]:
+        if isinstance(task, dict) and task.get("rubric") == "json":
+            expected = task.get("expected")
+            if isinstance(expected, dict) and _contains_non_string_key(expected):
+                return True
+    return False
+
+
+def _rekey_containers(value: Any) -> Any:
+    """Probe only expected-object keys; preserve every value and reject collisions."""
+    if isinstance(value, dict):
+        converted: dict[str, Any] = {}
+        for key, item in value.items():
+            if isinstance(key, str):
+                probe_key = key
+            elif type(key) in (int, float, bool, type(None)):
+                # Match the JSON encoder's scalar key spellings without coercing
+                # unsupported objects or non-finite keys into apparently valid text.
+                probe_key = json.dumps(key, allow_nan=False)
+            else:
+                raise ValueError("unsupported expected key")
+            if probe_key in converted:
+                raise ValueError("ambiguous expected key")
+            converted[probe_key] = _rekey_containers(item)
+        return converted
+    if isinstance(value, list):
+        return [_rekey_containers(item) for item in value]
+    return value
+
+
+def _corpus_with_rekeyed_expected(corpus: Any) -> Any | None:
+    """Copy corpus, rekeying only json expected values that have non-string keys."""
+    if not isinstance(corpus, dict) or not isinstance(corpus.get("tasks"), list):
+        return None
+    tasks: list[Any] = []
+    replaced = False
+    for task in corpus["tasks"]:
+        expected = task.get("expected") if isinstance(task, dict) else None
+        if (
+            isinstance(task, dict)
+            and task.get("rubric") == "json"
+            and isinstance(expected, dict)
+            and _contains_non_string_key(expected)
+        ):
+            replacement = dict(task)
+            replacement["expected"] = _rekey_containers(expected)
+            tasks.append(replacement)
+            replaced = True
+        else:
+            tasks.append(task)
+    if not replaced:
+        return None
+    probed = dict(corpus)
+    probed["tasks"] = tasks
+    return probed
+
+
+def _mixed_key_only_failure(corpus: Any, responses: Any) -> bool:
+    """Refine only a lossless, bounded expected-key serialization failure."""
+    if document_rejection(corpus) != "document_not_serializable":
+        return False
+    if document_rejection(responses) is not None:
+        return False
+    if not _json_expected_has_non_string_key(corpus):
+        return False
+    try:
+        probed = _corpus_with_rekeyed_expected(corpus)
+    except (ValueError, TypeError, RecursionError):
+        return False
+    return probed is not None and document_rejection(probed) is None
+
+
 def verify_corpus(corpus: Any) -> list[str]:
     """Structural, digest and identity checks for a corpus document (closed reasons only)."""
     violations: list[str] = []
@@ -391,6 +481,8 @@ def score_run(
         violations = verify_responses(responses, corpus)
     if not violations:
         violations = verify_runner(runner)
+    if violations == ["document_not_serializable"] and _mixed_key_only_failure(corpus, responses):
+        violations = ["invalid_expected"]
     if violations:
         return rejected_receipt(violations)
 

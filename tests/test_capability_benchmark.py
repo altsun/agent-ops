@@ -201,6 +201,78 @@ def test_unknown_keys_and_partial_tokens_are_rejected() -> None:
         assert receipt["violations"] == ["invalid_tokens"]
 
 
+def test_mixed_key_expected_reports_invalid_expected() -> None:
+    module = _load()
+    corpus, responses = _documents()
+    corpus["tasks"][6]["expected"] = {"a": 1, 1: 2}
+    receipt = module.score_run(corpus, responses, RUNNER)
+    assert receipt["admitted"] is False
+    assert receipt["violations"] == ["invalid_expected"]
+
+
+def test_mixed_key_with_other_failures_stays_document_not_serializable() -> None:
+    module = _load()
+    base_corpus, responses = _documents()
+    base_corpus["tasks"][6]["expected"] = {"a": 1, 1: 2}
+    nan_prompt = copy.deepcopy(base_corpus)
+    nan_prompt["tasks"][0]["prompt"] = float("nan")
+    nan_value = copy.deepcopy(base_corpus)
+    nan_value["tasks"][6]["expected"] = {"a": 1, 1: float("nan")}
+    nan_token = copy.deepcopy(responses)
+    nan_token["responses"][0]["tokens"]["input"] = float("nan")
+    colliding_nan = copy.deepcopy(base_corpus)
+    colliding_nan["tasks"][6]["expected"] = {1: float("nan"), "1": 2}
+    corpus_key = copy.deepcopy(base_corpus)
+    corpus_key[1] = "extra"
+    response_key = copy.deepcopy(responses)
+    response_key["responses"][0]["tokens"] = {"input": 1, 1: 2}
+    for case_corpus, case_responses in (
+        (nan_prompt, responses),
+        (nan_value, responses),
+        (base_corpus, nan_token),
+        (colliding_nan, responses),
+        (corpus_key, responses),
+        (base_corpus, response_key),
+    ):
+        receipt = module.score_run(case_corpus, case_responses, RUNNER)
+        assert receipt["admitted"] is False
+        assert receipt["violations"] == ["document_not_serializable"]
+
+
+def test_expected_key_probe_is_lossless_and_local() -> None:
+    module = _load()
+    corpus, responses = _documents()
+    corpus["tasks"][6]["expected"] = {"a": [{"b": 1, 2: 3}]}
+    before = copy.deepcopy(corpus)
+    assert module.score_run(corpus, responses, RUNNER)["violations"] == ["invalid_expected"]
+    assert corpus == before
+    for bad_expected in ({"1": float("nan"), 1: 2}, {"1": 1, 1: 2}, {"null": 1, None: 2}):
+        corpus["tasks"][6]["expected"] = bad_expected
+        receipt = module.score_run(corpus, responses, RUNNER)
+        assert receipt["violations"] == ["document_not_serializable"]
+        assert receipt["results"] == [] and receipt["summary"] is None
+    for bad_expected in ({"x" * 262_145: 1, 1: 2}, {"a": 1, float("inf"): 2},
+                         {"a": 1, (1, 2): 2}):
+        corpus["tasks"][6]["expected"] = bad_expected
+        assert module.score_run(corpus, responses, RUNNER)["violations"] == [
+            "document_not_serializable"
+        ]
+    corpus["tasks"][6]["expected"] = {"a": 1, 1: 2}
+    corpus["tasks"][0]["prompt"] = {"x": 1, 1: 2}
+    assert module.score_run(corpus, responses, RUNNER)["violations"] == [
+        "document_not_serializable"
+    ]
+    corpus = before
+    responses["responses"][0]["output"] = {"x": 1, 1: 2}
+    assert module.score_run(corpus, responses, RUNNER)["violations"] == [
+        "document_not_serializable"
+    ]
+    responses["cycle"] = responses
+    assert module.score_run(corpus, responses, RUNNER)["violations"] == [
+        "document_not_serializable"
+    ]
+
+
 def test_checker_reports_pass_offline() -> None:
     result = subprocess.run(
         [sys.executable, str(BENCH / "check.py")],
