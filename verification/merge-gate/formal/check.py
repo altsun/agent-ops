@@ -12,6 +12,7 @@ import argparse
 import importlib.util
 import json
 import re
+import shutil
 import sys
 import tempfile
 from itertools import product
@@ -751,6 +752,9 @@ def load_mutant(source: str, name: str) -> Any:
     with tempfile.TemporaryDirectory(prefix="merge-gate-mutant-") as directory:
         path = Path(directory) / "decision.py"
         path.write_text(source, encoding="utf-8")
+        # decision.py resolves its pure findings sibling next to itself when the
+        # gate directory is not on sys.path; keep the sibling with the mutant.
+        shutil.copy2(REAL.with_name("findings.py"), Path(directory) / "findings.py")
         return load_module(path, name)
 
 

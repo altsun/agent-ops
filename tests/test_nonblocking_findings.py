@@ -12,6 +12,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 CHECKER = ROOT / 'verification' / 'nonblocking-findings' / 'check.py'
+LEGACY_FORMAL = ROOT / 'verification' / 'merge-gate' / 'formal' / 'check.py'
 
 
 def _load_formal() -> Any:
@@ -216,3 +217,16 @@ def test_formal_checker_model_controls_and_mutations() -> None:
     assert 'oracle mismatches: status=0 false_allow=0 false_deny=0' in result.stdout
     assert 'surviving mutation:' not in result.stderr
     assert '0 survivors' in result.stdout
+def test_existing_merge_gate_formal_checker_still_runs() -> None:
+    for args in (
+        ['-B', str(LEGACY_FORMAL), '--mutations'],
+        ['-O', '-B', str(LEGACY_FORMAL)],
+    ):
+        result = subprocess.run(
+            [sys.executable, *args], cwd=ROOT, capture_output=True, text=True,
+            timeout=120, check=False,
+        )
+        output = result.stdout + result.stderr
+        assert result.returncode == 0, output
+        assert '"raw_failures": []' in result.stdout, output
+        assert '"survivors": []' in result.stdout, output

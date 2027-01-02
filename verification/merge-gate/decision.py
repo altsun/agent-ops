@@ -10,7 +10,21 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from findings import evaluate_findings
+try:  # normal module path (run.py/tests insert the gate directory)
+    from findings import evaluate_findings
+except ModuleNotFoundError:  # importlib file loaders (for example formal/check.py)
+    import importlib.util
+
+    from pathlib import Path
+
+    _findings_spec = importlib.util.spec_from_file_location(
+        "_agent_ops_merge_gate_findings", Path(__file__).with_name("findings.py")
+    )
+    if _findings_spec is None or _findings_spec.loader is None:
+        raise
+    _findings_module = importlib.util.module_from_spec(_findings_spec)
+    _findings_spec.loader.exec_module(_findings_module)
+    evaluate_findings = _findings_module.evaluate_findings
 
 ALLOW = "ELIGIBLE"
 HOLD = "HOLD"
