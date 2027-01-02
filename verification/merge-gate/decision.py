@@ -7,8 +7,22 @@ model-checked independently of the network collector.
 """
 from __future__ import annotations
 
+import importlib.util
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
+
+try:  # normal module path (run.py/tests insert the gate directory)
+    from findings import evaluate_findings
+except ModuleNotFoundError:  # importlib file loaders (for example formal/check.py)
+    _findings_spec = importlib.util.spec_from_file_location(
+        "_agent_ops_merge_gate_findings", Path(__file__).with_name("findings.py")
+    )
+    if _findings_spec is None or _findings_spec.loader is None:
+        raise
+    _findings_module = importlib.util.module_from_spec(_findings_spec)
+    _findings_spec.loader.exec_module(_findings_module)
+    evaluate_findings = _findings_module.evaluate_findings
 
 ALLOW = "ELIGIBLE"
 HOLD = "HOLD"
@@ -457,6 +471,7 @@ def evaluate(
             "A model-checked decision over GitHub-supplied metadata is not a proof that the GitHub service or runner executed correctly.",
             "Check-run provenance is bounded by the GitHub App integration; a workflow with write access can create a same-app check name.",
             "Review independence is a governance attestation; the gate binds repository, PR, HEAD, reviewer and verdict, not reviewer intent.",
+            "Findings tracking relies on the current-HEAD reviewer attestation and the referenced GitHub issue/PR metadata; it does not prove the follow-up work will be completed.",
         ],
     }
 
@@ -557,6 +572,18 @@ def evaluate(
                     "code": "REVIEW_" + review["status"],
                     "requirement_id": "independent-review",
                     "message": review.get("reason", "independent review is not eligible"),
+                }
+            )
+
+    findings = evaluate_findings(profile, evidence, context, policy)
+    if findings is not None:
+        report["requirements"].append(findings)
+        if findings["status"] in BLOCKING or findings["status"] in HOLDING:
+            report["reasons"].append(
+                {
+                    "code": "FINDINGS_" + findings["status"],
+                    "requirement_id": "non-blocking-findings",
+                    "message": findings.get("reason", "findings tracking is not eligible"),
                 }
             )
 

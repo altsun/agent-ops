@@ -16,7 +16,11 @@ This directory contains:
 - `drift_audit.py`: read-only policies/workflow drift comparison;
 - `formal/`: bounded model checker, independent oracle, mutation suite and
   receipt;
-- `consumer_check.py`: offline distribution/profile integrity check.
+- `findings.py`: pure findings-status evaluator (severity-based blocking,
+  follow-up coverage, dispositions and fail-closed status precedence);
+- `consumer_check.py`: offline distribution/profile integrity check;
+- `../nonblocking-findings/`: bounded formal model, independent oracle,
+  controls and mutation suite for the findings requirement.
 
 ## Interfaces and invariants
 
@@ -25,7 +29,12 @@ workflow is identified by workflow ID, path, file SHA-256 and exact required job
 names (including every matrix leg). The latest run attempt for the exact
 repository, PR, event and HEAD is selected. A completed required workflow must
 have every required job present and successful. The decision also binds review
-attestations to the current HEAD and repository/PR.
+attestations to the current HEAD and repository/PR. When the profile enables
+`required_review.findings_policy`, every current-HEAD APPROVE attestation must
+declare `findings`; non-blocking findings must be fixed, validly covered by a
+linked follow-up issue/PR, or closed with a disposition and rationale. Blocking
+findings must be resolved under the existing mandatory gates; a follow-up
+never substitutes for them. Missing or invalid tracking evidence fails closed.
 
 The pure implementation was checked against an independent predicate over a
 bounded abstract state space. See [`formal/README.md`](formal/README.md) for
@@ -41,8 +50,9 @@ Run from the repository root:
 ```sh
 python -m pytest tests/test_merge_gate.py -q
 python -B verification/merge-gate/formal/check.py --mutations
+python -B verification/nonblocking-findings/check.py --mutations
 python -O -B verification/merge-gate/formal/check.py
-ruff check tests/test_merge_gate.py
+ruff check tests/test_merge_gate.py tests/test_nonblocking_findings.py
 ruff check verification/merge-gate --ignore E501
 ```
 

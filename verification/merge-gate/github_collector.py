@@ -456,6 +456,92 @@ def _review_records(
     return records
 
 
+def _follow_up_evidence(
+    client: GitHubClient,
+    repository: str,
+    reviews: list[dict[str, Any]],
+    policy: Mapping[str, Any] | None,
+) -> list[dict[str, Any]]:
+    """Read the follow-up issues/PRs referenced by review findings."""
+    if not isinstance(policy, Mapping):
+        return []
+    config = policy.get("findings_policy")
+    if not isinstance(config, Mapping):
+        return []
+    trusted = config.get("trusted_repository")
+    maximum = config.get("max_follow_up_evidence", 128)
+    if not isinstance(trusted, str) or type(maximum) is not int or not 1 <= maximum <= 256:
+        raise EvidenceInvalid("findings policy follow-up bounds are invalid")
+    allowed_repositories = {repository, trusted}
+    references: dict[tuple[str, int], Any] = {}
+    for record in reviews:
+        findings = record.get("findings")
+        if not isinstance(findings, list):
+            continue
+        for finding in findings:
+            if not isinstance(finding, Mapping):
+                continue
+            follow_ups = finding.get("follow_ups")
+            if not isinstance(follow_ups, list):
+                continue
+            for reference in follow_ups:
+                if not isinstance(reference, Mapping):
+                    continue
+                target_repository = reference.get("repository")
+                number = reference.get("number")
+                if (
+                    not isinstance(target_repository, str)
+                    or type(number) is not int
+                    or number < 1
+                    or target_repository not in allowed_repositories
+                ):
+                    continue
+                key = (target_repository, number)
+                if key in references and references[key] != reference.get("kind"):
+                    raise EvidenceInvalid("follow-up reference is declared with conflicting kinds")
+                references[key] = reference.get("kind")
+                if len(references) > maximum:
+                    raise EvidenceInvalid("follow-up references exceed the policy bound")
+    result: list[dict[str, Any]] = []
+    for (target_repository, number), _declared_kind in references.items():
+        data = client.get_json(
+            f"/repos/{target_repository}/issues/{number}",
+            allow_not_found=True,
+        )
+        if data is None:
+            # The evaluator records absent evidence as a hold, never as a pass.
+            continue
+        if not isinstance(data, Mapping):
+            raise EvidenceInvalid("follow-up object is not an object")
+        pull = data.get("pull_request")
+        is_pr = isinstance(pull, Mapping)
+        merged_at = pull.get("merged_at") if isinstance(pull, Mapping) else None
+        labels_raw = data.get("labels")
+        labels: list[Any] | None = None
+        if isinstance(labels_raw, list):
+            labels = [
+                label.get("name")
+                for label in labels_raw
+                if isinstance(label, Mapping) and isinstance(label.get("name"), str)
+            ]
+        result.append(
+            {
+                "repository": target_repository,
+                "number": number,
+                "kind": "pr" if is_pr else "issue",
+                "state": data.get("state"),
+                "state_reason": data.get("state_reason"),
+                "merged": is_pr and isinstance(merged_at, str) and bool(merged_at),
+                "labels": labels,
+                "title": data.get("title"),
+                "body": data.get("body"),
+                "author_association": data.get("author_association"),
+                "url": data.get("html_url"),
+            }
+        )
+    return result
+
+
 def collect_evidence(
     client: GitHubClient,
     repository: str,
@@ -463,6 +549,7 @@ def collect_evidence(
     profile: Mapping[str, Any],
     *,
     expected_head_sha: str | None = None,
+    policy: Mapping[str, Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     """Return normalized evidence, context and the PR object."""
     pr_data = _require_mapping(
@@ -598,6 +685,7 @@ def collect_evidence(
                 "mandatory": False,
             }
         )
+    follow_ups = _follow_up_evidence(client, repository, reviews, policy)
     evidence = {
         "repository": repository,
         "pr": pr,
@@ -605,5 +693,6 @@ def collect_evidence(
         "workflows": workflows,
         "reviews": reviews,
         "advisory": advisory,
+        "follow_ups": follow_ups,
     }
     return evidence, context, dict(merged_profile)

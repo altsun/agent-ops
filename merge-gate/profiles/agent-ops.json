@@ -21,14 +21,37 @@
   ],
   "required_review": {
     "enabled": true,
-    "allowed_associations": ["OWNER", "MEMBER", "COLLABORATOR"],
-    "allow_same_account_reviewer": true
+    "allowed_associations": [
+      "OWNER",
+      "MEMBER",
+      "COLLABORATOR"
+    ],
+    "allow_same_account_reviewer": true,
+    "findings_policy": {
+      "enabled": true
+    }
   },
   "advisory_workflows": [
-    {"workflow_id": 461111931, "name": "Dashboard benchmark (PR only)", "path": ".github/workflows/dashboard-load-pr.yml"},
-    {"workflow_id": 458357623, "name": "OSV dependency report (advisory)", "path": ".github/workflows/osv-dependency-report.yml"},
-    {"workflow_id": 461039134, "name": "OSV PyPI main report (advisory)", "path": ".github/workflows/osv-pypi-main.yml"},
-    {"workflow_id": 475608426, "name": "CodeQL", "path": "dynamic/github-code-scanning/codeql"}
+    {
+      "workflow_id": 461111931,
+      "name": "Dashboard benchmark (PR only)",
+      "path": ".github/workflows/dashboard-load-pr.yml"
+    },
+    {
+      "workflow_id": 458357623,
+      "name": "OSV dependency report (advisory)",
+      "path": ".github/workflows/osv-dependency-report.yml"
+    },
+    {
+      "workflow_id": 461039134,
+      "name": "OSV PyPI main report (advisory)",
+      "path": ".github/workflows/osv-pypi-main.yml"
+    },
+    {
+      "workflow_id": 475608426,
+      "name": "CodeQL",
+      "path": "dynamic/github-code-scanning/codeql"
+    }
   ],
   "local_profile": {
     "path": ".github/merge-gate/profile.v1.json",

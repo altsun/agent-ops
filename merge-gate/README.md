@@ -26,6 +26,18 @@ mandatory requirement produces `HOLD`; only an all-eligible non-empty inventory
 produces `ELIGIBLE`. Advisory checks never satisfy a mandatory requirement and
 never replace one. A missing mandatory check is not a pass.
 
+When a profile enables `required_review.findings_policy.enabled`, the gate adds
+a `non-blocking-findings` requirement. Every current-HEAD APPROVE attestation
+must declare a `findings` array (possibly empty). Each non-blocking finding
+must be `fixed`, covered by at least one valid linked follow-up issue or PR, or
+closed as `rejected`, `invalid` or `duplicate` with a rationale (and a duplicate
+target). A blocking finding (P0-P2 under the default policy) must be fixed or
+closed with a valid disposition; a follow-up issue or PR never substitutes for
+resolving it. A missing follow-up is `MISSING` (HOLD); malformed, unrelated,
+untrusted, closed-uncompleted or partial tracking is `INVALID_EVIDENCE` (BLOCK);
+a blocking finding carrying only a follow-up is `FAILURE` (BLOCK). The canonical
+policy is in [`catalog/rules/core/verification.md`](../catalog/rules/core/verification.md).
+
 ## Architecture
 
 The implementation is a hybrid distribution architecture:
@@ -95,7 +107,10 @@ The evaluator:
    duplicates;
 6. reads structured reviewer attestations and binds repository, PR, HEAD SHA,
    reviewer, GitHub commenter association and verdict;
-7. evaluates the pure decision function and publishes a completed
+7. when the findings policy is enabled, reads the declared `findings` and the
+   referenced follow-up GitHub issues/PRs (labels, state, author association and
+   linked follow-up marker), verifying source/PR binding and finding coverage;
+8. evaluates the pure decision function and publishes a completed
    `agent-ops / quality-gate` check run on the PR HEAD (`success` for ELIGIBLE,
    `action_required` for HOLD, `failure` for BLOCK).
 
@@ -111,6 +126,40 @@ ID/path, required job names, exact revision and the trusted workflow file
 digest. It validates expected jobs against GitHub's observed job records and
 rejects partial matrix completion.
 
+## Non-blocking findings evidence
+
+The exact-HEAD review attestation may include a bounded `findings` array
+(schema in [`schemas/review-attestation.v1.schema.json`](schemas/review-attestation.v1.schema.json)).
+It is optional for repositories that have not enabled the findings policy and
+mandatory (possibly empty) once `required_review.findings_policy.enabled` is
+true. Each finding is `{id, severity, summary, disposition, rationale?,
+duplicate_of?, follow_ups?}` with `severity` in P0-P3 and `disposition` in
+`follow_up`, `fixed`, `rejected`, `invalid`, `duplicate`. `follow_up` requires
+`follow_ups`; every other disposition requires `rationale`; `duplicate` also
+requires `duplicate_of`. An attestation cannot downgrade severity: blocking is
+derived from the policy's `blocking_severities` (P0-P2 by default).
+
+A follow-up issue or PR body carries exactly one marker pair:
+
+```markdown
+<!-- agent-ops-followup:v1:begin -->
+{"schema_version":1,"source_repository":"altsun/agent-ops","source_pr":321,"findings":["F1"],"severity":"P3","description":"...","source_review":"...","acceptance_criteria":"..."}
+<!-- agent-ops-followup:v1:end -->
+```
+
+The payload is validated by
+[`schemas/findings-followup.v1.schema.json`](schemas/findings-followup.v1.schema.json).
+It must bind the follow-up to the source repository/PR and list every covered
+finding id; one follow-up may list several related findings. An issue
+follow-up also needs the policy's required label (`non-blocking-finding`),
+non-empty description, source review value, acceptance criteria and a severity
+not lower than each covered finding. A PR follow-up needs the marker and must
+be open or merged. Follow-ups must be authored by an allowed association and
+live in the current repository or `altsun/agent-ops`. A closed issue counts
+only when completed; a closed unmerged PR does not count. The follow-up must be
+created and linked before the original PR merges. A ledger entry, review
+comment, TODO or report alone is not tracking.
+
 ## Security assumptions and limits
 
 - The bridge on the protected default branch and the pinned Agent Ops commit
@@ -121,6 +170,13 @@ rejects partial matrix completion.
 - Review-marker comments from commenters outside the profile's allowed
   associations are ignored; malformed or stale attestations from trusted
   associations fail closed.
+- Findings tracking relies on the current-HEAD reviewer attestation and on
+  GitHub issue/PR metadata for the referenced follow-ups. Follow-up issues/PRs
+  from untrusted author associations are rejected; a trusted author could still
+  create a follow-up that is later abandoned. The gate proves only that
+  coverage was recorded and linked before merge, not that the follow-up will be
+  completed. A merge does not authorize branch, worktree or ref cleanup (#288,
+  #309 remain HOLD).
 - The reusable workflow and its checkout action are pinned by full SHA. Fork
   pull requests receive no secrets and no privileged context in the gate.
 - `review-gate` is a governance attestation. The gate binds the recorded
@@ -165,10 +221,13 @@ decision and [`ROLLBACK.md`](ROLLBACK.md) for recovery.
 
 ```sh
 # Pure decision tests and schema checks
-python -m pytest tests/test_merge_gate.py -q
+python -m pytest tests/test_merge_gate.py tests/test_nonblocking_findings.py -q
 
 # Bounded exhaustive model check, independent oracle and mutation suite
 python -B verification/merge-gate/formal/check.py --mutations
+
+# Non-blocking findings model check, independent oracle and mutation suite
+python -B verification/nonblocking-findings/check.py --mutations
 
 # Agent-side preflight (refuses anything except ELIGIBLE)
 GH_TOKEN="$(gh auth token)" python verification/merge-gate/preflight.py \
