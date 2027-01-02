@@ -69,6 +69,5 @@ This comparison is documentation only. It uses no telemetry, private snapshot or
 receipt, paid API, scanner, runtime, CI, deployment or merge-gate change, and it
 does not restate or extend either contract. The local checker is a lexical link,
 heading and wording check, not semantic proof of this note's claims. Where this
-note and a linked document disagree, the linked document governs. Related but
-separate issues cover the contributor quickstart and the local-development
-documentation.
+note and a linked document disagree, the linked document governs. A related but
+separate issue covers the contributor quickstart (#155).

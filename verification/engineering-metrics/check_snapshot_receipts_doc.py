@@ -8,14 +8,22 @@ ROOT = Path(__file__).resolve().parents[2]
 NOTE = ROOT / "docs" / "pr-snapshots-vs-actions-receipts.md"
 LINK = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 
-# The security-claim check is a lexical guard, not semantic proof: it flags an
-# unnegated "overall clean/security pass" phrase. Explicit disclaimers such as
-# "This is not an overall security PASS." are allowed. Paraphrased claims and
-# implied clearance are outside what this offline checker can establish.
+# The security-claim check is a bounded lexical guard, not semantic proof: it
+# flags an unnegated "overall clean/security pass" phrase. Explicit disclaimers
+# such as "This is not an overall security PASS." or a comma-separated
+# "This is not, and must not be read as, an overall security PASS." are allowed.
+# Negation is evaluated within the clause after the last sentence punctuation;
+# an adversative pivot ("but", "yet", "however", "though", "although") between
+# the negator and the claim cancels the exemption. Paraphrased claims, implied
+# clearance and other complex grammar are outside this offline checker.
 SECURITY_CLAIM = re.compile(r"(?i)overall (?:clean|security) (?:pass|approved)")
-NEGATED_CLAIM = re.compile(
+NEGATORS = re.compile(
     r"(?i)\b(?:not|no|never|without|isn't|aren't|doesn't|don't|cannot|can't|nor)\b"
-    r"[^.;:!?,]{0,24}$"
+)
+ADVERSATIVE = re.compile(r"(?i)\b(?:but|yet|however|though|although)\b")
+DURATION_COST = re.compile(
+    r"(?i)duration\s*(?:is|=+|equals?(?:\s+to)?|as)\s+(?:a\s+|billed\s+)?cost\b"
+    r"|\bis\s+(?:billed\s+)?cost\b"
 )
 
 # Distinct expected H2 sections for the comparison note. A label that promises
@@ -32,12 +40,24 @@ def links(text):
     return [target for target in LINK.findall(text) if "://" not in target]
 
 
+def negated_before(before):
+    """Whether the clause immediately before a claim lexically negates it."""
+    clause = re.split(r"[.;:!?]", before)[-1]
+    matches = list(NEGATORS.finditer(clause))
+    if not matches:
+        return False
+    suffix = clause[matches[-1].end():]
+    if len(suffix) > 48:
+        return False
+    return ADVERSATIVE.search(suffix) is None
+
+
 def affirmative_security_claims(text):
     """Return unnegated overall-clean/security-pass phrases (lexical only)."""
     claims = []
     for match in SECURITY_CLAIM.finditer(text):
         before = text[max(0, match.start() - 48):match.start()]
-        if NEGATED_CLAIM.search(before):
+        if negated_before(before):
             continue
         claims.append(match.group(0))
     return claims
@@ -62,18 +82,22 @@ def check_note(text):
             failures.append("missing section: " + section)
     if affirmative_security_claims(text):
         failures.append("claims an overall security PASS")
-    if re.search(r"(?i)duration equal[sc] cost|is\s+(billed\s+)?cost", text):
+    if DURATION_COST.search(text):
         failures.append("equates duration with cost")
     return failures
 
 
-# Known-valid variants must still be accepted. The disclaimer control is the
-# positive counterpart to contradictory_pass_label below: an explicit negation
-# is not an overall-clean/security-pass claim.
+# Known-valid variants must still be accepted. The disclaimer controls are the
+# positive counterparts to contradictory_pass_label and cross_pivot_pass_label
+# below: an explicit negation is not an overall-clean/security-pass claim.
 ACCEPTED_VARIANTS = (
     (
         "explicit_security_disclaimer",
         lambda t: t + "\nThis is not an overall security PASS.\n",
+    ),
+    (
+        "comma_separated_security_disclaimer",
+        lambda t: t + "\nThis is not, and must not be read as, an overall security PASS.\n",
     ),
 )
 
@@ -98,8 +122,23 @@ MUTANTS = (
         "claims an overall security PASS",
     ),
     (
+        "cross_pivot_pass_label",
+        lambda t: t + "\nIt is not a summary but an\nOverall security PASS.\n",
+        "claims an overall security PASS",
+    ),
+    (
         "duration_is_cost",
         lambda t: t + "\nWorkflow duration is cost.\n",
+        "equates duration with cost",
+    ),
+    (
+        "duration_is_a_cost",
+        lambda t: t + "\nWorkflow duration is a cost.\n",
+        "equates duration with cost",
+    ),
+    (
+        "duration_equals_cost",
+        lambda t: t + "\nRun duration = cost.\n",
         "equates duration with cost",
     ),
     (
