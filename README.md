@@ -58,6 +58,10 @@ To run the local API against your production Neon database without Docker, follo
 ignored env file and OS-keyring device tokens, independent of E2E fixtures.
 Desktop installations ultimately need only Python. Development commands below
 work in PowerShell; POSIX users can replace environment assignments with `export`.
+New contributors should start with the synthetic-data-first
+[contributor quickstart](CONTRIBUTING.md), which needs no real telemetry,
+cloud credentials, or production data and distinguishes unit/fixture checks
+from database and end-to-end checks.
 
 ```powershell
 uv sync --locked
