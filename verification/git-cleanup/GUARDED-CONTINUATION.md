@@ -578,3 +578,89 @@ independent ownership/session authority, recovery after supervisor loss,
 external-writer exclusion, hosted remote expected-tip CAS, or live cleanup.
 Those operational requirements remain HOLD; neither a merged source
 policy nor passing tests grants permission to delete real assets.
+
+## Owner-approved staged acceptance boundary (2027-01-02)
+
+[#288](https://github.com/altsun/agent-ops/issues/288) explicitly preserves
+the original requirements and remains open. Phase 1 is canonical
+merge-commit governance, read-only non-authorizing dry-run, inactive
+synthetic/disposable proof, exact independent review and applicable CI,
+then only eligible consumer governance/pins via reviewed merge commits.
+No production deployment or unsafe platform auto-delete. Consumers with
+deployment triggers or private entitlement uncertainty remain HOLD.
+
+Phase 2, [#309](https://github.com/altsun/agent-ops/issues/309), tracks
+trusted ownership/session authority, complete external writer exclusion
+(including GitHub), real authoritative post-merge CI policy, whole-supervisor
+durable recovery, safe revalidation/expected-tip compare-and-delete,
+partial failure and post-action verification. Unsupported remote CAS or
+unestablished authority stays HOLD. No live activation or deletion of real
+refs/worktrees is authorized by Phase 1 evidence, even when dry-run
+reports ELIGIBLE. Retain and report; do not auto-close #288 or #309.
+No original mandatory criterion is removed. The previous source proof
+is preserved, with only these governance/documentation clarifications.
+
+The exact base `7b0c7d2b386935a16edeb84a059baa6c0fe55c7d` was
+normally integrated as signed local merge
+`4b8a85f5c160c36f18e0e2328b29974c3314c636`
+(tree `57c732997f6e4bfdd4216485977998efdc5e530e`, ordered parents
+`f0144a77d5b15626a979fe6465ec42966e76a156` and
+`7b0c7d2b386935a16edeb84a059baa6c0fe55c7d`). The four #298
+provider-fallback paths are disjoint, and the prior canonical base
+AGENTS, Git/verification rules, hook, CI workflow and dependency
+manifest/lock are unchanged. Previous signed PR commits retained.
+Only the canonical Git rule and these two documentation paths clarify
+Phase 1 versus Phase 2; no executable verifier or workflow is changed.
+
+Canonical rule SHA-256 before the owner-approved scope clarification:
+`73245d055090a277da67d00dcb5e0eafc5872788bd9cd8f90cb6eff529584dee`.
+After: `ad552438bec7f1661040a639dfbf916ac9dcbb29dc763d37a4eb8e6f9c490212`.
+Historical receipts retain their original exact rule hashes.
+
+Narrow documentation scope guard, rerunnable from repository root with
+`python -B -` (or `python -B -O -`) and the following input:
+
+```python
+from pathlib import Path
+text = Path("catalog/rules/core/git.md").read_text(encoding="utf-8")
+heading = "### Future Phase 2 operational contract (HOLD; not activated)"
+before_clauses = (
+    "Platform automatic branch deletion MUST remain disabled in Phase 1",
+    "Phase 1 (#288): read-only preview and governance only.",
+    "Retain all real\ncandidate refs and worktrees under this workflow",
+    "or perform a live apply.",
+    "Operational cleanup is a separate Phase 2 gate (#309).",
+    "Unknown evidence is HOLD, not ELIGIBLE.",
+)
+after_clauses = (
+    "For a separately authorized Phase 2 apply",
+    "compare-and-delete the exact local tip",
+    "remote deletion requires verified unchanged-tip protection",
+    "Never use force deletion",
+)
+def phase_boundary(s):
+    if s.count(heading) != 1:
+        return False
+    before, after = s.split(heading)
+    return all(c in before for c in before_clauses) and all(
+        c in after for c in after_clauses
+    )
+selected = (before_clauses[0], before_clauses[2], before_clauses[3],
+            before_clauses[4], before_clauses[5], after_clauses[0],
+            after_clauses[2])
+if not phase_boundary(text):
+    raise SystemExit("scope clause missing")
+for clause in selected:
+    if text.count(clause) != 1 or phase_boundary(text.replace(clause, "")):
+        raise SystemExit("scope omission not detected")
+print("PHASE_BOUNDARY_TEXT_PASS 1 positive, 7/7 selected omissions, document-only")
+```
+
+Actual normal and optimized invocations both exit 0, one known-positive
+boundary and seven selected textual omissions rejected. This is a
+narrow non-vacuous document consistency check, not a proof of natural
+language interpretation, native enforcement, or live behavior. Current
+exact independent review must assess the complete text and every
+operative requirement, not treat this guard as approval. All prior
+executable verification evidence remains separate; the full exact-current
+native wrapper replay will be recorded below.

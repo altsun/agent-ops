@@ -3,8 +3,16 @@
 ## Scope and risk
 
 L4 for deletion and race safety; L3 for decision and configuration drift; L1
-for explanatory documentation. This is a **non-authorizing preview** and a
-disposable Git witness, not a production cleanup executor. No live branch or
+for explanatory documentation. The owner-approved Phase 1 of
+[#288](https://github.com/altsun/agent-ops/issues/288) is canonical merge-commit
+governance, read-only dry-run evidence, inactive synthetic/disposable proof and
+eligible consumer governance rollout. This is a **non-authorizing preview**
+and disposable Git witness, not a production cleanup executor.
+Retain all real candidate refs and worktrees under this workflow, even on
+ELIGIBLE; no live apply, bulk cleanup, unconditional automatic branch deletion
+or cleanup activation. Those operational requirements remain HOLD in
+[#309 (Phase 2)](https://github.com/altsun/agent-ops/issues/309). Overall #288
+remains open. Source Phase 1 acceptance never implies Phase 2 acceptance. No live branch or
 worktree deletion is performed. External observations are an explicit trust
 boundary; the read-only GH CLI adapter collects remote facts, but the declared CI
 profile, session leases, ownership and exhaustive writer exclusion still
@@ -66,26 +74,28 @@ real-world inputs. The model, source mutations and real fixture runs are
 distinct evidence. The preview returns a structured receipt including exact
 observed tips and reasons; apply_authorized is always false.
 
-## Live rollout and recovery runbook
+## Phase 1 governance rollout and future Phase 2 recovery runbook
 
-1. Inventory adopted consumers and exact pins, manifest, lock and digest.
+1. Phase 1: inventory adopted consumers and exact pins, manifest, lock and digest.
    Read repository settings, all applicable rulesets and branch protection.
    Inspect every merge automation and harness. Merge commit must be explicitly
    requested; squash/rebase and unconditional branch auto-delete must be off.
-   If protections or deployment safety cannot be confirmed, HOLD; never bypass.
-2. Use authoritative PR metadata (merged, exact target and reviewed head,
+   If protections, private entitlement or deployment safety cannot be confirmed,
+   retain the consumer on HOLD; never bypass or trigger production deployment.
+2. Read-only dry-run: use authoritative PR metadata (merged, exact target and reviewed head,
    integration SHA) and current applicable post-merge checks. Refresh refs
    successfully; require each candidate tip to equal the merged head and pass
    ancestry against the fresh target. Enumerate open PRs including stacked
    references, all worktrees and sessions. Unknown observations HOLD.
-3. For an eventual live apply, require an audited coordinator covering every
+3. Phase 2 only, after #309 is accepted and separately authorized: for any
+   eventual live apply, require an audited coordinator covering every
    writer/session for the exact ref/worktree. Revalidate before each mutation.
    Compare-and-delete local refs at the expected SHA only; remote deletion
    needs independently verified unchanged-tip protection. No blind retries.
    Record successful steps and retained objects. If interrupted, preserve
    remaining resources and reacquire fresh evidence before further action;
    absence without a prior verified receipt is HOLD. No bulk cleanup.
-4. LEGACY_NON_ANCESTOR: retain original head and all later refs. Record actual
+4. LEGACY_NON_ANCESTOR: retain original head and all later refs in Phase 1. Record actual
    merged PR, original SHA, merge method and integration SHA, graph and later
    commits. Patch-id/tree comparison can inform owner review but is not
    safety proof. Preserve recoverable refs/backup where explicitly authorized;
@@ -100,10 +110,14 @@ observed tips and reasons; apply_authorized is always false.
 
 ## Unaccepted scope
 
-Trusted CI profile and lease integration, complete consumer inventory, harness
-adapter enforcement, production apply, remote compare-and-delete, actual
-legacy reconciliation, deployment and live settings changes are not proved
-by this preview. Mandatory gates remain HOLD until separately verified.
+The Phase 1 source/governance scope does not establish actual rollout to
+every consumer. Complete eligible-consumer inventory, pinned adoption,
+native protection/entitlement, harness coverage and applicable post-merge CI
+must be separately verified; deployment-triggering or unknown consumers
+remain HOLD. Trusted real post-merge CI and lease/ownership integration,
+whole-supervisor durable recovery, external writer exclusion, remote
+expected-tip protection, operational apply and actual legacy reconciliation
+remain Phase 2 (#309) HOLD. No live cleanup authority is established.
 
 ## Read-only GitHub remote observation
 
