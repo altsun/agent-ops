@@ -530,3 +530,51 @@ consumer distribution/settings, protected-branch entitlement and live
 deletion remain HOLD. The previous verified worker and Git fixtures are
 retained. The broader #288 operational mission is not accepted through
 this incremental preview.
+
+### Current-base integration and replay receipt
+
+Normal signed local merge `c5f73498f89fbb01ade15fc17c53049c64f5ba13`
+(tree `a43e72623a2fc80b5269041cbd0d159fd3167c0f`), ordered parents
+`5c0e63968a957e292e9066c99f57f9f6a9e6d076` and
+`b95f16bd1a0b488ce0fb7d1733ed126502b1b6ac`; local signature independently
+read back as valid against existing public signer. Main #296 and #297
+added seven disjoint paths (provider-health verification and merge-gate
+documentation). All sixteen reviewed PR path blobs are unchanged by
+integration; current main AGENTS, Git/verification rules, canonical
+pre-push hook, CI workflow, pyproject and uv.lock object IDs are unchanged
+from the earlier base. #297's dated installation observation preserves
+native quality-gate limitations, not a new trusted post-merge CI authority.
+Original published PR ancestry and labels are retained.
+
+Exact cumulative source patch (binary/full-index, current base to this
+signed merge) SHA-256:
+`23f49206edd9050276d16a7cb375ff3b7abc95488138b2a2e4051e9a46c2ea73`.
+Clean diff check; 16 affected paths. Actual exact integrated native
+Windows targeted normal/-O postmerge check both exit 0, elapsed
+3.60 s / 3.82 s, same 45/13/10/128 results, FP/FN 0/0.
+Focused pinned Ruff exit 0. Full ordinary wrapper:
+
+    python -I -B -m pytest -p no:cacheprovider -q tests/test_git_cleanup.py
+
+Actual exit 0 (one wrapper passed in 447.09 s; all six inner commands).
+The unchanged earlier optimized five-script evidence is retained; the
+changed postmerge verifier itself ran both modes on this exact base.
+Actual exact-base WSL Ubuntu 22.04 protected network namespace targeted
+normal/-O each exit 0, same results. Prior old-Git actual cleanup
+non-acceptance remains unchanged.
+
+Designated independent reviewer APPROVE and modern Linux normal/-O
+postmerge execution both passed on exact incremental behavior source
+`5c0e63968a957e292e9066c99f57f9f6a9e6d076`, tree
+`cbd62378b2390b7d503d2589b6753e1531830dda`. Those exact tested behavior
+blobs and assumptions are preserved by the normal disjoint base merge;
+earlier independently verified modern Linux cleanup receipts are likewise
+retained. Fresh exact integrated/final-HEAD independent review remains a
+separate gate; this receipt does not substitute author verification for it.
+
+These results add source-only post-merge evidence validation, not an
+actual approved provider policy, native or consumer enforcement, durable
+independent ownership/session authority, recovery after supervisor loss,
+external-writer exclusion, hosted remote expected-tip CAS, or live cleanup.
+Those operational requirements remain HOLD; neither a merged source
+policy nor passing tests grants permission to delete real assets.
