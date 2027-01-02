@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "repository": "altsun/forklens",
+  "base_branch": "main",
+  "enforcement_mode": "WORKFLOW_READY",
+  "gate_check_name": "agent-ops / quality-gate",
+  "required_workflows": [
+    {
+      "id": "forklens-tests",
+      "workflow_id": 470313304,
+      "name": "Tests",
+      "path": ".github/workflows/ci.yml",
+      "file_sha256": "d850840e358972a5b61aee35f74ba1217589fa4f06b38d71901d6759d84fc01d",
+      "required_jobs": [
+        "offline"
+      ]
+    }
+  ],
+  "required_review": {
+    "enabled": true,
+    "allowed_associations": [
+      "OWNER",
+      "MEMBER",
+      "COLLABORATOR"
+    ],
+    "allow_same_account_reviewer": true
+  },
+  "advisory_workflows": [
+    {
+      "workflow_id": 471665462,
+      "name": "ScanCode license inventory (advisory)",
+      "path": ".github/workflows/scancode-license-inventory.yml"
+    },
+    {
+      "workflow_id": 475618942,
+      "name": "CodeQL",
+      "path": "dynamic/github-code-scanning/codeql"
+    }
+  ],
+  "local_profile": {
+    "path": ".github/merge-gate/profile.v1.json",
+    "required": true
+  }
+}
