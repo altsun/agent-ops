@@ -31,6 +31,22 @@ def object_(value):
     return value
 
 
+def repo_name(value):
+    return (isinstance(value, str) and bool(REPO.fullmatch(value))
+            and all(part not in (".", "..") for part in value.split("/")))
+
+
+def branch_name(value):
+    # Conservative Git ref grammar; unknown or malformed API identities HOLD.
+    return (isinstance(value, str) and bool(value)
+            and not value.startswith("/") and not value.endswith("/")
+            and not value.endswith(".") and ".." not in value and "@{" not in value
+            and not any(c.isspace() or ord(c) < 32 or ord(c) == 127
+                        or c in "~^:?*[\\" for c in value)
+            and all(part and not part.startswith(".") and not part.endswith(".lock")
+                    for part in value.split("/")))
+
+
 def sha(value):
     require(isinstance(value, str) and SHA.fullmatch(value), "INVALID_SHA")
     return value
@@ -126,7 +142,7 @@ def open_prs(client, prefix, repository, candidate):
             obj = object_(row.get(side))
             ref = obj.get("ref")
             name = object_(obj.get("repo")).get("full_name")
-            require(isinstance(ref, str) and isinstance(name, str),
+            require(branch_name(ref) and repo_name(name),
                     "OPEN_PR_IDENTITY_UNKNOWN")
             sides.append((name, ref, sha(obj.get("sha"))))
             require((name, ref) != (repository, candidate), "OPEN_PR_DEPENDENCY")
@@ -153,7 +169,7 @@ def post_merge_ci(client, prefix, repository, target, integration, requirements)
                     and run.get("head_sha") == integration
                     and object_(run.get("repository")).get("full_name") == repository,
                     "CI_RUN_IDENTITY_MISMATCH")
-            require(isinstance(run.get("head_branch"), str) and bool(run["head_branch"]),
+            require(branch_name(run.get("head_branch")),
                     "CI_RUN_BRANCH_UNKNOWN")
             if run["head_branch"] == target:
                 matched.append(run)
@@ -185,10 +201,8 @@ def collect(client, repository, pr, target, candidate, requirements):
                "decision": "HOLD", "apply_authorized": False, "remote_observed": False,
                "reason": "UNOBSERVED", "observations": {}}
     try:
-        require(isinstance(repository, str) and REPO.fullmatch(repository)
-                and all(part not in (".", "..") for part in repository.split("/"))
-                and type(pr) is int and pr > 0 and isinstance(target, str) and target
-                and isinstance(candidate, str) and candidate and target != candidate,
+        require(repo_name(repository) and type(pr) is int and pr > 0
+                and branch_name(target) and branch_name(candidate) and target != candidate,
                 "INVALID_REQUEST")
         prefix = "repos/" + repository
         meta = object_(client.get(prefix))

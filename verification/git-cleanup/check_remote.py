@@ -103,6 +103,12 @@ def cases():
         d = fixture()
         d[PRS][0][0][dep] = side(R, "topic", H)
         yield "dependent-" + dep, d, False, "OPEN_PR_DEPENDENCY"
+    for field in ("head", "base"):
+        for bad_name, bad_ref in (("", "other"), (R, ""), ("malformed", "other"),
+                                  (R, "bad..ref")):
+            d = fixture()
+            d[PRS][0][0][field] = side(bad_name, bad_ref, H)
+            yield f"dependency-malformed-{field}-{bad_name}-{bad_ref}", d, False, "OPEN_PR_IDENTITY_UNKNOWN"
     d = fixture()
     d[PRS].append(deepcopy(d[PRS][0]))
     yield "duplicate-page", d, False, "PAGINATION_DUPLICATE_OR_UNKNOWN_ID"
@@ -174,7 +180,8 @@ def mutants():
         ('(name, ref) != (repository, candidate)', 'True', "dependent-base"),
         ('totals == {len(rows)}', 'True', "run-total"),
         ('run.get("conclusion") == "success"', 'True', "run-conclusion"),
-        ('isinstance(run.get("head_branch"), str) and bool(run["head_branch"])',
+        ('branch_name(ref) and repo_name(name)', 'True', "dependency-malformed-head--other"),
+        ('branch_name(run.get("head_branch"))',
          'True', "run-branch-unknown"),
         ('job.get("conclusion") == "success"', 'True', "job-skipped"),
     ]
