@@ -1,5 +1,9 @@
 # agent-ops
 
+[![GitHub Sponsors](https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/altsun)
+
+[Support this project on GitHub Sponsors](https://github.com/sponsors/altsun)
+
 Local implementation of [the specification](docs/agent-ops-implementation-spec.md):
 Python capture → durable SQLite/spool → leased HTTP delivery → TypeScript API →
 PostgreSQL → versioned decimal cost evaluation → CLI JSON/CSV report.
