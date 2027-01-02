@@ -370,3 +370,69 @@ omission and 4 decoder omission mutants, 240 typed worlds/5 admitted,
 FP/FN 0/0, exit 0. Final revised exact source results will be appended
 after actual execution; this preliminary result does not prove the
 additional controls.
+
+### Final durable worker verification receipt
+
+Exact source commit `1ec68f01c78ee79e4b96f471a521733a43f6305b`,
+tree `298141e51c5317fa685fbc55b40e923d7b49bc31`.
+Current integration base `567d9de1ac4284f849f94d8004838d2645a072cf`,
+normal signed local merge `a05fcef35de50b709e2493aa4f2ee087c61e54bf`
+(ordered parents `fd9420bd0ea74ef9fff7d21a72355e02fe381931` and
+`567d9de1ac4284f849f94d8004838d2645a072cf`). Four new-main
+capability-benchmark paths were disjoint. Both local signatures verified
+against the existing public signer; the earlier original PR ancestry
+and historical receipts are retained. The cumulative binary/full-index
+14-path source diff SHA-256
+`e7108f0477d92dc6cf05c438449ae2dba52612b75a018d1783884b6efe2c97e6`
+passed whitespace validation. Exact source hashes:
+
+- durable_cleanup.py: `84440b909414ac9a21c09e3cace4282215961947a64cbd3f6e1bce92f1a81bb7`
+- check_durable.py: `2e43c9a2c4951dab84a1e6f5666407475d60860d73281acc0b34db9f5536a266`
+
+Native Windows Git 2.45.2.windows.1 / Python 3.12:
+
+    python -I -B -m pytest -p no:cacheprovider -q tests/test_git_cleanup.py
+    python -B -O verification/git-cleanup/check_durable.py
+    python -B -O verification/git-cleanup/check.py
+    python -B -O verification/git-cleanup/check_remote.py
+    python -B -O verification/git-cleanup/check_remote_bounds.py
+    python -B -O verification/git-cleanup/check_guarded.py
+
+Actual normal wrapper exit 0 (all five commands, 1 passed in 475.71 s).
+All five optimized commands separately exit 0: durable 152.26 s,
+decision 178.16 s, remote 0.27 s, bounded 0.77 s, guard 143.04 s.
+The optimized durable check reported 22 actual controls, 3/3 actual
+transition omissions and 4/4 decoder omissions, 240 typed worlds with
+5 admitted, 10 invalid literals, FP/FN 0/0, no remote writes or live
+authority. Guard reported 24 actual fixture controls, 4/4 actual
+transition omissions and 6/6 authority omissions, 64 authority states,
+512 transitions, 12 typed negatives, FP/FN 0/0. Prior decision 47 controls,
+remote 57, bounded 39, all preserved. Focused pinned Ruff 0.17.8 exit 0.
+
+WSL Ubuntu 22.04 Git 2.34.1 / Python 3.10.12, each normal and optimized
+(`-B` and `-B -O`) through `unshare -Urn` (eight commands):
+check_remote.py, check_remote_bounds.py, check_guarded.py
+`--unsupported-witness`, check_durable.py `--unsupported-witness`;
+all exit 0. Both old-Git witnesses report HOLD_NO_MUTATION. Model and
+remote fixture proofs pass, real positive apply and actual transition
+mutants on this older Git remain NOT RUN.
+
+Designated independent reviewer tested the exact cumulative patch digest
+and tree above on modern Linux Git 2.56.1 / Python 3.12.16. All ten
+standalone commands (five check scripts, normal and optimized) actually
+exit 0, with the same durable 22 actual controls / 3 transition +
+4 decoder mutants, 240 typed worlds / 5 admitted, 10 invalid literals
+and FP/FN 0/0, and all prior controls passing. Reviewer also confirmed
+exact staged whitespace check; scoped source-only APPROVE. The
+independent modern-Linux run supplies the real disposable fixture parity
+missing from old WSL Git. Its public source clone was read-only;
+no provider call, actual remote write, real-repository deletion or
+production action. Counts are unique controls per verifier, not summed
+across modes/platforms.
+
+These are implementation safety receipts for an inactive synthetic reference.
+Whole-supervisor restart/anchor recovery, actual owner/session authority,
+external writer exclusion and live cleanup/rollout remain HOLD. The
+broader #288 operational mission is **not** accepted solely by these
+results. This receipt-only commit leaves every tested behavior blob
+unchanged.
