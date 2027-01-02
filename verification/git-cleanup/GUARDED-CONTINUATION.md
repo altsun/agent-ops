@@ -312,3 +312,61 @@ Both exit 0; exact old-Git refusal `HOLD_NO_MUTATION`, 64/512 model
 and 6 omitted-authority controls pass, full actual apply and actual
 transition mutants NOT RUN on this older Git. No dependency acquisition.
 The final receipt-only commit leaves all tested behavior blobs unchanged.
+
+## Durable worker-restart reference (inactive, synthetic only)
+
+The existing guarded fixture and prior receipts are unchanged. This extension
+creates a new disposable fixture with a still-live trusted supervisor. It
+is not a live cleanup path, hook, service, or arbitrary-repository CLI.
+
+The supervisor must retain the original minted fixture registration, exact
+resource identities, original CI policy, private in-memory HMAC key and latest
+digest anchor. It persists a bounded canonical five-state journal in an
+exclusive directory in that fixture with strict JSON types, unique keys,
+exact fixture/CI binding, previous digest, and SHA-256 HMAC. Re-read and
+verify exact bytes; a different digest, stale or corrupt receipt, wrong
+identity, changed bound policy, unknown state or failed write is HOLD. Its
+cooperative worker lease is distinct from the underlying guarded Git lease;
+an unknown/foreign/busy lease is never taken over. Existing actual Git
+decisions, ancestry, identity, local origin, conditional ref deletion and
+worktree protection remain mandatory.
+
+Each fresh child process has no repository path, key, Git command or authority.
+Only a bounded fixed prepare/execute/verify message sequence is accepted by
+the still-live supervisor, which performs the existing synthetic fixture
+operations. The child may exit at each boundary. Persist intent before effect;
+only after the existing operation returns exact verified evidence and a new
+actual observation agrees may the supervisor persist its verified checkpoint.
+On worker restart, discard per-worker plans and receipt objects; reconstruct
+only authenticated verified checkpoints under fresh authority/actual proof.
+A crash prior to intent can start afresh; a persisted PREPARED stage is
+uncertain and stays HOLD even when actual absence or an unchanged ref is
+observed. A persisted WORKTREE_VERIFIED can finish the next step only under
+fresh policy, session exclusion and actual state checks. COMPLETE is
+observation-only; a reappearing ref is never removed on replay.
+
+Atomic same-directory replacement, file fsync and exact readback are exercised.
+On POSIX also fsync the containing directory. Portable Windows directory
+fsync is unavailable; actual worker-process restart/fault evidence is not
+a power-loss durability claim. Persistence uncertainty is sticky and no
+in-place rollback is authorized. The supervisor's anchor is intentionally
+not reconstructed from disk: if the supervisor/key/anchor itself is lost,
+recovering authorization is not supported. No arbitrary path or real repo
+may be presented to this reference. A hostile process with arbitrary Python
+execution, noncooperating local/remote writers, full supervisor or OS
+crash, durable external session authority, cross-host lease and actual
+operational deployment remain unproved/HOLD.
+
+Rerunnable verification:
+`python -B verification/git-cleanup/check_durable.py` and the same with
+`-O`; the ordinary test wrapper includes the new check. The independent
+decoder oracle enumerates exact type/binding/stage/MAC histories; real
+process controls use fresh spawned workers and authentic local files and
+Git fixtures. The selected omission mutations are actual source mutations;
+unsafe operations or false checkpoint effects are intercepted, never
+executed on real resources. Earlier prototype native proof (before the
+additional binding/transition controls): 20 actual cases, 1 anchor
+omission and 4 decoder omission mutants, 240 typed worlds/5 admitted,
+FP/FN 0/0, exit 0. Final revised exact source results will be appended
+after actual execution; this preliminary result does not prove the
+additional controls.
