@@ -2,6 +2,8 @@
 from dataclasses import dataclass, replace
 from itertools import product
 from pathlib import Path
+import atexit
+import inspect
 import os
 import stat
 import sys
@@ -60,7 +62,7 @@ def registered_fixture(root, repo, wt, obs):
     return record
 
 
-def fixture(root, method="merge"):
+def cold_fixture(root, method="merge"):
     origin, repo, wt = root / "origin.git", root / "repo", root / "linked"
     root.mkdir()
     subprocess.run(["git", "init", "--bare", "--initial-branch=main", str(origin)],
@@ -96,6 +98,10 @@ def fixture(root, method="merge"):
     obs = Observation("synthetic/fixture", run(repo, "remote", "get-url", "origin"),
                       "main", "topic", 1, True, "main", head, integration,
                       integration, "success", "", True, True, True, True, False, True, True)
+    return register_fixture(root, repo, wt, origin, obs)
+
+
+def register_fixture(root, repo, wt, origin, obs):
     key = (root.parent.resolve(), repo.resolve(), wt.resolve())
     check(key not in _FIXTURES, "fixture capability collision")
     _FIXTURES[key] = FixtureRecord(
@@ -104,6 +110,161 @@ def fixture(root, method="merge"):
         directory_identity(wt),
     )
     return repo, wt, obs
+
+
+@dataclass(frozen=True)
+class FixtureSeed:
+    temporary: tempfile.TemporaryDirectory
+    origin: Path
+    head: str
+    integration: str
+    identity: tuple
+
+
+_SEED = None
+
+
+def origin_matches(origin, head, integration):
+    rows = run(origin, "show-ref", "--heads").splitlines()
+    return len(rows) == 2 and set(rows) == {
+        f"{head} refs/heads/topic", f"{integration} refs/heads/main",
+    }
+
+
+def ordinary_object_store(objects):
+    """A fresh fixture has ordinary, independently owned object files only."""
+    if (objects / "info" / "alternates").exists():
+        return False
+    try:
+        directory_identity(objects)
+        pending = [objects]
+        while pending:
+            for item in pending.pop().iterdir():
+                info = item.lstat()
+                if item.is_symlink() or getattr(info, "st_file_attributes", 0) & 0x400:
+                    return False
+                if stat.S_ISDIR(info.st_mode):
+                    pending.append(item)
+                elif not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                    return False
+    except (OSError, AssertionError):
+        return False
+    return True
+
+
+def fixture_seed():
+    """Reuse only a private graph, never a mutable case or external source."""
+    global _SEED
+    if _SEED is None:
+        temporary = tempfile.TemporaryDirectory(prefix="agentops-fixture-seed-")
+        try:
+            root = Path(temporary.name) / "case-seed"
+            _, _, observation = cold_fixture(root)
+            origin = root / "origin.git"
+            _SEED = FixtureSeed(temporary, origin, observation.merged_head,
+                                observation.integration, directory_identity(origin))
+            atexit.register(temporary.cleanup)
+        except BaseException:
+            temporary.cleanup()
+            raise
+    check(directory_identity(_SEED.origin) == _SEED.identity and
+          origin_matches(_SEED.origin, _SEED.head, _SEED.integration), "seed graph drift")
+    return _SEED
+
+
+def fixture(root, method="merge", *, cold=False):
+    # Preserve the cold constructor for direct and inherited-environment
+    # witnesses, and for the independently built squash/rebase graphs.
+    if cold or method != "merge":
+        return cold_fixture(root, method)
+    seed = fixture_seed()
+    origin, repo, wt = root / "origin.git", root / "repo", root / "linked"
+    root.mkdir()
+    subprocess.run(["git", "init", "--bare", "--initial-branch=main", str(origin)],
+                   check=True, capture_output=True, env=git_env())
+    # A fresh bare origin receives only the two pinned local seed refs. It
+    # has no configured upstream and shares neither refs nor object files.
+    run(origin, "fetch", "--no-tags", "--no-write-fetch-head", str(seed.origin),
+        "refs/heads/main:refs/heads/main", "refs/heads/topic:refs/heads/topic")
+    subprocess.run(["git", "clone", "--no-local", str(origin), str(repo)],
+                   check=True, capture_output=True, env=git_env())
+    run(repo, "config", "user.name", "Synthetic Fixture")
+    run(repo, "config", "user.email", "fixture@example.invalid")
+    run(repo, "config", "commit.gpgsign", "false")
+    # Match the empty-origin cold setup (no origin/HEAD or topic tracking).
+    run(repo, "remote", "set-head", "origin", "-d")
+    run(repo, "worktree", "add", "--no-track", "-b", "topic", str(wt),
+        "refs/remotes/origin/topic")
+    head = run(wt, "rev-parse", "HEAD")
+    integration = run(repo, "rev-parse", "HEAD")
+    check((head, integration) == (seed.head, seed.integration) and
+          origin_matches(origin, head, integration) and
+          not run(origin, "remote") and
+          ordinary_object_store(origin / "objects") and
+          ordinary_object_store(repo / ".git" / "objects") and
+          origin_matches(seed.origin, seed.head, seed.integration), "fresh fixture graph/storage")
+    obs = Observation("synthetic/fixture", run(repo, "remote", "get-url", "origin"),
+                      "main", "topic", 1, True, "main", head, integration,
+                      integration, "success", "", True, True, True, True, False, True, True)
+    return register_fixture(root, repo, wt, origin, obs)
+
+
+def fixture_seed_controls(root, cold_repo, cold_obs):
+    # Independent, literal graph and isolation witnesses. Retain fresh
+    # per-case roots and test actual distinct refs, not merely equal bytes.
+    a, aw, ao = fixture(root / "case-seed-control-a")
+    b, bw, bo = fixture(root / "case-seed-control-b")
+    seed = fixture_seed()
+    cold_trees = tuple(run(cold_repo, "rev-parse", oid + "^{tree}")
+                       for oid in (cold_obs.merged_head, cold_obs.integration))
+    for repo, wt, obs in ((a, aw, ao), (b, bw, bo)):
+        parents = run(repo, "rev-list", "--parents", "-n", "1", obs.integration).split()
+        check(len(parents) == 3 and parents[2] == obs.merged_head and
+              run(repo, "rev-list", "--count", obs.merged_head) == "3" and
+              run(repo, "rev-list", "--count", obs.integration) == "5" and
+              tuple(run(repo, "rev-parse", oid + "^{tree}")
+                    for oid in (obs.merged_head, obs.integration)) == cold_trees and
+              run(wt, "rev-parse", "HEAD") == obs.merged_head and
+              not run(wt, "status", "--porcelain"), "literal cold-equivalent graph")
+    check(len({directory_identity(path) for path in
+               (a / ".git" / "objects", b / ".git" / "objects", seed.origin / "objects",
+                a.parent / "origin.git" / "objects", b.parent / "origin.git" / "objects")}) == 5,
+          "real object-directory identity alias")
+    run(aw, "commit", "--allow-empty", "-m", "independent synthetic advance")
+    check(run(a, "rev-parse", "topic") != ao.merged_head and
+          run(b, "rev-parse", "topic") == bo.merged_head and
+          origin_matches(a.parent / "origin.git", ao.merged_head, ao.integration) and
+          origin_matches(b.parent / "origin.git", bo.merged_head, bo.integration) and
+          origin_matches(seed.origin, seed.head, seed.integration), "seed/case ref isolation")
+
+    # Negative and causal omission controls use only a new fake object-store
+    # directory, not the actual Git object database. No Git call reads it.
+    objects = root / "storage-control"
+    (objects / "info").mkdir(parents=True)
+    raw = objects / "ordinary"
+    raw.write_bytes(b"synthetic only")
+    check(ordinary_object_store(objects), "ordinary synthetic storage")
+    source = inspect.getsource(ordinary_object_store)
+    cases = (
+        ("alternate", 'if (objects / "info" / "alternates").exists():',
+         'if False:', objects / "info" / "alternates"),
+        ("hardlink", 'or info.st_nlink != 1', '', objects / "duplicate"),
+    )
+    for label, before, after, marker in cases:
+        check(source.count(before) == 1, "storage mutation selector")
+        if label == "alternate":
+            marker.write_bytes(b"synthetic invalid path, never passed to Git")
+        else:
+            os.link(raw, marker)
+        try:
+            changed = dict(globals())
+            exec(compile(source.replace(before, after), "storage_mutant", "exec"), changed)
+            check(not ordinary_object_store(objects) and changed["ordinary_object_store"](objects),
+                  "storage guard omission " + label)
+        finally:
+            marker.unlink()
+    check(ordinary_object_store(objects), "synthetic storage restored")
+    print("FIXTURE ISOLATION PASS: literal cold graph, distinct refs and stores; 2/2 omission mutants")
 
 
 def check(value, message):
@@ -274,7 +435,8 @@ def main():
     fp = fn = 0
     with tempfile.TemporaryDirectory(prefix="agentops-cleanup-fixture-") as tmp:
         root = Path(tmp)
-        repo, wt, obs = fixture(root / "case-positive")
+        repo, wt, obs = fixture(root / "case-positive", cold=True)
+        fixture_seed_controls(root, repo, obs)
         checks = [
             ("positive", obs, "ELIGIBLE", "ALL_OBSERVED_GATES_PASS"),
             ("closed", replace(obs, merged=False), "HOLD", "PR_NOT_VERIFIED_MERGED"),
@@ -346,7 +508,7 @@ def main():
         previous = {k: os.environ.get(k) for k in injected}
         try:
             os.environ.update(injected)
-            r, w, o = fixture(root / "case-env-isolation")
+            r, w, o = fixture(root / "case-env-isolation", cold=True)
             check(decide(r, o)["decision"] == "ELIGIBLE", "fixture redirection")
             check(run(repo, "rev-parse", "HEAD") == sentinel
                   and run(repo, "for-each-ref", "--format=%(refname) %(objectname)") == sentinel_refs
