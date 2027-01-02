@@ -1,0 +1,602 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Synthetic cost-policy recommendation receipt v1, never authorization",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "mode",
+    "policy_revision",
+    "decision",
+    "reason",
+    "billing_class",
+    "availability_status",
+    "evaluated_at",
+    "scope_sha256",
+    "input_sha256",
+    "classification_input_sha256",
+    "projection",
+    "classification_not_authorization"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "mode": {
+      "const": "SYNTHETIC_COST_PREVIEW"
+    },
+    "policy_revision": {
+      "const": "provider-cost-v1"
+    },
+    "decision": {
+      "enum": [
+        "ELIGIBLE_PREVIEW",
+        "DENY",
+        "HOLD"
+      ]
+    },
+    "reason": {
+      "enum": [
+        "MALFORMED_INPUT",
+        "CLASSIFIER_UNAVAILABLE",
+        "EVALUATOR_ERROR",
+        "POLICY_REVISION_MISMATCH",
+        "POLICY_SCOPE_MISMATCH",
+        "CLASSIFICATION_CONTEXT_MISMATCH",
+        "POLICY_STALE_OR_FUTURE",
+        "ACCOUNTING_DAY_MISMATCH",
+        "ACCOUNTING_REVISION_MISMATCH",
+        "ACCOUNTING_STATUS_UNCERTAIN",
+        "CLASSIFICATION_TIME_FUTURE",
+        "CLASSIFICATION_RECEIPT_MISMATCH",
+        "BILLING_UNKNOWN",
+        "ORIGINAL_BILLING_UNKNOWN",
+        "FREE_ONLY_CLASS_EXCLUDED",
+        "SIMULATED_ALLOWANCE_MISSING_OR_STALE",
+        "OBSERVATION_NOT_SUCCESS",
+        "ESTIMATE_UNKNOWN",
+        "NONZERO_FREE_ESTIMATE",
+        "DUPLICATE_ACCOUNTING",
+        "ACCOUNTING_ROW_UNCERTAIN",
+        "ARITHMETIC_BOUND",
+        "FREE_ACCOUNTING_CONFLICT",
+        "LIMIT_COUNT",
+        "LIMIT_COST",
+        "SIMULATED_ALLOWANCE_LIMIT",
+        "IN_LIMIT_PREVIEW"
+      ]
+    },
+    "billing_class": {
+      "enum": [
+        "LOCAL",
+        "FREE_TIER",
+        "PROMOTIONAL_CREDIT",
+        "PAID",
+        "UNKNOWN"
+      ]
+    },
+    "availability_status": {
+      "enum": [
+        "UNKNOWN",
+        "OBSERVED_SUCCESS_RESPONSE",
+        "OBSERVED_NON_SUCCESS_RESPONSE",
+        "OBSERVED_TIMEOUT"
+      ]
+    },
+    "evaluated_at": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 253402300799
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "scope_sha256": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "maxLength": 64
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "input_sha256": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "maxLength": 64
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "classification_input_sha256": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "maxLength": 64
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "projection": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "prior_count",
+            "observed_microunits",
+            "pending_estimate_microunits",
+            "request_count",
+            "request_estimate_microunits",
+            "projected_count",
+            "projected_microunits"
+          ],
+          "properties": {
+            "prior_count": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000
+            },
+            "observed_microunits": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "pending_estimate_microunits": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "request_count": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000
+            },
+            "request_estimate_microunits": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "projected_count": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000
+            },
+            "projected_microunits": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "classification_not_authorization": {
+      "const": true
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "reason": {
+            "enum": [
+              "IN_LIMIT_PREVIEW"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "decision": {
+            "const": "ELIGIBLE_PREVIEW"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "reason": {
+            "enum": [
+              "FREE_ONLY_CLASS_EXCLUDED",
+              "NONZERO_FREE_ESTIMATE",
+              "LIMIT_COUNT",
+              "LIMIT_COST",
+              "SIMULATED_ALLOWANCE_LIMIT"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "decision": {
+            "const": "DENY"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "reason": {
+            "enum": [
+              "MALFORMED_INPUT",
+              "CLASSIFIER_UNAVAILABLE",
+              "EVALUATOR_ERROR",
+              "POLICY_REVISION_MISMATCH",
+              "POLICY_SCOPE_MISMATCH",
+              "CLASSIFICATION_CONTEXT_MISMATCH",
+              "POLICY_STALE_OR_FUTURE",
+              "ACCOUNTING_DAY_MISMATCH",
+              "ACCOUNTING_REVISION_MISMATCH",
+              "ACCOUNTING_STATUS_UNCERTAIN",
+              "CLASSIFICATION_TIME_FUTURE",
+              "CLASSIFICATION_RECEIPT_MISMATCH",
+              "BILLING_UNKNOWN",
+              "ORIGINAL_BILLING_UNKNOWN",
+              "SIMULATED_ALLOWANCE_MISSING_OR_STALE",
+              "OBSERVATION_NOT_SUCCESS",
+              "ESTIMATE_UNKNOWN",
+              "DUPLICATE_ACCOUNTING",
+              "ACCOUNTING_ROW_UNCERTAIN",
+              "ARITHMETIC_BOUND",
+              "FREE_ACCOUNTING_CONFLICT"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "decision": {
+            "const": "HOLD"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "reason": {
+            "enum": [
+              "MALFORMED_INPUT",
+              "CLASSIFIER_UNAVAILABLE",
+              "EVALUATOR_ERROR"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "evaluated_at": {
+            "type": "null"
+          },
+          "scope_sha256": {
+            "type": "null"
+          },
+          "input_sha256": {
+            "type": "null"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "evaluated_at": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 253402300799
+          },
+          "scope_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "maxLength": 64
+          },
+          "input_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "maxLength": 64
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "reason": {
+            "enum": [
+              "MALFORMED_INPUT",
+              "CLASSIFIER_UNAVAILABLE",
+              "EVALUATOR_ERROR",
+              "POLICY_REVISION_MISMATCH",
+              "POLICY_SCOPE_MISMATCH",
+              "CLASSIFICATION_CONTEXT_MISMATCH",
+              "POLICY_STALE_OR_FUTURE",
+              "ACCOUNTING_DAY_MISMATCH",
+              "ACCOUNTING_REVISION_MISMATCH",
+              "ACCOUNTING_STATUS_UNCERTAIN",
+              "CLASSIFICATION_TIME_FUTURE",
+              "CLASSIFICATION_RECEIPT_MISMATCH"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "classification_input_sha256": {
+            "type": "null"
+          },
+          "billing_class": {
+            "const": "UNKNOWN"
+          },
+          "availability_status": {
+            "const": "UNKNOWN"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "classification_input_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "maxLength": 64
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "reason": {
+            "enum": [
+              "BILLING_UNKNOWN"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "billing_class": {
+            "const": "UNKNOWN"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "reason": {
+            "enum": [
+              "ORIGINAL_BILLING_UNKNOWN",
+              "FREE_ONLY_CLASS_EXCLUDED",
+              "SIMULATED_ALLOWANCE_MISSING_OR_STALE",
+              "OBSERVATION_NOT_SUCCESS",
+              "ESTIMATE_UNKNOWN",
+              "NONZERO_FREE_ESTIMATE",
+              "DUPLICATE_ACCOUNTING",
+              "ACCOUNTING_ROW_UNCERTAIN",
+              "ARITHMETIC_BOUND",
+              "FREE_ACCOUNTING_CONFLICT",
+              "LIMIT_COUNT",
+              "LIMIT_COST",
+              "SIMULATED_ALLOWANCE_LIMIT",
+              "IN_LIMIT_PREVIEW"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "billing_class": {
+            "enum": [
+              "LOCAL",
+              "FREE_TIER",
+              "PROMOTIONAL_CREDIT",
+              "PAID"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "reason": {
+            "enum": [
+              "FREE_ONLY_CLASS_EXCLUDED",
+              "SIMULATED_ALLOWANCE_MISSING_OR_STALE",
+              "SIMULATED_ALLOWANCE_LIMIT"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "billing_class": {
+            "enum": [
+              "PROMOTIONAL_CREDIT",
+              "PAID"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "reason": {
+            "enum": [
+              "NONZERO_FREE_ESTIMATE",
+              "FREE_ACCOUNTING_CONFLICT"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "billing_class": {
+            "enum": [
+              "LOCAL",
+              "FREE_TIER"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "reason": {
+            "enum": [
+              "OBSERVATION_NOT_SUCCESS"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "billing_class": {
+            "enum": [
+              "FREE_TIER",
+              "PROMOTIONAL_CREDIT",
+              "PAID"
+            ]
+          },
+          "availability_status": {
+            "enum": [
+              "UNKNOWN",
+              "OBSERVED_NON_SUCCESS_RESPONSE",
+              "OBSERVED_TIMEOUT"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "reason": {
+            "enum": [
+              "ESTIMATE_UNKNOWN",
+              "NONZERO_FREE_ESTIMATE",
+              "DUPLICATE_ACCOUNTING",
+              "ACCOUNTING_ROW_UNCERTAIN",
+              "ARITHMETIC_BOUND",
+              "FREE_ACCOUNTING_CONFLICT",
+              "LIMIT_COUNT",
+              "LIMIT_COST",
+              "SIMULATED_ALLOWANCE_LIMIT",
+              "IN_LIMIT_PREVIEW"
+            ]
+          },
+          "billing_class": {
+            "enum": [
+              "FREE_TIER",
+              "PROMOTIONAL_CREDIT",
+              "PAID"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "availability_status": {
+            "const": "OBSERVED_SUCCESS_RESPONSE"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "reason": {
+            "enum": [
+              "FREE_ACCOUNTING_CONFLICT",
+              "LIMIT_COUNT",
+              "LIMIT_COST",
+              "SIMULATED_ALLOWANCE_LIMIT",
+              "IN_LIMIT_PREVIEW"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "projection": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "prior_count",
+              "observed_microunits",
+              "pending_estimate_microunits",
+              "request_count",
+              "request_estimate_microunits",
+              "projected_count",
+              "projected_microunits"
+            ],
+            "properties": {
+              "prior_count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000
+              },
+              "observed_microunits": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "pending_estimate_microunits": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "request_count": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000000
+              },
+              "request_estimate_microunits": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "projected_count": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000000
+              },
+              "projected_microunits": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "projection": {
+            "type": "null"
+          }
+        }
+      }
+    }
+  ]
+}
