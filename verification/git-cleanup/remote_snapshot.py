@@ -1,0 +1,259 @@
+"""GitHub read-only cleanup evidence, never an authorization or deletion path.
+
+GH CLI is an authenticated transport chosen by the operator. No supplied JSON
+can authorize cleanup. The caller must separately establish the governing
+post-merge CI policy, local ownership and complete writer exclusion.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+from urllib.parse import quote, urlencode
+
+REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\Z")
+SHA = re.compile(r"[0-9a-f]{40}\Z")
+MAX_PAGES = 20
+
+
+class Unknown(RuntimeError):
+    pass
+
+
+def require(condition, reason):
+    if not condition:
+        raise Unknown(reason)
+
+
+def object_(value):
+    require(isinstance(value, dict), "MALFORMED_RESPONSE")
+    return value
+
+
+def sha(value):
+    require(isinstance(value, str) and SHA.fullmatch(value), "INVALID_SHA")
+    return value
+
+
+def strict_json(raw):
+    def pairs(items):
+        result = {}
+        for key, value in items:
+            if key in result:
+                raise Unknown("DUPLICATE_JSON_KEY")
+            result[key] = value
+        return result
+
+    def constant(_value):
+        raise Unknown("INVALID_JSON_CONSTANT")
+
+    return json.loads(raw, object_pairs_hook=pairs, parse_constant=constant)
+
+
+class GhReadOnly:
+    """Only GETs to a fixed GitHub host and controlled repository endpoints."""
+
+    def get(self, path, *, paginated=False):
+        require(path.startswith("repos/") and "://" not in path, "INVALID_ENDPOINT")
+        command = ["gh", "api", "--hostname", "github.com", "--method", "GET",
+                   "-H", "Cache-Control: no-cache", "-H",
+                   "X-GitHub-Api-Version: 2022-11-28"]
+        if paginated:
+            command += ["--paginate", "--slurp"]
+        command += [path]
+        result = subprocess.run(command, capture_output=True, timeout=90, check=False)
+        require(result.returncode == 0, "GITHUB_READ_FAILED")
+        return strict_json(result.stdout.decode("utf-8"))
+
+
+def pages(client, path, *, collection=None):
+    raw = client.get(path, paginated=True)
+    require(isinstance(raw, list) and 1 <= len(raw) <= MAX_PAGES, "PAGINATION_UNKNOWN")
+    rows = []
+    totals = set()
+    for page in raw:
+        if collection is not None:
+            page = object_(page)
+            total = page.get("total_count")
+            require(type(total) is int and total >= 0, "PAGINATION_TOTAL_UNKNOWN")
+            totals.add(total)
+            page = page.get(collection)
+        require(isinstance(page, list) and len(page) <= 100, "MALFORMED_PAGE")
+        rows.extend(page)
+    ids = [object_(row).get("id") for row in rows]
+    require(all(type(i) is int and i > 0 for i in ids)
+            and len(ids) == len(set(ids)), "PAGINATION_DUPLICATE_OR_UNKNOWN_ID")
+    if collection is not None:
+        require(totals == {len(rows)}, "PAGINATION_TOTAL_MISMATCH")
+    # gh terminates on Link absence. Exactly full final pages are ambiguous
+    # in a concurrent changing collection; conservatively reject.
+    last = raw[-1] if collection is None else raw[-1][collection]
+    require(len(last) < 100, "PAGINATION_BOUNDARY_UNKNOWN")
+    return rows
+
+
+def pr_identity(data, repository, pr, target, candidate):
+    data = object_(data)
+    base, head = object_(data.get("base")), object_(data.get("head"))
+    require(data.get("number") == pr and type(data.get("id")) is int
+            and data["id"] > 0 and data.get("merged") is True
+            and data.get("state") == "closed" and isinstance(data.get("merged_at"), str)
+            and bool(data["merged_at"]),
+            "PR_NOT_VERIFIED_MERGED")
+    require(object_(base.get("repo")).get("full_name") == repository
+            and object_(head.get("repo")).get("full_name") == repository
+            and base.get("ref") == target and head.get("ref") == candidate,
+            "PR_IDENTITY_MISMATCH")
+    return (sha(head.get("sha")), sha(data.get("merge_commit_sha")), data["merged_at"], data["id"])
+
+
+def branch_identity(client, prefix, name):
+    data = object_(client.get(f"{prefix}/branches/{quote(name, safe='')}"))
+    require(data.get("name") == name and type(data.get("protected")) is bool,
+            "BRANCH_IDENTITY_UNKNOWN")
+    return sha(object_(data.get("commit")).get("sha")), data["protected"]
+
+
+def open_prs(client, prefix, repository, candidate):
+    rows = pages(client, prefix + "/pulls?state=open&per_page=100")
+    identity = []
+    for row in rows:
+        require(row.get("state") == "open" and type(row.get("number")) is int,
+                "OPEN_PR_IDENTITY_UNKNOWN")
+        sides = []
+        for side in ("head", "base"):
+            obj = object_(row.get(side))
+            ref = obj.get("ref")
+            name = object_(obj.get("repo")).get("full_name")
+            require(isinstance(ref, str) and isinstance(name, str),
+                    "OPEN_PR_IDENTITY_UNKNOWN")
+            sides.append((name, ref, sha(obj.get("sha"))))
+            require((name, ref) != (repository, candidate), "OPEN_PR_DEPENDENCY")
+        identity.append((row["id"], row["number"], tuple(sides)))
+    return sorted(identity)
+
+
+def post_merge_ci(client, prefix, repository, target, integration, requirements):
+    # This list is *declared*, not proof it covers all governing CI. No empty
+    # list/N/A exemption can establish passing post-merge CI here.
+    require(isinstance(requirements, dict) and bool(requirements), "CI_POLICY_MISSING")
+    results = []
+    for workflow_id, job_names in sorted(requirements.items()):
+        require(type(workflow_id) is int and workflow_id > 0
+                and isinstance(job_names, tuple) and bool(job_names)
+                and all(isinstance(n, str) and n for n in job_names)
+                and len(job_names) == len(set(job_names)), "CI_POLICY_MALFORMED")
+        query = urlencode({"head_sha": integration, "event": "push", "per_page": 100})
+        runs = pages(client, f"{prefix}/actions/workflows/{workflow_id}/runs?{query}",
+                     collection="workflow_runs")
+        matched = []
+        for run in runs:
+            require(run.get("workflow_id") == workflow_id and run.get("event") == "push"
+                    and run.get("head_sha") == integration
+                    and object_(run.get("repository")).get("full_name") == repository,
+                    "CI_RUN_IDENTITY_MISMATCH")
+            if run.get("head_branch") == target:
+                matched.append(run)
+        # Do not choose a favorable run from multiple conflicting executions.
+        require(len(matched) == 1, "CI_RUN_MISSING_OR_AMBIGUOUS")
+        run = matched[0]
+        require(run.get("status") == "completed" and run.get("conclusion") == "success",
+                "CI_RUN_NOT_SUCCESS")
+        attempt = run.get("run_attempt")
+        require(type(attempt) is int and attempt > 0, "CI_ATTEMPT_UNKNOWN")
+        jobs = pages(client, f"{prefix}/actions/runs/{run['id']}/attempts/{attempt}/jobs?per_page=100",
+                     collection="jobs")
+        job_ids = []
+        for name in job_names:
+            found = [job for job in jobs if job.get("name") == name]
+            require(len(found) == 1, "CI_JOB_MISSING_OR_AMBIGUOUS")
+            job = found[0]
+            require(job.get("head_sha") == integration and job.get("run_id") == run["id"]
+                    and job.get("run_attempt") == attempt, "CI_JOB_IDENTITY_MISMATCH")
+            require(job.get("status") == "completed" and job.get("conclusion") == "success",
+                    "CI_JOB_NOT_SUCCESS")
+            job_ids.append((name, job["id"]))
+        results.append((workflow_id, run["id"], attempt, tuple(job_ids)))
+    return results
+
+
+def collect(client, repository, pr, target, candidate, requirements):
+    receipt = {"repository": repository, "pr": pr, "target": target, "candidate": candidate,
+               "decision": "HOLD", "apply_authorized": False, "remote_observed": False,
+               "reason": "UNOBSERVED", "observations": {}}
+    try:
+        require(isinstance(repository, str) and REPO.fullmatch(repository)
+                and all(part not in (".", "..") for part in repository.split("/"))
+                and type(pr) is int and pr > 0 and isinstance(target, str) and target
+                and isinstance(candidate, str) and candidate and target != candidate,
+                "INVALID_REQUEST")
+        prefix = "repos/" + repository
+        meta = object_(client.get(prefix))
+        require(type(meta.get("id")) is int and meta["id"] > 0
+                and meta.get("full_name") == repository and meta.get("archived") is False
+                and meta.get("disabled") is False and meta.get("default_branch") == target,
+                "REPOSITORY_SCOPE_UNKNOWN")
+        endpoint = f"{prefix}/pulls/{pr}"
+        original = pr_identity(client.get(endpoint), repository, pr, target, candidate)
+        head, integration, merged_at, pr_id = original
+        target_tip, target_protected = branch_identity(client, prefix, target)
+        candidate_tip, protected = branch_identity(client, prefix, candidate)
+        receipt["observations"].update(merged_head=head, integration=integration,
+                                       target_tip=target_tip, candidate_tip=candidate_tip,
+                                       repository_id=meta["id"], pr_id=pr_id)
+        require(candidate_tip == head, "CANDIDATE_TIP_CHANGED")
+        require(not protected, "CANDIDATE_PROTECTED")
+        rules = client.get(f"{prefix}/rules/branches/{quote(candidate, safe='')}")
+        require(isinstance(rules, list) and not rules, "CANDIDATE_RULES_OR_UNKNOWN")
+        deps = open_prs(client, prefix, repository, candidate)
+        ci = post_merge_ci(client, prefix, repository, target, integration, requirements)
+        # Reobserve all decision-bearing remote identities. This is drift
+        # detection, not atomic remote writer exclusion.
+        require(pr_identity(client.get(endpoint), repository, pr, target, candidate)
+                == (head, integration, merged_at, pr_id), "PR_CHANGED")
+        current_meta = object_(client.get(prefix))
+        require(all(current_meta.get(key) == meta.get(key) for key in
+                    ("id", "full_name", "archived", "disabled", "default_branch")),
+                "REPOSITORY_SCOPE_CHANGED")
+        require(branch_identity(client, prefix, target) == (target_tip, target_protected)
+                and branch_identity(client, prefix, candidate) == (candidate_tip, protected),
+                "BRANCH_CHANGED")
+        require(client.get(f"{prefix}/rules/branches/{quote(candidate, safe='')}") == [],
+                "CANDIDATE_RULES_CHANGED")
+        require(open_prs(client, prefix, repository, candidate) == deps, "DEPENDENCIES_CHANGED")
+        require(post_merge_ci(client, prefix, repository, target, integration, requirements)
+                == ci, "CI_CHANGED")
+        receipt["observations"].update(open_pr_count=len(deps), declared_ci_runs=ci)
+        receipt.update(remote_observed=True, reason="LOCAL_AUTHORITY_AND_POLICY_UNVERIFIED")
+    except Unknown as error:
+        receipt["reason"] = str(error)
+    except (OSError, ValueError, TypeError, KeyError, subprocess.TimeoutExpired):
+        receipt["reason"] = "GITHUB_OBSERVATION_FAILED"
+    return receipt
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--repository", required=True)
+    parser.add_argument("--pr", type=int, required=True)
+    parser.add_argument("--target", required=True)
+    parser.add_argument("--candidate", required=True)
+    parser.add_argument("--ci-json", required=True,
+                        help='Declared workflow ID to required job names, e.g. {"123":["test"]}')
+    args = parser.parse_args()
+    raw = strict_json(args.ci_json)
+    requirements = {}
+    for k, v in object_(raw).items():
+        require(k.isdecimal() and str(int(k)) == k and isinstance(v, list),
+                "CI_POLICY_MALFORMED")
+        requirements[int(k)] = tuple(v)
+    result = collect(GhReadOnly(), args.repository, args.pr, args.target,
+                     args.candidate, requirements)
+    print(json.dumps(result, sort_keys=True))
+    # Deliberately nonzero even if remote observations pass: no apply authority.
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

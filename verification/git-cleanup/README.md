@@ -6,8 +6,9 @@ L4 for deletion and race safety; L3 for decision and configuration drift; L1
 for explanatory documentation. This is a **non-authorizing preview** and a
 disposable Git witness, not a production cleanup executor. No live branch or
 worktree deletion is performed. External observations are an explicit trust
-boundary; no adapter authenticating GitHub, session leases, ownership or
-complete open-PR pagination has been accepted. Consequently production apply
+boundary; the read-only GH CLI adapter collects remote facts, but the declared CI
+profile, session leases, ownership and exhaustive writer exclusion still
+require trusted integration. Consequently production apply
 and remote deletion remain HOLD. Do not turn submitted JSON or a preview
 receipt into deletion authorization.
 
@@ -99,7 +100,38 @@ observed tips and reasons; apply_authorized is always false.
 
 ## Unaccepted scope
 
-Authenticated GitHub/lease collector, complete consumer inventory, harness
+Trusted CI profile and lease integration, complete consumer inventory, harness
 adapter enforcement, production apply, remote compare-and-delete, actual
 legacy reconciliation, deployment and live settings changes are not proved
 by this preview. Mandatory gates remain HOLD until separately verified.
+
+## Read-only GitHub remote observation
+
+`remote_snapshot.py` uses authenticated GH CLI GET requests on github.com.
+It binds repository, merged PR, original head, integration, current target
+and candidate tips and applicable rules; enumerates open PR head/base
+dependencies with pagination, and checks declared exact-integration push
+workflow IDs, attempts and required jobs. Missing, skipped, pending, failed,
+malformed, duplicate or ambiguous evidence is HOLD; a second observation
+detects drift before returning. It never deletes or makes a GitHub write.
+
+    python -B verification/git-cleanup/check_remote.py
+    python -B -O verification/git-cleanup/check_remote.py
+
+For a real authorized read-only observation, supply the exact repository,
+PR, target, candidate, and declared workflow IDs/job names:
+
+    python -B verification/git-cleanup/remote_snapshot.py --repository OWNER/REPO --pr 123 --target main --candidate topic --ci-json '{"42":["client-linux"]}'
+
+A successful remote observation still returns HOLD (exit 1): the supplied
+CI requirements are not themselves authoritative; local ancestry, ownership,
+valuable data, session leases and all-writer exclusion are separate. The
+adapter cannot prove absence of cross-repository dependencies or atomic
+remote writer exclusion. No N/A or empty CI shortcut is supported.
+Pagination uses GH CLI Link traversal; duplicate IDs, inconsistent totals,
+an ambiguous full final page and over-bound results all fail closed.
+The two reads detect observed drift, not an atomic server snapshot.
+The bounded model is an eight-predicate observation abstraction; the
+known-answer transport fixtures and source mutations apply to the actual
+collector independently of the existing real Git suite. They are not live
+GitHub evidence. No tokens, response bodies or private paths are printed.
