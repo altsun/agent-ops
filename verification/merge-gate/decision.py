@@ -7,16 +7,14 @@ model-checked independently of the network collector.
 """
 from __future__ import annotations
 
+import importlib.util
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 try:  # normal module path (run.py/tests insert the gate directory)
     from findings import evaluate_findings
 except ModuleNotFoundError:  # importlib file loaders (for example formal/check.py)
-    import importlib.util
-
-    from pathlib import Path
-
     _findings_spec = importlib.util.spec_from_file_location(
         "_agent_ops_merge_gate_findings", Path(__file__).with_name("findings.py")
     )

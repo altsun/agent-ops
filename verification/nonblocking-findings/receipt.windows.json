@@ -2,7 +2,7 @@
   "schema_version": 1,
   "scope": "pure decision/findings eligibility model; not GitHub service or Actions execution",
   "implementation": {
-    "decision.py": "68ac847924080d76fda7b91395f10e006cbf9396fc2c4a002b5ba3eed549810c",
+    "decision.py": "f30fc46b8e38ce32fbb2ecb431e37066fa2da102f694b913677b9f97c5b3f0c7",
     "findings.py": "ec90bccbed17f170eb3e71f857dbb58af92c37ed3ac837b3d8e5e40f3656cfbf",
     "oracle.py": "bebe4fe585046b8704c8d0a24bd6f1942832a16a8bc96b1d90740a3b735085ff"
   },
