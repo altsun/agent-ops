@@ -39,7 +39,7 @@ SAFE_CODES = frozenset({
     "credential_rejected", "rate_limited", "transport_failure", "batch_split",
     "time_budget", "event_too_large", "invalid_event", "event_id_conflict",
     "device_mismatch", "project_unregistered", "session_source_conflict", "missing_ack",
-    "capture_failed", "capture_input_too_large", "invalid_event_conflict",
+    "capture_failed", "capture_input_too_large",
 })
 
 
