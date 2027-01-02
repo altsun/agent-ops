@@ -284,3 +284,31 @@ both exit 0 (64 authority worlds/512 transitions/12 typed negatives,
 6 omission mutants). An initial standalone attempt with `-I` failed
 import before execution (exit 1); the documented `-B` entry point is
 required. Actual revised fixture verification is recorded separately below.
+
+### Revised terminal fixture receipts
+
+Exact signed behavior commit `774cc131088da2ddbf29faaa1819e93630f99f5d`,
+tree `b920e70dd0956d08e54062ab076f087426b17f60` (signature locally
+verified against the existing public signer). On Windows Python 3.12 /
+Git 2.45.2.windows.1, actual commands:
+
+    python -B verification/git-cleanup/check_guarded.py
+    python -B -O verification/git-cleanup/check_guarded.py
+
+Both exit 0, elapsed 186.55 s and 186.08 s respectively. Each reported
+24 actual fixture controls, 4/4 actual transition source mutants,
+64 authority worlds (1 admitted), 512 transition-model cases,
+12 typed CI negatives, 6/6 authority omission controls, selected
+survivors 0, FP/FN 0/0, remote writes 0, live authority false. The
+new selected mutant's local bare read was intercepted before execution;
+no configurable transport was invoked in the terminal readback.
+
+WSL Ubuntu 22.04 Git 2.34.1 / Python 3.10.12, actual commands:
+
+    unshare -Urn python3 -B verification/git-cleanup/check_guarded.py --unsupported-witness
+    unshare -Urn python3 -B -O verification/git-cleanup/check_guarded.py --unsupported-witness
+
+Both exit 0; exact old-Git refusal `HOLD_NO_MUTATION`, 64/512 model
+and 6 omitted-authority controls pass, full actual apply and actual
+transition mutants NOT RUN on this older Git. No dependency acquisition.
+The final receipt-only commit leaves all tested behavior blobs unchanged.
