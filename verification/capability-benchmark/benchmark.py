@@ -231,34 +231,25 @@ def _json_expected_has_non_string_key(corpus: Any) -> bool:
 
 
 def _rekey_containers(value: Any) -> Any:
-    """Copy containers with fresh string keys, preserving every value.
-
-    Unique keys avoid collisions that would drop NaN or another non-serializable
-    value. Only key identity is removed.
-    """
-    if not isinstance(value, (dict, list)):
-        return value
-    counter = 0
-    root: dict[str, Any] | list[Any] = {} if isinstance(value, dict) else []
-    stack: list[tuple[Any, dict[str, Any] | list[Any]]] = [(value, root)]
-    while stack:
-        node, dest = stack.pop()
-        items = node.values() if isinstance(node, dict) else node
-        for item in items:
-            if isinstance(item, dict):
-                child: dict[str, Any] | list[Any] = {}
-            elif isinstance(item, list):
-                child = []
+    """Probe only expected-object keys; preserve every value and reject collisions."""
+    if isinstance(value, dict):
+        converted: dict[str, Any] = {}
+        for key, item in value.items():
+            if isinstance(key, str):
+                probe_key = key
+            elif type(key) in (int, float, bool, type(None)):
+                # Match the JSON encoder's scalar key spellings without coercing
+                # unsupported objects or non-finite keys into apparently valid text.
+                probe_key = json.dumps(key, allow_nan=False)
             else:
-                child = item
-            if isinstance(dest, dict):
-                counter += 1
-                dest[f"k{counter}"] = child
-            else:
-                dest.append(child)
-            if isinstance(item, (dict, list)):
-                stack.append((item, child))
-    return root
+                raise ValueError("unsupported expected key")
+            if probe_key in converted:
+                raise ValueError("ambiguous expected key")
+            converted[probe_key] = _rekey_containers(item)
+        return converted
+    if isinstance(value, list):
+        return [_rekey_containers(item) for item in value]
+    return value
 
 
 def _corpus_with_rekeyed_expected(corpus: Any) -> Any | None:
@@ -289,13 +280,18 @@ def _corpus_with_rekeyed_expected(corpus: Any) -> Any | None:
 
 
 def _mixed_key_only_failure(corpus: Any, responses: Any) -> bool:
-    """Serialization fails solely because a json expected object has non-string keys."""
+    """Refine only a lossless, bounded expected-key serialization failure."""
+    if document_rejection(corpus) != "document_not_serializable":
+        return False
+    if document_rejection(responses) is not None:
+        return False
     if not _json_expected_has_non_string_key(corpus):
         return False
-    probed = _corpus_with_rekeyed_expected(corpus)
-    if probed is None or document_rejection(probed) is not None:
+    try:
+        probed = _corpus_with_rekeyed_expected(corpus)
+    except (ValueError, TypeError, RecursionError):
         return False
-    return document_rejection(responses) is None
+    return probed is not None and document_rejection(probed) is None
 
 
 def verify_corpus(corpus: Any) -> list[str]:

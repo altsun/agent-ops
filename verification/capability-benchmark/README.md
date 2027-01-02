@@ -97,7 +97,9 @@ inactive prototype; not registered as a wire or telemetry schema). A rejected ru
 From the repository root, with the project virtual environment (Python 3.12+):
 
     python verification/capability-benchmark/check.py
-    python -m pytest tests/test_capability_benchmark.py -q
+    python -O verification/capability-benchmark/check.py
+    python -m pytest -q -p no:cacheprovider tests/test_capability_benchmark.py tests/test_provider_billing_classification.py tests/test_harness_redaction_preview.py
+    python -m ruff check --no-cache verification/capability-benchmark tests/test_capability_benchmark.py
 
 Both commands are offline and read only the repository.
 
@@ -110,7 +112,7 @@ Both commands are offline and read only the repository.
 - Non-vacuity: every verdict code, availability state and correctness state must occur in
   the shipped fixture results.
 - Schema: both the admitted and a rejected receipt must validate against Draft-07.
-- Controls (58): tampered digest, duplicate fixture id, unknown category/rubric, invalid
+- Controls (128): tampered digest, duplicate fixture id, unknown category/rubric, invalid
   expected, non-string expected key, mixed string/non-string expected key
   (`invalid_expected`, not `document_not_serializable`), mixed-key combined with NaN prompt,
   NaN/Infinity expected value, NaN response token, a non-serializable prompt, a NaN hidden
@@ -133,16 +135,83 @@ Both commands are offline and read only the repository.
   to INCORRECT, disabled duplicate-key guard, empty version accepted, recursion guard
   removed, nesting guard disabled, runner validation disabled, non-finite serialization
   allowed, unknown corpus key guard disabled, token shape guard disabled, mixed-key mapping
-  removed. Every mutant must change the observed result.
+  removed. Every mutant must change the observed result. Seven additional actual diagnostic
+  mutants must change their named exact-reason witness without raising an exception.
 - `fixture-metadata.json` marks every fixture, checker and test file as synthetic
   (`"synthetic": true`), outside the production envelope.
 
-## Observed results (2027-01-02, Windows, Python 3.12.0, repository venv)
+## Diagnostic fidelity follow-up (PR #284, refs #274)
 
-- `check.py`: PASS — 13 fixtures, 58 controls, 18/18 source mutants killed, deterministic
-  replay and schema verified.
-- `pytest tests/test_capability_benchmark.py`: 10 passed.
-- Linux replay: NOT RUN in this session (stdlib-only code; the GitHub workflows run it).
+**L2 diagnostics only.** The original published correction at `206df3a8` rejected the
+inputs but remapped unrelated mixed-key prompt/response maps and a string/integer key
+collision that silently hid NaN; a cyclic response raised `RecursionError`. All four were
+reproduced using invented values on the unchanged revision. Clare’s descendant `0577f386`
+fixed those four, but replaced original string keys with tiny generated names: a 262,145-byte
+string key beside an integer key, a non-finite key and an unsupported tuple key each still
+returned `invalid_expected`. All three were independently reproduced on that exact remote
+source blob. The correction does not
+normalize actual scoring inputs or alter any result on accepted fixtures. It probes *only*
+JSON-rubric expected-object subtrees when the corpus itself failed canonicalization and
+the original response passed its existing independent canonical/depth/size check. It
+preserves values, refuses unsupported/non-finite keys and refuses any collision of the
+JSON scalar key spellings (including otherwise valid values). An ambiguous probe retains
+`document_not_serializable`; no key or child may be overwritten to obtain a clean probe.
+No unrelated prompt, response, task or document field is repaired. The original depth
+bound applies before probing, and the normalized probe must pass the existing size and
+serialization bounds. Earlier corpus rejection retains its precedence over later response
+or runner checks; invalid runner metadata by itself still yields `invalid_runner`.
+
+`control_cases` includes an independently specified 9 × 7 causal matrix: pristine, mixed
+and nested mixed, collision and hidden-invalid-child cases, unsupported/nonfinite key
+and null collision, crossed with no interference, unrelated mixed prompt/response,
+nonfinite response, cyclic/deep response and oversized response. Literal expected
+outcomes follow the above contract, not the probe implementation. One admitted pristine
+world, two isolated key-only diagnostic worlds, and sixty other rejections witness
+non-vacuity. Exact closed reason/admission is checked for every world (FP/FN/wrong reason
+0/0/0); 3 additional witnesses exercise invalid runner precedence, cyclic expected and
+oversized normalized expected. Four additional independent byte controls construct original
+string-key canonical-size bounds at 262,143, 262,144 and 262,145 bytes (the first two
+refine, the third does not), plus a string key alone larger than the cap. The targeted exact-reason mutants allow collisions,
+ignore the original response, normalize unrelated prompt keys, omit probe size bounds,
+shorten original string keys, or coerce nonfinite/unsupported keys.
+All seven must change the named rejection reason rather than crash. The prior 18 source
+mutants, full literal scoring table and deterministic receipt remain required. The scorer
+recursion mutant is anchored to its original output-parser exception, not the new probe.
+
+## Observed results (2027-01-02)
+
+Windows Python 3.12.0, existing project-pinned environment: `check.py` normal and `-O`
+PASS (13 fixtures, 128 controls, 18/18 historic mutations + 7/7 targeted exact-reason
+mutations, deterministic replay and Draft-07 receipt schema). Focused pytest including
+benchmark, provider billing classification and harness redaction: 15 passed. Scoped Ruff
+PASS. WSL Python 3.10.12 normal and `-O`: same literal fixture oracle, all 128 controls and
+seven exact-reason mutations PASS. WSL `jsonschema` absent; full schema/legacy mutation and
+pytest invocation NOT RUN there. No install or external traffic. The earlier local draft on `206df3a8` exposed a stale recursion mutant anchor (FAIL);
+exact scorer target corrected. No prior author control was removed.
+
+To replay the WSL stdlib subset, from repository root (repeat with `python3 -B -O -`):
+
+```sh
+python3 -B - <<'PY'
+import runpy, sys
+m = runpy.run_path("verification/capability-benchmark/check.py")
+s = m["SOURCE"].read_text(encoding="utf-8")
+c = m["load_json"](m["FIXTURES"] / "corpus.v1.json")
+r = m["load_json"](m["FIXTURES"] / "responses.v1.json")
+b = m["load_module"](s, "benchmark_wsl")
+receipt = b.score_run(c, r, m["RUNNER"])
+if (m["table_of"](receipt) != m["ORACLE"] or receipt["summary"] != m["ORACLE_SUMMARY"]
+    or m["run_controls"](b, c, r) or not m["run_diagnostic_mutants"](s, c, r)):
+    sys.exit(1)
+print("PASS: stdlib 13 fixture oracle, 128 controls, 7 targeted source mutants")
+PY
+```
+
+Full repository pytest, hosted CI, live model/provider benchmarks, runtime routing,
+billing and production: NOT RUN / not applicable to this inactive synthetic change.
+No UI is changed. Finite bounded witnesses do not prove arbitrary Python object
+subclasses or malicious in-process callers; the supported fixture domain is inert
+JSON plus the explicit malformed synthetic controls.
 
 ## Limits
 

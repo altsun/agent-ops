@@ -310,6 +310,86 @@ def control_cases(
         "document_not_serializable",
     )
 
+    # Independent literal causal matrix: rows name the expected-object condition;
+    # columns name an independently invalid document or no interference. Every
+    # row except the pristine one already has a corpus canonicalization failure.
+    expected_shapes = (
+        ("pristine", None, ("admit",)),
+        ("mixed", {"a": 1, 1: 2}, ("reject_exact", "invalid_expected")),
+        ("nested_mixed", {"a": [{"b": 1, 2: 3}]}, ("reject_exact", "invalid_expected")),
+        ("collision", {"1": 1, 1: 2}, ("reject_exact", "document_not_serializable")),
+        ("hidden_nan", {"1": float("nan"), 1: 2}, ("reject_exact", "document_not_serializable")),
+        ("hidden_object", {1: object(), "1": 2}, ("reject_exact", "document_not_serializable")),
+        ("tuple_key", {"a": 1, (1, 2): 3}, ("reject_exact", "document_not_serializable")),
+        ("nonfinite_key", {"a": 1, float("inf"): 2}, ("reject_exact", "document_not_serializable")),
+        ("null_collision", {"null": 1, None: 2}, ("reject_exact", "document_not_serializable")),
+    )
+    for label, expected, alone in expected_shapes:
+        for interference in ("none", "prompt", "response", "nan", "cycle", "deep", "oversize"):
+            c, r = copy.deepcopy(corpus), copy.deepcopy(responses)
+            if expected is not None:
+                c["tasks"][6]["expected"] = copy.deepcopy(expected)
+            code = "document_not_serializable"
+            if interference == "prompt":
+                c["tasks"][0]["prompt"] = {"a": 1, 1: 2}
+            elif interference == "response":
+                r["responses"][0]["output"] = {"a": 1, 1: 2}
+            elif interference == "nan":
+                r["responses"][0]["tokens"]["input"] = float("nan")
+            elif interference == "cycle":
+                r["cycle"] = r
+                if label == "pristine":
+                    code = "document_nesting_exceeded"
+            elif interference == "deep":
+                nested_value: Any = 0
+                for _ in range(33):
+                    nested_value = [nested_value]
+                r["nested"] = nested_value
+                if label == "pristine":
+                    code = "document_nesting_exceeded"
+            elif interference == "oversize":
+                r["responses"][0]["output"] = "x" * 262_145
+                if label == "pristine":
+                    code = "document_too_large"
+            outcome = alone if interference == "none" else ("reject_exact", code)
+            cases.append((f"cause_{label}_{interference}", c, r, RUNNER, outcome))
+
+    # Runner metadata has separate admission/precedence; it is not one of the
+    # two canonical documents. A rejected corpus still precedes invalid_runner.
+    cases.append(("mixed_key_invalid_runner", mixed_expected_key, responses,
+                  {"name": "wrong"}, ("reject_exact", "invalid_expected")))
+    # A depth-rejected corpus cannot become a more specific key diagnostic.
+    c = copy.deepcopy(mixed_expected_key)
+    c["tasks"][6]["expected"]["cycle"] = c["tasks"][6]["expected"]
+    cases.append(("cause_expected_cycle", c, responses, RUNNER,
+                  ("reject_exact", "document_nesting_exceeded")))
+    # The key-only probe retains the byte bound, even when original key sorting fails.
+    c = copy.deepcopy(mixed_expected_key)
+    c["tasks"][6]["expected"]["large"] = "x" * 262_145
+    cases.append(("cause_expected_oversize", c, responses, RUNNER,
+                  ("reject_exact", "document_not_serializable")))
+
+    # Construct the exact byte boundary from an independently serializable
+    # control, preserving original string-key bytes. Only the integer key
+    # needs coercion; the string key must not be replaced by a short token.
+    shape = copy.deepcopy(corpus)
+    shape["tasks"][6]["expected"] = {"x": 1, "1": 2}
+    base_bytes = len(json.dumps(shape, ensure_ascii=True, sort_keys=True,
+                                separators=(",", ":"), allow_nan=False).encode("ascii"))
+    for label, delta, reason in (
+        ("under_cap", -1, "invalid_expected"),
+        ("at_cap", 0, "invalid_expected"),
+        ("over_cap", 1, "document_not_serializable"),
+    ):
+        c = copy.deepcopy(corpus)
+        c["tasks"][6]["expected"] = {"x" * (262_144 - base_bytes + 1 + delta): 1, 1: 2}
+        cases.append((f"cause_string_key_{label}", c, responses, RUNNER,
+                      ("reject_exact", reason)))
+    c = copy.deepcopy(corpus)
+    c["tasks"][6]["expected"] = {"x" * 262_145: 1, 1: 2}
+    cases.append(("cause_original_oversize_key", c, responses, RUNNER,
+                  ("reject_exact", "document_not_serializable")))
+
     nan_corpus = copy.deepcopy(corpus)
     nan_corpus["tasks"][0]["prompt"] = float("nan")
     add_reject("nan_in_corpus_document", nan_corpus, responses, "document_not_serializable")
@@ -394,6 +474,8 @@ def run_controls(
         receipt = module.score_run(case_corpus, case_responses, case_runner)
         if expected[0] == "reject":
             ok = (not receipt["admitted"]) and expected[1] in receipt["violations"]
+        elif expected[0] == "reject_exact":
+            ok = (not receipt["admitted"]) and receipt["violations"] == [expected[1]]
         elif expected[0] == "admit":
             ok = receipt["admitted"] and receipt["runner"] == case_runner
         else:
@@ -403,6 +485,41 @@ def run_controls(
         if not ok:
             failures.append(name)
     return failures
+
+
+def run_diagnostic_mutants(source: str, corpus: dict[str, Any], responses: dict[str, Any]) -> bool:
+    """Exact-reason witnesses, separately runnable with just the stdlib."""
+    diagnostic_mutants = (
+        ("collision_overwrite", "if probe_key in converted:", "if False:",
+         "cause_hidden_nan_none"),
+        ("unrelated_response_ignored", "if document_rejection(responses) is not None:",
+         "if False:", "cause_mixed_response"),
+        ("unrelated_prompt_coerced", "tasks.append(task)",
+         "tasks.append(_rekey_containers(task))", "cause_mixed_prompt"),
+        ("probe_size_omitted", "return probed is not None and document_rejection(probed) is None",
+         "return probed is not None and _bounded_canonical(probed) is not None",
+         "cause_expected_oversize"),
+        ("original_string_key_shortened", "probe_key = key", "probe_key = 'short'",
+         "cause_string_key_over_cap"),
+        ("nonfinite_key_coerced", "probe_key = json.dumps(key, allow_nan=False)",
+         "probe_key = json.dumps(key, allow_nan=True)", "cause_nonfinite_key_none"),
+        ("unsupported_key_coerced", 'raise ValueError("unsupported expected key")',
+         "probe_key = str(key)", "cause_tuple_key_none"),
+    )
+    # Named literal witness must fail for each targeted mutation, not merely crash.
+    indexed = {case[0]: case for case in control_cases(corpus, responses)}
+    for name, old, new, witness in diagnostic_mutants:
+        if source.count(old) != 1:
+            print("FAIL: diagnostic mutant anchor:", name)
+            return False
+        mutant = load_module(source.replace(old, new, 1), f"diagnostic_{name}")
+        _, c, r, runner, expected = indexed[witness]
+        observed = mutant.score_run(c, r, runner)
+        if observed["admitted"] or observed["violations"] == [expected[1]]:
+            print("FAIL: diagnostic mutant witness:", name)
+            return False
+    print("PASS: diagnostic causal matrix 63 worlds; 7/7 exact-reason mutants killed")
+    return True
 
 
 def main() -> int:
@@ -502,8 +619,10 @@ def main() -> int:
          "return isinstance(value, str) and len(value) > 0",
          "return isinstance(value, str)"),
         ("recursion_guard_removed",
-         "except (ValueError, TypeError, RecursionError):",
-         "except (ValueError, TypeError):"),
+         "except (ValueError, TypeError, RecursionError):\n"
+         "        return \"MALFORMED\", \"malformed_json\"",
+         "except (ValueError, TypeError):\n"
+         "        return \"MALFORMED\", \"malformed_json\""),
         ("nesting_guard_disabled",
          "    if nesting_exceeds(document):\n        return \"document_nesting_exceeded\"\n",
          "    if False:\n        return \"document_nesting_exceeded\"\n"),
@@ -550,6 +669,9 @@ def main() -> int:
         else:
             print("FAIL: mutant survived:", name)
             return 1
+
+    if not run_diagnostic_mutants(source, corpus, responses):
+        return 1
 
     print(
         f"PASS: {len(ORACLE)} fixtures, {len(control_cases(corpus, responses))} controls, "

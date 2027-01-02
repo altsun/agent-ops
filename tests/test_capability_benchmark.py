@@ -239,6 +239,40 @@ def test_mixed_key_with_other_failures_stays_document_not_serializable() -> None
         assert receipt["violations"] == ["document_not_serializable"]
 
 
+def test_expected_key_probe_is_lossless_and_local() -> None:
+    module = _load()
+    corpus, responses = _documents()
+    corpus["tasks"][6]["expected"] = {"a": [{"b": 1, 2: 3}]}
+    before = copy.deepcopy(corpus)
+    assert module.score_run(corpus, responses, RUNNER)["violations"] == ["invalid_expected"]
+    assert corpus == before
+    for bad_expected in ({"1": float("nan"), 1: 2}, {"1": 1, 1: 2}, {"null": 1, None: 2}):
+        corpus["tasks"][6]["expected"] = bad_expected
+        receipt = module.score_run(corpus, responses, RUNNER)
+        assert receipt["violations"] == ["document_not_serializable"]
+        assert receipt["results"] == [] and receipt["summary"] is None
+    for bad_expected in ({"x" * 262_145: 1, 1: 2}, {"a": 1, float("inf"): 2},
+                         {"a": 1, (1, 2): 2}):
+        corpus["tasks"][6]["expected"] = bad_expected
+        assert module.score_run(corpus, responses, RUNNER)["violations"] == [
+            "document_not_serializable"
+        ]
+    corpus["tasks"][6]["expected"] = {"a": 1, 1: 2}
+    corpus["tasks"][0]["prompt"] = {"x": 1, 1: 2}
+    assert module.score_run(corpus, responses, RUNNER)["violations"] == [
+        "document_not_serializable"
+    ]
+    corpus = before
+    responses["responses"][0]["output"] = {"x": 1, 1: 2}
+    assert module.score_run(corpus, responses, RUNNER)["violations"] == [
+        "document_not_serializable"
+    ]
+    responses["cycle"] = responses
+    assert module.score_run(corpus, responses, RUNNER)["violations"] == [
+        "document_not_serializable"
+    ]
+
+
 def test_checker_reports_pass_offline() -> None:
     result = subprocess.run(
         [sys.executable, str(BENCH / "check.py")],
