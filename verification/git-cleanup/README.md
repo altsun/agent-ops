@@ -1,0 +1,98 @@
+# Git cleanup governance (#288): staged verification
+
+## Scope and risk
+
+L4 for deletion and race safety; L3 for decision and configuration drift; L1
+for explanatory documentation. This is a **non-authorizing preview** and a
+disposable Git witness, not a production cleanup executor. No live branch or
+worktree deletion is performed. External observations are an explicit trust
+boundary; no adapter authenticating GitHub, session leases, ownership or
+complete open-PR pagination has been accepted. Consequently production apply
+and remote deletion remain HOLD. Do not turn submitted JSON or a preview
+receipt into deletion authorization.
+
+## Specification and oracle
+
+For each candidate, define eleven independent predicates: scope and authority,
+PR merged to target, applicable integrated-revision CI, fresh successful fetch,
+original candidate ancestry, exact unchanged local and remote merged head,
+clean repository/worktree, no session/lease conflicts, no dependency,
+unprotected/owned identity, and revalidation/exclusion at mutation. Scope
+known false is NOT_IN_SCOPE; unknown is HOLD. An eligible decision implies
+all predicates. No excluded or unknown predicate can authorize mutation.
+Freshness and ownership are external evidence, not deductions from branch names.
+
+The bounded Boolean model in check.py enumerates every subset of the eleven
+necessary predicates. The independent oracle is the full-set containment
+criterion; one valid state witnesses non-vacuity. Removal of each predicate
+is rejected by a known invalid state. Every single invalidating transition
+from every state is checked. This proves the finite abstraction only, not
+live Git/GitHub behavior or the completeness of external observations.
+
+Real fixture expectations are fixed from constructed histories and known
+injected facts, not derived from the decision code. Two original commits,
+an independently advanced target and a two-parent merge are built in a
+temporary bare origin, clone and linked worktree. Squash and replay give
+equivalent file changes without original ancestry. Source mutants exercise
+specific real decision guards separately from abstract omissions. The suite
+also injects a late file, partial worktree removal and concurrent ref advance;
+a compare-and-delete of the exact old SHA refuses a changed ref. A cooperative
+directory lock is held during fixture application. No remote deletion occurs.
+Noncooperating worktree/session writers cannot be excluded with this lock alone:
+this is a hard HOLD for a live application until a trusted coordinator exists.
+The test-only apply witness is confined to test-created temporary repositories.
+
+## Reproduce
+
+From the repository root, run:
+
+    python -B verification/git-cleanup/check.py
+    python -B -O verification/git-cleanup/check.py
+
+The standard client pytest matrix runs the same fixture command
+(tests/test_git_cleanup.py). Record exact HEAD, OS, Git and Python versions,
+exit status, model counts, implementation counts and mutation survivors for
+each run. A successful fixture run must not be reported as L4 production PASS.
+FP/FN are bounded by the named decision controls and are not estimates for
+real-world inputs. The model, source mutations and real fixture runs are
+distinct evidence. The preview returns a structured receipt including exact
+observed tips and reasons; apply_authorized is always false.
+
+## Live rollout and recovery runbook
+
+1. Inventory adopted consumers and exact pins, manifest, lock and digest.
+   Read repository settings, all applicable rulesets and branch protection.
+   Inspect every merge automation and harness. Merge commit must be explicitly
+   requested; squash/rebase and unconditional branch auto-delete must be off.
+   If protections or deployment safety cannot be confirmed, HOLD; never bypass.
+2. Use authoritative PR metadata (merged, exact target and reviewed head,
+   integration SHA) and current applicable post-merge checks. Refresh refs
+   successfully; require each candidate tip to equal the merged head and pass
+   ancestry against the fresh target. Enumerate open PRs including stacked
+   references, all worktrees and sessions. Unknown observations HOLD.
+3. For an eventual live apply, require an audited coordinator covering every
+   writer/session for the exact ref/worktree. Revalidate before each mutation.
+   Compare-and-delete local refs at the expected SHA only; remote deletion
+   needs independently verified unchanged-tip protection. No blind retries.
+   Record successful steps and retained objects. If interrupted, preserve
+   remaining resources and reacquire fresh evidence before further action;
+   absence without a prior verified receipt is HOLD. No bulk cleanup.
+4. LEGACY_NON_ANCESTOR: retain original head and all later refs. Record actual
+   merged PR, original SHA, merge method and integration SHA, graph and later
+   commits. Patch-id/tree comparison can inform owner review but is not
+   safety proof. Preserve recoverable refs/backup where explicitly authorized;
+   seek explicit disposition before any exceptional action. Never rewrite
+   history, force-delete, or merge old commits to manufacture ancestry.
+5. Adoption is separate from cleanup authority. Distribute canonical revision
+   through the existing resolver/pinned consumer PR mechanism; attest current
+   exact-head review and CI before merge. Verify actual integrated target and
+   CI before considering cleanup. Record unsupported harnesses and drift.
+   Roll back policy distribution through a normal reviewed revert, retaining
+   every branch and all evidence; do not re-enable unsafe automatic deletion.
+
+## Unaccepted scope
+
+Authenticated GitHub/lease collector, complete consumer inventory, harness
+adapter enforcement, production apply, remote compare-and-delete, actual
+legacy reconciliation, deployment and live settings changes are not proved
+by this preview. Mandatory gates remain HOLD until separately verified.
