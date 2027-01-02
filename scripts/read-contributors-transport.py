@@ -90,6 +90,7 @@ class HttpsGet:
     def __init__(self, token, ns, scope):
         need(type(token) is str and re.fullmatch(r"[A-Za-z0-9_.-]{1,4096}",token) is not None, "token")
         repo,rid,base,fork,files,sha=validated_scope(ns,scope)
+        need(repo != "altsun/phi-calculator", "phi_live_disabled")
         self._token=token
         self._scope=(repo,base,files,sha)
 
@@ -129,14 +130,15 @@ class HttpsGet:
 
 def validated_scope(ns,scope):
     repo=scope.get("repository") if type(scope) is dict else None
-    need(type(repo) is str and repo in ("altsun/forklens","altsun/manga-reader","altsun/relationships","altsun/dependency-updater"),
+    need(type(repo) is str and repo in ("altsun/forklens","altsun/manga-reader","altsun/relationships","altsun/dependency-updater","altsun/phi-calculator"),
          "scope")
     rid,base,fork,files=ns["REPOS"][repo]
     need(set(scope)=={"repository","repository_id","owner_id","ref","sha","event"}
          and type(scope["repository_id"]) is int and scope["repository_id"]==rid
          and type(scope["owner_id"]) is int and scope["owner_id"]==ns["OWNER_ID"]
          and scope["ref"]=="refs/heads/"+base and ns["oid"](scope["sha"])
-         and scope["event"] in ("schedule","workflow_dispatch"), "scope")
+         and scope["event"] in ("schedule","workflow_dispatch")
+         and (repo != "altsun/phi-calculator" or scope["event"] == "workflow_dispatch"), "scope")
     return repo,rid,base,fork,files,scope["sha"]
 
 
@@ -145,6 +147,7 @@ class BoundedReads:
     def __init__(self, ns, scope, exchange, *, synthetic=False, clock=time.monotonic):
         repo,rid,base,fork,files,sha=validated_scope(ns,scope)
         need(type(synthetic) is bool,"scope")
+        need(repo != "altsun/phi-calculator" or synthetic, "phi_live_disabled")
         self.ns,self.repo,self.base,self.files,self.sha=ns,repo,base,files,scope["sha"]
         self.rid,self.fork,self.exchange,self.synthetic=rid,fork,exchange,synthetic
         self.clock,self.started=clock,clock()

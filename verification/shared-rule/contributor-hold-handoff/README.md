@@ -72,3 +72,71 @@ timestamps, complete pagination, actual message delivery, current permission
 or safe external writes. A future implementing automation would require its
 own risk assessment, durable idempotent receipts, concurrency and integration
 controls, and explicit owner scope; no such implementation is included.
+
+## Independent UTC boundaries for #263
+
+The relative time table uses the model's `WEEK`. At base
+`f2bdf1d7433d11572a61dfb32f70684d835f1b1a`, moving that constant by
+one second in either direction still gave exit 0. Four additional checks
+use literal UTC seconds and the existing `check` function, including under
+`-O`. They leave the JSON counters above unchanged.
+
+All three initial anchors are at second 0. The reminder is due at 604800
+and posted at 604817. Grace ends at 1209617. Changing only the end of
+grace exercises the last two checks even when the first two pass.
+
+| Disposable copy | Exit in each mode | First failed check |
+| --- | ---: | --- |
+| Unchanged | 0 | None |
+| Week one second short | 1 | one second before reminder |
+| Week one second long | 1 | reminder due |
+| Grace alone one second short | 1 | one second left in grace |
+| Grace alone one second long | 1 | grace complete |
+| Grace from the due time | 1 | one second left in grace |
+
+Replayed on Linux CPython 3.12.3. From the repository root, record
+`git rev-parse HEAD` and run the block with `python -I -B -` on standard
+input. It pins the tested checker by SHA-256, uses the existing canonical
+section check and writes only temporary copies. Every mutation must fail
+with the specified message. These are synthetic cases only.
+
+```python
+from hashlib import sha256
+from pathlib import Path
+from subprocess import run
+from sys import executable
+from tempfile import TemporaryDirectory
+
+model = Path("verification/shared-rule/contributor-hold-handoff/check.py")
+rule = Path("catalog/rules/core/verification.md")
+data = model.read_bytes()
+if sha256(data).hexdigest() != "5400c1c9730428a943fd25151c303dd271e2395a909b32bb7656d34a0095af66":
+    raise SystemExit("Expected the tested checker with LF line endings")
+text = data.decode("utf-8")
+week = "WEEK = 7 * 24 * 60 * 60"
+end = "now < grace_anchor + week"
+start = 'grace_anchor = anchor if mutant == "grace-from-hold" else when'
+for old, new, error in [
+    (week, week, None),
+    (week, "WEEK = 604799", "one second before reminder"),
+    (week, "WEEK = 604801", "reminder due"),
+    (end, end + " - 1", "one second left in grace"),
+    (end, end + " + 1", "grace complete"),
+    (start, start.replace("else when", "else anchor + WEEK"), "one second left in grace"),
+]:
+    if text.count(old) != 1:
+        raise SystemExit(f"Expected one occurrence of {old}")
+    with TemporaryDirectory() as tmp:
+        copy, policy = Path(tmp) / model, Path(tmp) / rule
+        for path in (copy, policy):
+            path.parent.mkdir(parents=True)
+        policy.write_bytes(rule.read_bytes())
+        copy.write_bytes(text.replace(old, new).encode("utf-8"))
+        for mode in ("-IB", "-IBO"):
+            r = run([executable, mode, str(copy)], capture_output=True, text=True)
+            print(mode, "baseline" if error is None else new, r.returncode, error)
+            if r.returncode != int(error is not None) or (
+                error and r.stderr.splitlines()[-1:] != [f"AssertionError: {error}"]
+            ):
+                raise SystemExit(r.stderr or "Unexpected exit")
+```

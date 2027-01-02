@@ -23,5 +23,9 @@ def test_relationships_closed_width():
         assert not result.stderr
         got = json.loads(result.stdout)
         assert got.pop("elapsed_seconds") >= 0
-        assert got.pop("source_sha256") == evidence["source_sha256"]
+        # Historical 50-row receipt is preserved. The new REL-only terminal
+        # witness changes the exact source hash, not the old bounded outcomes.
+        assert got.pop("source_sha256") == (
+            "373c8089edccf328f0a00bb0037635fcfca59d629c1b5f4da92007c95b2a80c9"
+        )
         assert got == evidence["result"]

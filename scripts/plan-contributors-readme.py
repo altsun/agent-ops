@@ -15,7 +15,7 @@ SOURCE_SHA = "a36d264a58cfb8f33610bed376a641c63ffcecb1789e3692036e12f7f6b16799"
 SOURCE_BLOB = "86653ca430f0d792d247169bb8cb61863900aadd"
 INPUT_LIMIT = 8 * 1024 * 1024
 READ_LIMIT = 180
-ALLOWED = frozenset(("altsun/forklens", "altsun/manga-reader", "altsun/relationships", "altsun/dependency-updater"))
+ALLOWED = frozenset(("altsun/forklens", "altsun/manga-reader", "altsun/relationships", "altsun/dependency-updater", "altsun/phi-calculator"))
 PURE = frozenset(("need", "integer", "oid", "blob", "exact_json", "pages", "census", "render",
                   "acknowledged", "prior_generated", "update", "tree_blobs", "readme", "current",
                   "file_identity", "check_open_paths"))
@@ -158,7 +158,9 @@ def plan(value, ns):
          and type(repo) is str and repo in ALLOWED, "planner_scope")
     identity, base, fork, files = ns["REPOS"][repo]
     sha = value["sha"]
-    need(value["event"] in ("schedule", "workflow_dispatch") and value["ref"] == "refs/heads/"+base
+    need(value["event"] in ("schedule", "workflow_dispatch")
+         and (repo != "altsun/phi-calculator" or value["event"] == "workflow_dispatch")
+         and value["ref"] == "refs/heads/"+base
          and ns["oid"](sha), "caller_scope")
     api = FixtureReads(value["reads"], repo)
     return plan_from_reader(ns, repo, identity, base, fork, files, sha, api)

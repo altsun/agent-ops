@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "repository": "altsun/dependency-updater",
+  "base_branch": "main",
+  "enforcement_mode": "WORKFLOW_READY",
+  "gate_check_name": "agent-ops / quality-gate",
+  "required_workflows": [
+    {
+      "id": "dependency-updater-verify",
+      "workflow_id": 366138530,
+      "name": "Deploy to GitHub Pages",
+      "path": ".github/workflows/pages.yml",
+      "file_sha256": "ebbadb1580e209511bb4bb42d7d6f142644a36c40fdb2e1776f853952ae6d578",
+      "required_jobs": ["verify"]
+    }
+  ],
+  "required_review": {
+    "enabled": true,
+    "allowed_associations": ["OWNER", "MEMBER", "COLLABORATOR"],
+    "allow_same_account_reviewer": true
+  },
+  "advisory_workflows": [
+    {"workflow_id": 475556784, "name": "Scoped source secret report (advisory)", "path": ".github/workflows/secret-scan.yml"}
+  ],
+  "local_profile": {
+    "path": ".github/merge-gate/profile.v1.json",
+    "required": true
+  }
+}

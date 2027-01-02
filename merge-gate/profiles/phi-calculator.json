@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "repository": "altsun/phi-calculator",
+  "base_branch": "main",
+  "enforcement_mode": "WORKFLOW_READY",
+  "gate_check_name": "agent-ops / quality-gate",
+  "required_workflows": [
+    {
+      "id": "phi-editor",
+      "workflow_id": 458859923,
+      "name": "Phi editor checks",
+      "path": ".github/workflows/editor-checks.yml",
+      "file_sha256": "afe2b4e952d6106207f3182c51c826f0960073d00684ecce1094e7449e8eb956",
+      "required_jobs": ["editor"]
+    },
+    {
+      "id": "phi-lean",
+      "workflow_id": 456792067,
+      "name": "Lean fraction verification",
+      "path": ".github/workflows/lean-fractions.yml",
+      "file_sha256": "eea8d989a028d1b333e236cdb23ce971137442400371932f5692678e39966972",
+      "required_jobs": ["verify"]
+    }
+  ],
+  "required_review": {
+    "enabled": true,
+    "allowed_associations": ["OWNER", "MEMBER", "COLLABORATOR"],
+    "allow_same_account_reviewer": true
+  },
+  "advisory_workflows": [
+    {"workflow_id": 458872274, "name": "Semgrep browser JavaScript (advisory)", "path": ".github/workflows/static-js-security.yml"}
+  ],
+  "local_profile": {
+    "path": ".github/merge-gate/profile.v1.json",
+    "required": true
+  }
+}

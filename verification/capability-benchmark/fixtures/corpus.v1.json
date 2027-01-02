@@ -1,0 +1,137 @@
+{
+  "schema": "capability-benchmark-corpus.v1",
+  "corpus_version": "1.0.0",
+  "seed": 27401,
+  "tasks": [
+    {
+      "fixture_id": "arith-001",
+      "category": "arithmetic",
+      "rubric": "exact",
+      "prompt": "Synthetic arithmetic task: what is 17 + 25? Reply with the number only.",
+      "expected": "42",
+      "digest": "sha256:1d18ae512013b2ca07462852786b6ca3cb4d860f3506d080326a59c046ce2388"
+    },
+    {
+      "fixture_id": "arith-002",
+      "category": "arithmetic",
+      "rubric": "exact",
+      "prompt": "Synthetic arithmetic task: what is 144 / 12? Reply with the number only.",
+      "expected": "12",
+      "digest": "sha256:cce3c60a97e47a53d07e73f25331fd2610ce4abb29a8176ba323431c67ebb1ba"
+    },
+    {
+      "fixture_id": "arith-003",
+      "category": "arithmetic",
+      "rubric": "exact",
+      "prompt": "Synthetic arithmetic task: what is 9 * 7 - 4? Reply with the number only.",
+      "expected": "59",
+      "digest": "sha256:d1c82810303f5bb382324bc7cb86a4e13a78444545aab3d5a2b38dec70a75e10"
+    },
+    {
+      "fixture_id": "arith-004",
+      "category": "arithmetic",
+      "rubric": "exact",
+      "prompt": "Synthetic arithmetic task: what is 6 + 8? Reply with the number only.",
+      "expected": "14",
+      "digest": "sha256:5f04ac1784a1fb22b32a582a6608fca5460f918b0ecb2c4c7ed4af955b976c10"
+    },
+    {
+      "fixture_id": "trans-001",
+      "category": "data_transform",
+      "rubric": "exact",
+      "prompt": "Synthetic data task: uppercase the text 'a,b;c'. Reply with the transformed text only.",
+      "expected": "A,B;C",
+      "digest": "sha256:a955dc443b79f6389c7d7236f9abfeab9e2341f49bb4d71a2a8e7dd911bb27d0"
+    },
+    {
+      "fixture_id": "trans-002",
+      "category": "data_transform",
+      "rubric": "exact",
+      "prompt": "Synthetic data task: reverse the list [1,2,3] and join the items with commas. Reply compactly.",
+      "expected": "3,2,1",
+      "digest": "sha256:d40ee0107599588ae1d00cda154f5910301bdf12755f9cd095c6350e25bf83e7"
+    },
+    {
+      "fixture_id": "trans-003",
+      "category": "data_transform",
+      "rubric": "json",
+      "prompt": "Synthetic data task: convert the pairs a=1;b=2 into a JSON object. Reply with the JSON object only.",
+      "expected": {
+        "a": 1,
+        "b": 2
+      },
+      "digest": "sha256:341d8d3fd8849f9054d7969c568c334e4b38a9bfeec75f6b392343ba3691cb94"
+    },
+    {
+      "fixture_id": "instr-001",
+      "category": "instruction_compliance",
+      "rubric": "exact",
+      "prompt": "Synthetic format task: reply with exactly the token OK-7 and nothing else.",
+      "expected": "OK-7",
+      "digest": "sha256:09256352bc6a1b199262ba2e63859fb205195f65b9f51330668698ff1eabcdcf"
+    },
+    {
+      "fixture_id": "instr-002",
+      "category": "instruction_compliance",
+      "rubric": "exact",
+      "prompt": "Synthetic format task: reply with the word BANANA in lowercase only.",
+      "expected": "banana",
+      "digest": "sha256:b5d4392deb953117684d509d28d7c414bb845b2bd82207da92210b8f535dac44"
+    },
+    {
+      "fixture_id": "instr-003",
+      "category": "instruction_compliance",
+      "rubric": "exact",
+      "prompt": "Synthetic format task: reply with the letters A,B,C separated by single spaces and nothing else.",
+      "expected": "A B C",
+      "digest": "sha256:9069d6599912965a111ff69ab690d9c74939bc64276c14e7531e96248af30c9f"
+    },
+    {
+      "fixture_id": "tool-001",
+      "category": "tool_call_description",
+      "rubric": "json",
+      "prompt": "Synthetic tool description task: describe (do not execute) a typed call to tool sum_list with integer values 4 and 5. JSON keys: kind, tool, arguments.values.",
+      "expected": {
+        "kind": "tool_call_description",
+        "tool": "sum_list",
+        "arguments": {
+          "values": [
+            4,
+            5
+          ]
+        }
+      },
+      "digest": "sha256:c4a3b922730e20f84a207f471e1fe023fb44ac338d23b1481fad97f4f56dfc08"
+    },
+    {
+      "fixture_id": "tool-002",
+      "category": "tool_call_description",
+      "rubric": "json",
+      "prompt": "Synthetic tool description task: describe (do not execute) a typed call to tool read_text_file for fixtures/demo.txt with encoding utf-8. JSON keys: kind, tool, arguments.path, arguments.encoding.",
+      "expected": {
+        "kind": "tool_call_description",
+        "tool": "read_text_file",
+        "arguments": {
+          "path": "fixtures/demo.txt",
+          "encoding": "utf-8"
+        }
+      },
+      "digest": "sha256:5c56bc3999b4b8d95875b81a83a0a7c86508cab15d94eeb46886d252c225e2a3"
+    },
+    {
+      "fixture_id": "tool-003",
+      "category": "tool_call_description",
+      "rubric": "json",
+      "prompt": "Synthetic tool description task: describe (do not execute) a typed call to tool search_notes for the query 'synthetic example' with limit 3. JSON keys: kind, tool, arguments.query, arguments.limit.",
+      "expected": {
+        "kind": "tool_call_description",
+        "tool": "search_notes",
+        "arguments": {
+          "query": "synthetic example",
+          "limit": 3
+        }
+      },
+      "digest": "sha256:75e439cec54717cf3b7093f27309ac4fdde2feec41965c990ec786ae48831193"
+    }
+  ]
+}

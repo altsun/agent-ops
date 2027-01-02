@@ -1,0 +1,9 @@
+{
+  "fixtures": {
+    "verification/capability-benchmark/benchmark.py": {"synthetic": true},
+    "verification/capability-benchmark/check.py": {"synthetic": true},
+    "verification/capability-benchmark/fixtures/corpus.v1.json": {"synthetic": true},
+    "verification/capability-benchmark/fixtures/responses.v1.json": {"synthetic": true},
+    "tests/test_capability_benchmark.py": {"synthetic": true}
+  }
+}

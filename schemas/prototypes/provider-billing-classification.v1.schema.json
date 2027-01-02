@@ -1,0 +1,308 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Provider billing classification v1 synthetic offline input (not a runtime wire contract)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "mode",
+    "policy_revision",
+    "as_of",
+    "context",
+    "evidence",
+    "trusted_review_digests",
+    "availability_observation"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "mode": {
+      "const": "SYNTHETIC_OFFLINE"
+    },
+    "policy_revision": {
+      "const": "provider-billing-v1"
+    },
+    "as_of": {
+      "$ref": "#/definitions/utc_second"
+    },
+    "context": {
+      "$ref": "#/definitions/context"
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/evidence"
+      },
+      "maxItems": 8
+    },
+    "trusted_review_digests": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/digest"
+      },
+      "maxItems": 8,
+      "uniqueItems": true
+    },
+    "availability_observation": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/observation"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "definitions": {
+    "synthetic_ref": {
+      "type": "string",
+      "pattern": "^syn-[a-z0-9][a-z0-9._-]{0,47}$",
+      "maxLength": 52,
+      "not": {
+        "pattern": "[^a-z0-9._-]"
+      }
+    },
+    "utc_second": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 253402300799
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$",
+      "maxLength": 64
+    },
+    "context": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "provider",
+        "model",
+        "credential_ref",
+        "project_ref",
+        "generation",
+        "account_ref",
+        "endpoint_ref"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "LOCAL",
+            "REMOTE"
+          ]
+        },
+        "provider": {
+          "$ref": "#/definitions/synthetic_ref"
+        },
+        "model": {
+          "$ref": "#/definitions/synthetic_ref"
+        },
+        "credential_ref": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/synthetic_ref"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "project_ref": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/synthetic_ref"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "generation": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "account_ref": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/synthetic_ref"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "endpoint_ref": {
+          "$ref": "#/definitions/synthetic_ref"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "LOCAL"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "credential_ref": {
+                "type": "null"
+              },
+              "project_ref": {
+                "type": "null"
+              },
+              "account_ref": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "credential_ref": {
+                "$ref": "#/definitions/synthetic_ref"
+              },
+              "project_ref": {
+                "$ref": "#/definitions/synthetic_ref"
+              },
+              "account_ref": {
+                "$ref": "#/definitions/synthetic_ref"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "evidence_ref",
+        "context",
+        "claim",
+        "source",
+        "review_status",
+        "policy_revision",
+        "reviewed_at",
+        "valid_from",
+        "expires_at"
+      ],
+      "properties": {
+        "evidence_ref": {
+          "$ref": "#/definitions/synthetic_ref"
+        },
+        "context": {
+          "$ref": "#/definitions/context"
+        },
+        "claim": {
+          "enum": [
+            "LOCAL",
+            "FREE_TIER",
+            "PROMOTIONAL_CREDIT",
+            "PAID",
+            "UNKNOWN"
+          ]
+        },
+        "source": {
+          "enum": [
+            "LOCAL_EXECUTION_REVIEW",
+            "PROVIDER_FREE_TIER_APPLICABILITY_REVIEW",
+            "PROVIDER_PROMOTIONAL_CREDIT_APPLICABILITY_REVIEW",
+            "PROVIDER_METERED_BILLING_APPLICABILITY_REVIEW",
+            "INCONCLUSIVE"
+          ]
+        },
+        "review_status": {
+          "enum": [
+            "VERIFIED",
+            "UNVERIFIED"
+          ]
+        },
+        "policy_revision": {
+          "type": "string",
+          "pattern": "^provider-billing-v[1-9][0-9]{0,3}$",
+          "maxLength": 24,
+          "not": {
+            "pattern": "[^a-z0-9-]"
+          }
+        },
+        "reviewed_at": {
+          "$ref": "#/definitions/utc_second"
+        },
+        "valid_from": {
+          "$ref": "#/definitions/utc_second"
+        },
+        "expires_at": {
+          "$ref": "#/definitions/utc_second"
+        }
+      }
+    },
+    "observation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "context",
+        "observed_at",
+        "kind",
+        "http_status"
+      ],
+      "properties": {
+        "context": {
+          "$ref": "#/definitions/context"
+        },
+        "observed_at": {
+          "$ref": "#/definitions/utc_second"
+        },
+        "kind": {
+          "enum": [
+            "HTTP_RESPONSE",
+            "TIMEOUT"
+          ]
+        },
+        "http_status": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 599
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "TIMEOUT"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "http_status": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "http_status": {
+                "type": "integer",
+                "minimum": 100,
+                "maximum": 599
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

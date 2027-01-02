@@ -1,0 +1,331 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Synthetic cost-preview test vector v1, not runtime input or authority",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "mode",
+    "evaluation_tick",
+    "snapshot"
+  ],
+  "properties": {
+    "mode": {
+      "const": "SYNTHETIC_COST_TEST_VECTOR"
+    },
+    "evaluation_tick": {
+      "$ref": "#/definitions/utc"
+    },
+    "snapshot": {
+      "$ref": "#/definitions/snapshot"
+    }
+  },
+  "definitions": {
+    "utc": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 253402300799
+    },
+    "day": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2932896
+    },
+    "count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000000
+    },
+    "positive_count": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000000
+    },
+    "amount": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "synthetic_ref": {
+      "type": "string",
+      "pattern": "^syn-[a-z0-9][a-z0-9._-]{0,47}$",
+      "maxLength": 52,
+      "not": {
+        "pattern": "[^a-z0-9._-]"
+      }
+    },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "task_ref",
+        "context",
+        "policy_revision"
+      ],
+      "properties": {
+        "task_ref": {
+          "$ref": "#/definitions/synthetic_ref"
+        },
+        "context": {
+          "$ref": "urn:agentops:prototype:billing-classification:v1#/definitions/context"
+        },
+        "policy_revision": {
+          "type": "string",
+          "pattern": "^provider-cost-v[1-9][0-9]{0,3}$",
+          "maxLength": 22,
+          "not": {
+            "pattern": "[^a-z0-9-]"
+          }
+        }
+      }
+    },
+    "allowance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scope",
+        "billing_class",
+        "day",
+        "valid_from",
+        "expires_at",
+        "max_count",
+        "max_microunits"
+      ],
+      "properties": {
+        "scope": {
+          "$ref": "#/definitions/scope"
+        },
+        "billing_class": {
+          "enum": [
+            "PROMOTIONAL_CREDIT",
+            "PAID"
+          ]
+        },
+        "day": {
+          "$ref": "#/definitions/day"
+        },
+        "valid_from": {
+          "$ref": "#/definitions/utc"
+        },
+        "expires_at": {
+          "$ref": "#/definitions/utc"
+        },
+        "max_count": {
+          "$ref": "#/definitions/count"
+        },
+        "max_microunits": {
+          "$ref": "#/definitions/amount"
+        }
+      }
+    },
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scope",
+        "request_ref",
+        "expected_ledger_revision",
+        "count",
+        "estimated_microunits"
+      ],
+      "properties": {
+        "scope": {
+          "$ref": "#/definitions/scope"
+        },
+        "request_ref": {
+          "$ref": "#/definitions/synthetic_ref"
+        },
+        "expected_ledger_revision": {
+          "$ref": "#/definitions/synthetic_ref"
+        },
+        "count": {
+          "$ref": "#/definitions/positive_count"
+        },
+        "estimated_microunits": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/amount"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scope",
+        "mode",
+        "valid_from",
+        "expires_at",
+        "max_count",
+        "max_microunits",
+        "simulated_allowance"
+      ],
+      "properties": {
+        "scope": {
+          "$ref": "#/definitions/scope"
+        },
+        "mode": {
+          "enum": [
+            "FREE_ONLY",
+            "METERED_PREVIEW"
+          ]
+        },
+        "valid_from": {
+          "$ref": "#/definitions/utc"
+        },
+        "expires_at": {
+          "$ref": "#/definitions/utc"
+        },
+        "max_count": {
+          "$ref": "#/definitions/count"
+        },
+        "max_microunits": {
+          "$ref": "#/definitions/amount"
+        },
+        "simulated_allowance": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/allowance"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "row": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "request_ref",
+        "count",
+        "state",
+        "estimated_microunits",
+        "observed_microunits"
+      ],
+      "properties": {
+        "request_ref": {
+          "$ref": "#/definitions/synthetic_ref"
+        },
+        "count": {
+          "$ref": "#/definitions/positive_count"
+        },
+        "state": {
+          "enum": [
+            "OBSERVED",
+            "PENDING_ESTIMATE",
+            "AMBIGUOUS"
+          ]
+        },
+        "estimated_microunits": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/amount"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "observed_microunits": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/amount"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "ledger": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scope",
+        "revision",
+        "day",
+        "status",
+        "entries"
+      ],
+      "properties": {
+        "scope": {
+          "$ref": "#/definitions/scope"
+        },
+        "revision": {
+          "$ref": "#/definitions/synthetic_ref"
+        },
+        "day": {
+          "$ref": "#/definitions/day"
+        },
+        "status": {
+          "enum": [
+            "COMPLETE",
+            "UNAVAILABLE",
+            "AMBIGUOUS"
+          ]
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/row"
+          },
+          "maxItems": 8
+        }
+      }
+    },
+    "snapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "mode",
+        "request",
+        "policy",
+        "ledger",
+        "classification_snapshot",
+        "original_receipt",
+        "latest_observation"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "mode": {
+          "const": "SYNTHETIC_COST_PREVIEW"
+        },
+        "request": {
+          "$ref": "#/definitions/request"
+        },
+        "policy": {
+          "$ref": "#/definitions/policy"
+        },
+        "ledger": {
+          "$ref": "#/definitions/ledger"
+        },
+        "classification_snapshot": {
+          "$ref": "urn:agentops:prototype:billing-classification:v1"
+        },
+        "original_receipt": {
+          "$ref": "urn:agentops:prototype:billing-classification-receipt:v1"
+        },
+        "latest_observation": {
+          "anyOf": [
+            {
+              "$ref": "urn:agentops:prototype:billing-classification:v1#/definitions/observation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

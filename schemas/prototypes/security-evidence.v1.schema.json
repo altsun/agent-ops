@@ -1,0 +1,876 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Inactive synthetic security evidence receipt and report v1",
+  "oneOf": [
+    {
+      "$ref": "#/definitions/receipt"
+    },
+    {
+      "$ref": "#/definitions/report"
+    },
+    {
+      "$ref": "#/definitions/comparison"
+    }
+  ],
+  "definitions": {
+    "receipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "mode",
+        "header",
+        "measurement",
+        "payload"
+      ],
+      "properties": {
+        "schema": {
+          "const": "synthetic-security-evidence.v1"
+        },
+        "mode": {
+          "const": "SYNTHETIC_ONLY"
+        },
+        "header": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "repository",
+            "binding",
+            "scope",
+            "inventory_sha256",
+            "policy_sha256",
+            "scanner",
+            "scanner_version",
+            "tool_sha256",
+            "rules_sha256",
+            "run",
+            "attempt",
+            "format"
+          ],
+          "properties": {
+            "repository": {
+              "const": "fixture/only"
+            },
+            "binding": {
+              "$ref": "#/definitions/shared1"
+            },
+            "scope": {
+              "const": "fixture-source"
+            },
+            "inventory_sha256": {
+              "const": "3333333333333333333333333333333333333333333333333333333333333333"
+            },
+            "policy_sha256": {
+              "const": "4444444444444444444444444444444444444444444444444444444444444444"
+            },
+            "scanner": {
+              "enum": [
+                "semgrep-ce",
+                "codeql"
+              ]
+            },
+            "scanner_version": {
+              "enum": [
+                "fixture-1",
+                "fixture-2"
+              ]
+            },
+            "tool_sha256": {
+              "$ref": "#/definitions/shared3"
+            },
+            "rules_sha256": {
+              "$ref": "#/definitions/shared4"
+            },
+            "run": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 999
+            },
+            "attempt": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9
+            },
+            "format": {
+              "enum": [
+                "JSON",
+                "SARIF"
+              ]
+            }
+          }
+        },
+        "measurement": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "state",
+            "start",
+            "end",
+            "database_at",
+            "inventory_complete",
+            "exception_refs",
+            "rules_at"
+          ],
+          "properties": {
+            "state": {
+              "enum": [
+                "COMPLETE",
+                "INCOMPLETE",
+                "ERROR",
+                "TIMEOUT",
+                "SKIPPED"
+              ]
+            },
+            "start": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000
+            },
+            "end": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000
+            },
+            "database_at": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000
+            },
+            "inventory_complete": {
+              "type": "boolean"
+            },
+            "exception_refs": {
+              "type": "array",
+              "items": {
+                "const": "fixture-exception-unverified"
+              },
+              "maxItems": 1
+            },
+            "rules_at": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000
+            }
+          }
+        },
+        "payload": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "results"
+              ],
+              "properties": {
+                "results": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "rule",
+                      "path",
+                      "line",
+                      "severity",
+                      "exception"
+                    ],
+                    "properties": {
+                      "rule": {
+                        "enum": [
+                          "fixture-rule-a",
+                          "fixture-rule-b"
+                        ]
+                      },
+                      "path": {
+                        "enum": [
+                          "fixture-a.py",
+                          "fixture-b.py"
+                        ]
+                      },
+                      "line": {
+                        "enum": [
+                          7,
+                          8
+                        ]
+                      },
+                      "severity": {
+                        "enum": [
+                          "LOW",
+                          "MEDIUM",
+                          "HIGH",
+                          "CRITICAL",
+                          "UNKNOWN"
+                        ]
+                      },
+                      "exception": {
+                        "enum": [
+                          null,
+                          "fixture-exception-unverified"
+                        ]
+                      }
+                    }
+                  },
+                  "maxItems": 32
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "version",
+                "runs"
+              ],
+              "properties": {
+                "version": {
+                  "const": "2.1.0"
+                },
+                "runs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "tool",
+                      "results"
+                    ],
+                    "properties": {
+                      "tool": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "driver"
+                        ],
+                        "properties": {
+                          "driver": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "name",
+                              "version"
+                            ],
+                            "properties": {
+                              "name": {
+                                "enum": [
+                                  "semgrep-ce",
+                                  "codeql"
+                                ]
+                              },
+                              "version": {
+                                "enum": [
+                                  "fixture-1",
+                                  "fixture-2"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "results": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "ruleId",
+                            "level",
+                            "message",
+                            "locations",
+                            "properties"
+                          ],
+                          "properties": {
+                            "ruleId": {
+                              "enum": [
+                                "fixture-rule-a",
+                                "fixture-rule-b"
+                              ]
+                            },
+                            "level": {
+                              "enum": [
+                                "note",
+                                "warning",
+                                "error",
+                                "none"
+                              ]
+                            },
+                            "message": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "text"
+                              ],
+                              "properties": {
+                                "text": {
+                                  "type": "string",
+                                  "maxLength": 1024
+                                }
+                              }
+                            },
+                            "locations": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                  "physicalLocation"
+                                ],
+                                "properties": {
+                                  "physicalLocation": {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "required": [
+                                      "artifactLocation",
+                                      "region"
+                                    ],
+                                    "properties": {
+                                      "artifactLocation": {
+                                        "type": "object",
+                                        "additionalProperties": false,
+                                        "required": [
+                                          "uri"
+                                        ],
+                                        "properties": {
+                                          "uri": {
+                                            "enum": [
+                                              "fixture-a.py",
+                                              "fixture-b.py"
+                                            ]
+                                          }
+                                        }
+                                      },
+                                      "region": {
+                                        "type": "object",
+                                        "additionalProperties": false,
+                                        "required": [
+                                          "startLine"
+                                        ],
+                                        "properties": {
+                                          "startLine": {
+                                            "enum": [
+                                              7,
+                                              8
+                                            ]
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              "maxItems": 1,
+                              "minItems": 1
+                            },
+                            "properties": {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "required": [
+                                "severity",
+                                "exception"
+                              ],
+                              "properties": {
+                                "severity": {
+                                  "enum": [
+                                    "LOW",
+                                    "MEDIUM",
+                                    "HIGH",
+                                    "CRITICAL",
+                                    "UNKNOWN"
+                                  ]
+                                },
+                                "exception": {
+                                  "enum": [
+                                    null,
+                                    "fixture-exception-unverified"
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        "maxItems": 32
+                      }
+                    }
+                  },
+                  "maxItems": 1,
+                  "minItems": 1
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "report": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "mode",
+        "authority",
+        "actual_verification",
+        "revision",
+        "coverage",
+        "finding_status",
+        "findings",
+        "receipts"
+      ],
+      "properties": {
+        "schema": {
+          "const": "synthetic-security-evidence.v1"
+        },
+        "mode": {
+          "const": "SYNTHETIC_ONLY"
+        },
+        "authority": {
+          "const": false
+        },
+        "actual_verification": {
+          "const": "NOT_RUN"
+        },
+        "revision": {
+          "enum": [
+            null,
+            "old",
+            "new"
+          ]
+        },
+        "coverage": {
+          "enum": [
+            "COMPLETE_SYNTHETIC",
+            "UNKNOWN"
+          ]
+        },
+        "finding_status": {
+          "enum": [
+            "UNKNOWN",
+            "FINDINGS",
+            "NO_KNOWN_FIXTURE_FINDINGS"
+          ]
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "fingerprint",
+              "identity",
+              "severity_conflict",
+              "provenance"
+            ],
+            "properties": {
+              "fingerprint": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$",
+                "minLength": 64,
+                "maxLength": 64
+              },
+              "identity": {
+                "enum": [
+                  "fixture-shared",
+                  "fixture-distinct",
+                  "fixture-other"
+                ]
+              },
+              "severity_conflict": {
+                "type": "boolean"
+              },
+              "provenance": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "scanner",
+                    "format",
+                    "run",
+                    "attempt",
+                    "artifact_sha256",
+                    "rule",
+                    "path",
+                    "line",
+                    "severity",
+                    "exception"
+                  ],
+                  "properties": {
+                    "scanner": {
+                      "enum": [
+                        "semgrep-ce",
+                        "codeql"
+                      ]
+                    },
+                    "format": {
+                      "enum": [
+                        "JSON",
+                        "SARIF"
+                      ]
+                    },
+                    "run": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 999
+                    },
+                    "attempt": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9
+                    },
+                    "artifact_sha256": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$",
+                      "minLength": 64,
+                      "maxLength": 64
+                    },
+                    "rule": {
+                      "enum": [
+                        "fixture-rule-a",
+                        "fixture-rule-b"
+                      ]
+                    },
+                    "path": {
+                      "enum": [
+                        "fixture-a.py",
+                        "fixture-b.py"
+                      ]
+                    },
+                    "line": {
+                      "enum": [
+                        7,
+                        8
+                      ]
+                    },
+                    "severity": {
+                      "enum": [
+                        "LOW",
+                        "MEDIUM",
+                        "HIGH",
+                        "CRITICAL",
+                        "UNKNOWN"
+                      ]
+                    },
+                    "exception": {
+                      "enum": [
+                        null,
+                        "fixture-exception-unverified"
+                      ]
+                    }
+                  }
+                },
+                "maxItems": 64,
+                "minItems": 1,
+                "uniqueItems": true
+              }
+            }
+          },
+          "maxItems": 3
+        },
+        "receipts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "repository",
+              "binding",
+              "scope",
+              "inventory_sha256",
+              "policy_sha256",
+              "scanner",
+              "scanner_version",
+              "tool_sha256",
+              "rules_sha256",
+              "run",
+              "attempt",
+              "format",
+              "slot",
+              "artifact_sha256",
+              "state",
+              "start",
+              "end",
+              "database_at",
+              "coverage",
+              "exception_refs",
+              "rules_at"
+            ],
+            "properties": {
+              "repository": {
+                "const": "fixture/only"
+              },
+              "binding": {
+                "$ref": "#/definitions/shared1"
+              },
+              "scope": {
+                "const": "fixture-source"
+              },
+              "inventory_sha256": {
+                "const": "3333333333333333333333333333333333333333333333333333333333333333"
+              },
+              "policy_sha256": {
+                "const": "4444444444444444444444444444444444444444444444444444444444444444"
+              },
+              "scanner": {
+                "enum": [
+                  "semgrep-ce",
+                  "codeql"
+                ]
+              },
+              "scanner_version": {
+                "enum": [
+                  "fixture-1",
+                  "fixture-2"
+                ]
+              },
+              "tool_sha256": {
+                "$ref": "#/definitions/shared3"
+              },
+              "rules_sha256": {
+                "$ref": "#/definitions/shared4"
+              },
+              "run": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 999
+              },
+              "attempt": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9
+              },
+              "format": {
+                "enum": [
+                  "JSON",
+                  "SARIF"
+                ]
+              },
+              "slot": {
+                "type": "array",
+                "items": [
+                  {
+                    "enum": [
+                      "semgrep-ce",
+                      "codeql"
+                    ]
+                  },
+                  {
+                    "enum": [
+                      "JSON",
+                      "SARIF"
+                    ]
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 999
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9
+                  }
+                ],
+                "minItems": 4,
+                "maxItems": 4,
+                "additionalItems": false
+              },
+              "artifact_sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$",
+                "minLength": 64,
+                "maxLength": 64
+              },
+              "state": {
+                "enum": [
+                  "COMPLETE",
+                  "INCOMPLETE",
+                  "ERROR",
+                  "TIMEOUT",
+                  "SKIPPED"
+                ]
+              },
+              "start": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "end": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "database_at": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "coverage": {
+                "enum": [
+                  "COMPLETE_SYNTHETIC",
+                  "UNKNOWN"
+                ]
+              },
+              "exception_refs": {
+                "type": "array",
+                "items": {
+                  "const": "fixture-exception-unverified"
+                },
+                "maxItems": 1
+              },
+              "rules_at": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              }
+            }
+          },
+          "maxItems": 2
+        }
+      }
+    },
+    "comparison": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "mode",
+        "authority",
+        "actual_verification",
+        "previous",
+        "current",
+        "existing_debt",
+        "new_findings",
+        "previous_unknown",
+        "not_observed_current",
+        "current_unknown"
+      ],
+      "properties": {
+        "schema": {
+          "const": "synthetic-security-evidence.v1"
+        },
+        "mode": {
+          "const": "SYNTHETIC_ONLY"
+        },
+        "authority": {
+          "const": false
+        },
+        "actual_verification": {
+          "const": "NOT_RUN"
+        },
+        "previous": {
+          "$ref": "#/definitions/report"
+        },
+        "current": {
+          "$ref": "#/definitions/report"
+        },
+        "existing_debt": {
+          "$ref": "#/definitions/shared5"
+        },
+        "new_findings": {
+          "$ref": "#/definitions/shared5"
+        },
+        "previous_unknown": {
+          "$ref": "#/definitions/shared5"
+        },
+        "not_observed_current": {
+          "$ref": "#/definitions/shared5"
+        },
+        "current_unknown": {
+          "$ref": "#/definitions/shared5"
+        }
+      }
+    },
+    "shared1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "catalog_commit",
+        "manifest_sha256",
+        "merge_profile_sha256",
+        "registry_sha256",
+        "visibility",
+        "head",
+        "tree"
+      ],
+      "properties": {
+        "catalog_commit": {
+          "const": "379d47e6b6e3199d1ed0564f61616ea4ef243a40"
+        },
+        "manifest_sha256": {
+          "const": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        },
+        "merge_profile_sha256": {
+          "const": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        },
+        "registry_sha256": {
+          "const": "592660bc3b1395174f1e776d07a0f87727d131c23d35964bf34249824ce11c7f"
+        },
+        "visibility": {
+          "const": "PUBLIC"
+        },
+        "head": {
+          "enum": [
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "1111111111111111111111111111111111111111"
+          ]
+        },
+        "tree": {
+          "enum": [
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "2222222222222222222222222222222222222222"
+          ]
+        }
+      }
+    },
+    "shared2": {
+      "catalog_commit": {
+        "const": "379d47e6b6e3199d1ed0564f61616ea4ef243a40"
+      },
+      "manifest_sha256": {
+        "const": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      },
+      "merge_profile_sha256": {
+        "const": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      },
+      "registry_sha256": {
+        "const": "592660bc3b1395174f1e776d07a0f87727d131c23d35964bf34249824ce11c7f"
+      },
+      "visibility": {
+        "const": "PUBLIC"
+      },
+      "head": {
+        "enum": [
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "1111111111111111111111111111111111111111"
+        ]
+      },
+      "tree": {
+        "enum": [
+          "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "2222222222222222222222222222222222222222"
+        ]
+      }
+    },
+    "shared3": {
+      "enum": [
+        "5555555555555555555555555555555555555555555555555555555555555555",
+        "7777777777777777777777777777777777777777777777777777777777777777"
+      ]
+    },
+    "shared4": {
+      "enum": [
+        "6666666666666666666666666666666666666666666666666666666666666666",
+        "8888888888888888888888888888888888888888888888888888888888888888"
+      ]
+    },
+    "shared5": {
+      "type": "array",
+      "maxItems": 3,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$",
+        "minLength": 64,
+        "maxLength": 64
+      }
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "repository", "pr", "head_sha", "verdict",
+    "reviewer", "reviewer_login", "independence"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "repository": {"type": "string", "pattern": "^altsun/[A-Za-z0-9_.-]+$"},
+    "pr": {"type": "integer", "minimum": 1},
+    "head_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "verdict": {"enum": ["APPROVE", "BLOCK"]},
+    "reviewer": {"type": "string", "minLength": 1, "maxLength": 256},
+    "reviewer_login": {"type": "string", "minLength": 1, "maxLength": 128},
+    "independence": {"enum": ["independent", "separate-run"]}
+  }
+}
