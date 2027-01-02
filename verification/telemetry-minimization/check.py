@@ -49,7 +49,7 @@ SAFE_CODES = frozenset({
     "credential_rejected", "rate_limited", "transport_failure", "batch_split",
     "time_budget", "event_too_large", "invalid_event", "event_id_conflict",
     "device_mismatch", "project_unregistered", "session_source_conflict", "missing_ack",
-    "capture_failed", "capture_input_too_large", "invalid_event_conflict",
+    "capture_failed", "capture_input_too_large",
 })
 
 
@@ -136,9 +136,7 @@ def scan_sinks(box: Outbox) -> dict[str, list[str]]:
                 record("diagnostics.safe_details_json", row["safe_details_json"])
             for row in db.execute("SELECT state_json FROM collector_checkpoints"):
                 record("checkpoints.state_json", row["state_json"])
-            for row in db.execute(
-                "SELECT session_key, native_session_id, config_revision FROM local_sessions"
-            ):
+            for row in db.execute("SELECT * FROM local_sessions"):
                 record("local_sessions", dict(row))
     except sqlite3.Error:
         # The database may be deliberately unavailable while the spool is active.
