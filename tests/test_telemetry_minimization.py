@@ -54,6 +54,12 @@ def sentinel_present(value: object) -> bool:
     return any(item in text for item in SENTINELS)
 
 
+def serialized_contains_path(serialized: str, path: Path) -> bool:
+    lowered = serialized.lower()
+    candidates = {str(path), path.as_posix(), json.dumps(str(path))[1:-1]}
+    return any(candidate and candidate.lower() in lowered for candidate in candidates)
+
+
 def write_project(tmp_path: Path) -> tuple[Path, Path]:
     project = tmp_path / "project"
     project.mkdir()
@@ -112,23 +118,29 @@ def test_verifier_passes():
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stderr == ""
     assert "PASS: telemetry minimization:" in result.stdout
-    assert "mutants rejected" in result.stdout
+    assert "27 checks, 6 synthetic sentinels, 5 leak controls detected" in result.stdout
 
 
 def test_capture_hook_drops_raw_context_and_stays_silent(tmp_path):
     project, data = write_project(tmp_path)
     Outbox(data).initialize()
-    raw = {
-        "hook_event_name": "PostModelRequest", "cwd": str(project),
-        "session_id": "synthetic-session", "turn_id": "synthetic-turn",
-        "model": "synthetic-model", "request_id": "synthetic-request", "attempt_number": 1,
-        "token_usage": {"input_tokens": 12000, "cached_input_tokens": 8000,
-                        "output_tokens": 2500},
-        "prompt": SENTINELS[0], "response": SENTINELS[1], "error": SENTINELS[2],
-        "transcript": SENTINELS[3], "api_key": SENTINELS[4],
-        "metadata": {"path": SENTINELS[5]}, "unknown_envelope": "dropped",
+    raw_fixture = {
+        "synthetic": True,
+        "description": "Fictional hook payload with sentinel fields; not telemetry",
+        "payload": {
+            "hook_event_name": "PostModelRequest", "cwd": str(project),
+            "session_id": "synthetic-session", "turn_id": "synthetic-turn",
+            "model": "synthetic-model", "request_id": "synthetic-request",
+            "attempt_number": 1,
+            "token_usage": {"input_tokens": 12000, "cached_input_tokens": 8000,
+                            "output_tokens": 2500},
+            "prompt": SENTINELS[0], "response": SENTINELS[1], "error": SENTINELS[2],
+            "transcript": SENTINELS[3], "api_key": SENTINELS[4],
+            "metadata": {"path": SENTINELS[5]}, "unknown_envelope": "dropped",
+        },
     }
-    result = run_capture(project, data, tmp_path, "codex", raw)
+    assert raw_fixture["synthetic"] is True
+    result = run_capture(project, data, tmp_path, "codex", raw_fixture["payload"])
     assert result.returncode == 0
     assert result.stdout == b"" and result.stderr == b""
     db = sqlite3.connect(data / "events.db")
@@ -145,7 +157,8 @@ def test_capture_hook_drops_raw_context_and_stays_silent(tmp_path):
     assert stored["model"] == "synthetic-model"
     assert stored["usage"]["input_tokens"] == 12000
     assert not sentinel_present(rows[0][0])
-    assert str(tmp_path) not in rows[0][0]
+    assert not serialized_contains_path(rows[0][0], tmp_path)
+    assert not serialized_contains_path(rows[0][0], project)
     assert not sentinel_present(sqlite_sink_text(data))
     assert not (data / "capture-warning.json").exists()
     assert not list((data / "emergency-spool").glob("*"))
@@ -168,6 +181,30 @@ def test_capture_invalid_envelope_fails_open_and_persists_no_sentinel(tmp_path):
     assert diagnostics == [("capture_failed", "{}")]
     assert not sentinel_present(sqlite_sink_text(data))
     assert not (data / "capture-warning.json").exists()
+
+
+def test_sqlite_failure_spool_warning_and_recovery_are_sentinel_free(tmp_path):
+    event = base_event()
+    box = Outbox(tmp_path / "data-spool")
+    box.root.mkdir()
+    box.path.mkdir()  # a directory in place of events.db forces sqlite3.Error
+    assert box.capture(event) == "spool"
+    spool_files = list(box.spool.glob("*.json"))
+    assert len(spool_files) == 1
+    text = spool_files[0].read_text(encoding="utf-8")
+    assert "synthetic-project" in text and not sentinel_present(text)
+    box.diagnose("capture_failed")
+    warning = box.root / "capture-warning.json"
+    assert json.loads(warning.read_text(encoding="utf-8")) == {"code": "capture_failed"}
+    assert not sentinel_present(json.loads(warning.read_text(encoding="utf-8")))
+    box.path.rmdir()
+    box.initialize()
+    box.import_spool()
+    assert box.status()["spool_count"] == 0
+    assert box.status()["counts"] == {"pending": 1}
+    claimed = box.claim("synthetic-worker")
+    assert len(claimed) == 1 and claimed[0]["event_id"] == event["event_id"]
+    assert not sentinel_present(sqlite_sink_text(tmp_path / "data-spool"))
 
 
 @pytest.mark.parametrize(("status", "expected"), [
