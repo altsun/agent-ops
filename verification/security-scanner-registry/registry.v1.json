@@ -1,0 +1,377 @@
+{
+  "schema_version": 1,
+  "mode": "INACTIVE_SCANNER_REGISTRY",
+  "reviewed_date": "2027-01-02",
+  "scanners": [
+    {
+      "id": "codeql",
+      "priority": "P0",
+      "capabilities": [
+        "codeql_supported"
+      ],
+      "paths": [
+        "PUBLIC_STANDARD_CI",
+        "PRIVATE_INCLUDED_CI"
+      ],
+      "outputs": [
+        "SARIF"
+      ],
+      "requires_rules": true,
+      "requires_db": false,
+      "advisory_only": false,
+      "official_source": "https://docs.github.com/en/code-security/concepts/code-scanning/code-scanning",
+      "limitations": "GitHub Code Security license for private; build and query coverage must be reviewed.",
+      "pin_state": "UNRESOLVED",
+      "tool_version": null,
+      "artifact_sha256": null,
+      "rules_sha256": null,
+      "database_sha256": null,
+      "candidate_triggers": [
+        "PR",
+        "MAIN",
+        "WEEKLY"
+      ]
+    },
+    {
+      "id": "semgrep-ce",
+      "priority": "P0",
+      "capabilities": [
+        "source"
+      ],
+      "paths": [
+        "LOCAL_CLI",
+        "PUBLIC_STANDARD_CI",
+        "PRIVATE_INCLUDED_CI"
+      ],
+      "outputs": [
+        "JSON",
+        "SARIF"
+      ],
+      "requires_rules": true,
+      "requires_db": false,
+      "advisory_only": false,
+      "official_source": "https://docs.semgrep.dev/deployment/oss-deployment",
+      "limitations": "CE and reviewed rule licenses only; no platform account, cross-file parity or trial.",
+      "pin_state": "UNRESOLVED",
+      "tool_version": null,
+      "artifact_sha256": null,
+      "rules_sha256": null,
+      "database_sha256": null,
+      "candidate_triggers": [
+        "PR",
+        "MAIN",
+        "WEEKLY"
+      ]
+    },
+    {
+      "id": "osv",
+      "priority": "P0",
+      "capabilities": [
+        "dependency_manifest"
+      ],
+      "paths": [
+        "LOCAL_CLI",
+        "PUBLIC_STANDARD_CI",
+        "PRIVATE_INCLUDED_CI"
+      ],
+      "outputs": [
+        "JSON"
+      ],
+      "requires_rules": false,
+      "requires_db": true,
+      "advisory_only": false,
+      "official_source": "https://google.github.io/osv-scanner/usage/offline-mode/",
+      "limitations": "Offline database provenance, supported inputs and dependency closure required.",
+      "pin_state": "UNRESOLVED",
+      "tool_version": null,
+      "artifact_sha256": null,
+      "rules_sha256": null,
+      "database_sha256": null,
+      "candidate_triggers": [
+        "PR",
+        "MAIN",
+        "WEEKLY"
+      ]
+    },
+    {
+      "id": "gitleaks-cli",
+      "priority": "P0",
+      "capabilities": [
+        "git_tracked"
+      ],
+      "paths": [
+        "LOCAL_CLI",
+        "PUBLIC_STANDARD_CI",
+        "PRIVATE_INCLUDED_CI"
+      ],
+      "outputs": [
+        "JSON",
+        "SARIF"
+      ],
+      "requires_rules": true,
+      "requires_db": false,
+      "advisory_only": false,
+      "official_source": "https://github.com/gitleaks/gitleaks",
+      "limitations": "CLI only; action license separate; redact findings and verify exact history scope.",
+      "pin_state": "UNRESOLVED",
+      "tool_version": null,
+      "artifact_sha256": null,
+      "rules_sha256": null,
+      "database_sha256": null,
+      "candidate_triggers": [
+        "PR",
+        "MAIN",
+        "WEEKLY"
+      ]
+    },
+    {
+      "id": "zizmor",
+      "priority": "P0",
+      "capabilities": [
+        "actions"
+      ],
+      "paths": [
+        "LOCAL_CLI",
+        "PUBLIC_STANDARD_CI",
+        "PRIVATE_INCLUDED_CI"
+      ],
+      "outputs": [
+        "JSON",
+        "SARIF"
+      ],
+      "requires_rules": true,
+      "requires_db": false,
+      "advisory_only": false,
+      "official_source": "https://github.com/zizmorcore/zizmor/blob/main/docs/usage.md",
+      "limitations": "Offline mode cannot evaluate network-dependent audits; no runtime assurance.",
+      "pin_state": "UNRESOLVED",
+      "tool_version": null,
+      "artifact_sha256": null,
+      "rules_sha256": null,
+      "database_sha256": null,
+      "candidate_triggers": [
+        "PR",
+        "MAIN",
+        "WEEKLY"
+      ]
+    },
+    {
+      "id": "trivy",
+      "priority": "P1",
+      "capabilities": [
+        "container",
+        "iac"
+      ],
+      "paths": [
+        "LOCAL_CLI",
+        "PUBLIC_STANDARD_CI",
+        "PRIVATE_INCLUDED_CI"
+      ],
+      "outputs": [
+        "JSON",
+        "SARIF"
+      ],
+      "requires_rules": true,
+      "requires_db": true,
+      "advisory_only": false,
+      "official_source": "https://github.com/aquasecurity/trivy",
+      "limitations": "Exact image/target inventory, local rules and fresh DB; no remote cloud scan.",
+      "pin_state": "UNRESOLVED",
+      "tool_version": null,
+      "artifact_sha256": null,
+      "rules_sha256": null,
+      "database_sha256": null,
+      "candidate_triggers": [
+        "PR",
+        "MAIN",
+        "WEEKLY"
+      ]
+    },
+    {
+      "id": "scorecard",
+      "priority": "P1",
+      "capabilities": [
+        "repository_metadata"
+      ],
+      "paths": [
+        "LOCAL_CLI",
+        "PUBLIC_STANDARD_CI",
+        "PRIVATE_INCLUDED_CI"
+      ],
+      "outputs": [
+        "JSON"
+      ],
+      "requires_rules": true,
+      "requires_db": false,
+      "advisory_only": true,
+      "official_source": "https://github.com/ossf/scorecard",
+      "limitations": "Posture heuristics only; API availability and quota separate, not a security gate.",
+      "pin_state": "UNRESOLVED",
+      "tool_version": null,
+      "artifact_sha256": null,
+      "rules_sha256": null,
+      "database_sha256": null,
+      "candidate_triggers": [
+        "WEEKLY"
+      ]
+    },
+    {
+      "id": "bandit",
+      "priority": "P1",
+      "capabilities": [
+        "python"
+      ],
+      "paths": [
+        "LOCAL_CLI",
+        "PUBLIC_STANDARD_CI",
+        "PRIVATE_INCLUDED_CI"
+      ],
+      "outputs": [
+        "JSON"
+      ],
+      "requires_rules": true,
+      "requires_db": false,
+      "advisory_only": false,
+      "official_source": "https://github.com/PyCQA/bandit",
+      "limitations": "Python AST/rules only; no equivalence to other SAST.",
+      "pin_state": "UNRESOLVED",
+      "tool_version": null,
+      "artifact_sha256": null,
+      "rules_sha256": null,
+      "database_sha256": null,
+      "candidate_triggers": [
+        "PR",
+        "MAIN",
+        "WEEKLY"
+      ]
+    },
+    {
+      "id": "hadolint",
+      "priority": "P1",
+      "capabilities": [
+        "dockerfile"
+      ],
+      "paths": [
+        "LOCAL_CLI",
+        "PUBLIC_STANDARD_CI",
+        "PRIVATE_INCLUDED_CI"
+      ],
+      "outputs": [
+        "JSON"
+      ],
+      "requires_rules": true,
+      "requires_db": false,
+      "advisory_only": false,
+      "official_source": "https://github.com/hadolint/hadolint",
+      "limitations": "Dockerfile and inline shell lint, not runtime/image security.",
+      "pin_state": "UNRESOLVED",
+      "tool_version": null,
+      "artifact_sha256": null,
+      "rules_sha256": null,
+      "database_sha256": null,
+      "candidate_triggers": [
+        "PR",
+        "MAIN",
+        "WEEKLY"
+      ]
+    },
+    {
+      "id": "zap-local",
+      "priority": "P1",
+      "capabilities": [
+        "local_web"
+      ],
+      "paths": [
+        "LOCAL_ISOLATED"
+      ],
+      "outputs": [
+        "JSON"
+      ],
+      "requires_rules": true,
+      "requires_db": false,
+      "advisory_only": true,
+      "official_source": "https://www.zaproxy.org/docs/docker/baseline-scan/",
+      "limitations": "Only separately reviewed isolated synthetic loopback fixture; no production DAST.",
+      "pin_state": "UNRESOLVED",
+      "tool_version": null,
+      "artifact_sha256": null,
+      "rules_sha256": null,
+      "database_sha256": null,
+      "candidate_triggers": [
+        "SYNTHETIC_MANUAL"
+      ]
+    },
+    {
+      "id": "checkov",
+      "priority": "P2",
+      "capabilities": [
+        "iac"
+      ],
+      "paths": [
+        "LOCAL_CLI"
+      ],
+      "outputs": [
+        "JSON"
+      ],
+      "requires_rules": true,
+      "requires_db": false,
+      "advisory_only": true,
+      "official_source": "https://github.com/bridgecrewio/checkov",
+      "limitations": "Optional only, no automatic enrollment or cloud integration.",
+      "pin_state": "UNRESOLVED",
+      "tool_version": null,
+      "artifact_sha256": null,
+      "rules_sha256": null,
+      "database_sha256": null,
+      "candidate_triggers": []
+    },
+    {
+      "id": "devskim",
+      "priority": "P2",
+      "capabilities": [
+        "source"
+      ],
+      "paths": [
+        "LOCAL_CLI"
+      ],
+      "outputs": [
+        "SARIF"
+      ],
+      "requires_rules": true,
+      "requires_db": false,
+      "advisory_only": true,
+      "official_source": "https://github.com/microsoft/DevSkim",
+      "limitations": "Optional only, no automatic enrollment or IDE/global installation.",
+      "pin_state": "UNRESOLVED",
+      "tool_version": null,
+      "artifact_sha256": null,
+      "rules_sha256": null,
+      "database_sha256": null,
+      "candidate_triggers": []
+    },
+    {
+      "id": "fuzzing",
+      "priority": "P2",
+      "capabilities": [
+        "fuzz_harness"
+      ],
+      "paths": [
+        "LOCAL_ISOLATED"
+      ],
+      "outputs": [
+        "JSON"
+      ],
+      "requires_rules": true,
+      "requires_db": false,
+      "advisory_only": true,
+      "official_source": "https://google.github.io/oss-fuzz/",
+      "limitations": "Optional local harness design only; no hosted OSS-Fuzz service or eligibility claim.",
+      "pin_state": "UNRESOLVED",
+      "tool_version": null,
+      "artifact_sha256": null,
+      "rules_sha256": null,
+      "database_sha256": null,
+      "candidate_triggers": []
+    }
+  ]
+}

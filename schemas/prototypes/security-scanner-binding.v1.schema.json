@@ -1,0 +1,59 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Inactive synthetic scanner companion binding v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "catalog_commit",
+    "manifest_sha256",
+    "merge_profile_sha256",
+    "registry_sha256",
+    "visibility",
+    "head",
+    "tree"
+  ],
+  "properties": {
+    "catalog_commit": {
+      "type": "string",
+      "minLength": 40,
+      "maxLength": 40,
+      "pattern": "^(?!0{40}$)[0-9a-f]{40}$"
+    },
+    "manifest_sha256": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
+      "pattern": "^(?!0{64}$)[0-9a-f]{64}$"
+    },
+    "merge_profile_sha256": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
+      "pattern": "^(?!0{64}$)[0-9a-f]{64}$"
+    },
+    "registry_sha256": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
+      "pattern": "^(?!0{64}$)[0-9a-f]{64}$"
+    },
+    "visibility": {
+      "enum": [
+        "PUBLIC",
+        "PRIVATE"
+      ]
+    },
+    "head": {
+      "type": "string",
+      "minLength": 40,
+      "maxLength": 40,
+      "pattern": "^(?!0{40}$)[0-9a-f]{40}$"
+    },
+    "tree": {
+      "type": "string",
+      "minLength": 40,
+      "maxLength": 40,
+      "pattern": "^(?!0{40}$)[0-9a-f]{40}$"
+    }
+  }
+}

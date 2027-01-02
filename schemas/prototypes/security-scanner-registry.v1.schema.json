@@ -1,0 +1,346 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Inactive security scanner candidate registry v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "mode",
+    "reviewed_date",
+    "scanners"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "mode": {
+      "const": "INACTIVE_SCANNER_REGISTRY"
+    },
+    "reviewed_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "scanners": {
+      "type": "array",
+      "minItems": 13,
+      "maxItems": 13,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "priority",
+          "capabilities",
+          "paths",
+          "outputs",
+          "requires_rules",
+          "requires_db",
+          "advisory_only",
+          "official_source",
+          "limitations",
+          "pin_state",
+          "tool_version",
+          "artifact_sha256",
+          "rules_sha256",
+          "database_sha256",
+          "candidate_triggers"
+        ],
+        "properties": {
+          "id": {
+            "enum": [
+              "codeql",
+              "semgrep-ce",
+              "osv",
+              "gitleaks-cli",
+              "zizmor",
+              "trivy",
+              "scorecard",
+              "bandit",
+              "hadolint",
+              "zap-local",
+              "checkov",
+              "devskim",
+              "fuzzing"
+            ]
+          },
+          "priority": {
+            "enum": [
+              "P0",
+              "P1",
+              "P2"
+            ]
+          },
+          "capabilities": {
+            "type": "array",
+            "uniqueItems": true,
+            "minItems": 1,
+            "maxItems": 12,
+            "items": {
+              "enum": [
+                "actions",
+                "codeql_supported",
+                "container",
+                "dependency_manifest",
+                "dockerfile",
+                "fuzz_harness",
+                "git_tracked",
+                "iac",
+                "local_web",
+                "python",
+                "repository_metadata",
+                "source"
+              ]
+            }
+          },
+          "paths": {
+            "type": "array",
+            "uniqueItems": true,
+            "minItems": 1,
+            "maxItems": 4,
+            "items": {
+              "enum": [
+                "LOCAL_CLI",
+                "LOCAL_ISOLATED",
+                "PUBLIC_STANDARD_CI",
+                "PRIVATE_INCLUDED_CI"
+              ]
+            }
+          },
+          "outputs": {
+            "type": "array",
+            "uniqueItems": true,
+            "minItems": 1,
+            "maxItems": 2,
+            "items": {
+              "enum": [
+                "JSON",
+                "SARIF"
+              ]
+            }
+          },
+          "requires_rules": {
+            "type": "boolean"
+          },
+          "requires_db": {
+            "type": "boolean"
+          },
+          "advisory_only": {
+            "type": "boolean"
+          },
+          "official_source": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 256,
+            "pattern": "^https://"
+          },
+          "limitations": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "pin_state": {
+            "const": "UNRESOLVED"
+          },
+          "tool_version": {
+            "type": "null"
+          },
+          "artifact_sha256": {
+            "type": "null"
+          },
+          "rules_sha256": {
+            "type": "null"
+          },
+          "database_sha256": {
+            "type": "null"
+          },
+          "candidate_triggers": {
+            "type": "array",
+            "uniqueItems": true,
+            "minItems": 0,
+            "maxItems": 3,
+            "items": {
+              "enum": [
+                "PR",
+                "MAIN",
+                "WEEKLY",
+                "SYNTHETIC_MANUAL"
+              ]
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "contains": {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "const": "codeql"
+              }
+            }
+          }
+        },
+        {
+          "contains": {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "const": "semgrep-ce"
+              }
+            }
+          }
+        },
+        {
+          "contains": {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "const": "osv"
+              }
+            }
+          }
+        },
+        {
+          "contains": {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "const": "gitleaks-cli"
+              }
+            }
+          }
+        },
+        {
+          "contains": {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "const": "zizmor"
+              }
+            }
+          }
+        },
+        {
+          "contains": {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "const": "trivy"
+              }
+            }
+          }
+        },
+        {
+          "contains": {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "const": "scorecard"
+              }
+            }
+          }
+        },
+        {
+          "contains": {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "const": "bandit"
+              }
+            }
+          }
+        },
+        {
+          "contains": {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "const": "hadolint"
+              }
+            }
+          }
+        },
+        {
+          "contains": {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "const": "zap-local"
+              }
+            }
+          }
+        },
+        {
+          "contains": {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "const": "checkov"
+              }
+            }
+          }
+        },
+        {
+          "contains": {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "const": "devskim"
+              }
+            }
+          }
+        },
+        {
+          "contains": {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "const": "fuzzing"
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}
