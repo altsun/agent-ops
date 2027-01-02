@@ -12,9 +12,15 @@ import re
 import subprocess
 from urllib.parse import quote, urlencode
 
+from bounded_remote import MAX_PAGE_BYTES, ReadHold, bounded_capture, explicit_pages
+
 REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\Z")
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 MAX_PAGES = 20
+MAX_GETS = 128
+MAX_OBSERVATION_BYTES = 16 * 1024 * 1024
+MAX_WORKFLOWS = 8
+MAX_REQUIRED_JOBS = 32
 
 
 class Unknown(RuntimeError):
@@ -68,19 +74,40 @@ def strict_json(raw):
 
 
 class GhReadOnly:
-    """Only GETs to a fixed GitHub host and controlled repository endpoints."""
+    """Bounded explicit GETs; no URL following, write, or authority."""
 
-    def get(self, path, *, paginated=False):
+    def __init__(self, reader=bounded_capture):
+        self.reader = reader
+        self.calls = 0
+        self.captured = 0
+
+    def _get(self, path, limit, *, include=False):
         require(path.startswith("repos/") and "://" not in path, "INVALID_ENDPOINT")
+        require(self.calls < MAX_GETS, "GITHUB_REQUEST_LIMIT")
+        limit = min(limit, MAX_OBSERVATION_BYTES - self.captured)
+        require(limit > 0, "GITHUB_BYTE_LIMIT")
+        self.calls += 1
         command = ["gh", "api", "--hostname", "github.com", "--method", "GET",
                    "-H", "Cache-Control: no-cache", "-H",
                    "X-GitHub-Api-Version: 2022-11-28"]
-        if paginated:
-            command += ["--paginate", "--slurp"]
-        command += [path]
-        result = subprocess.run(command, capture_output=True, timeout=90, check=False)
-        require(result.returncode == 0, "GITHUB_READ_FAILED")
-        return strict_json(result.stdout.decode("utf-8"))
+        if include:
+            command.append("--include")
+        command.append(path)
+        raw = self.reader(command, limit)
+        require(type(raw) is bytes and len(raw) <= limit, "GITHUB_BYTE_LIMIT")
+        self.captured += len(raw)
+        return raw
+
+    def get(self, path, *, paginated=False):
+        try:
+            if paginated:
+                return explicit_pages(
+                    path, lambda endpoint, limit: self._get(endpoint, limit, include=True),
+                    strict_json,
+                )
+            return strict_json(self._get(path, MAX_PAGE_BYTES).decode("utf-8"))
+        except ReadHold as error:
+            raise Unknown(str(error)) from None
 
 
 def pages(client, path, *, collection=None):
@@ -102,25 +129,29 @@ def pages(client, path, *, collection=None):
             and len(ids) == len(set(ids)), "PAGINATION_DUPLICATE_OR_UNKNOWN_ID")
     if collection is not None:
         require(totals == {len(rows)}, "PAGINATION_TOTAL_MISMATCH")
-    # gh terminates on Link absence. Exactly full final pages are ambiguous
+    # Explicit observed Link traversal terminates on no next. Exactly full final pages are ambiguous
     # in a concurrent changing collection; conservatively reject.
     last = raw[-1] if collection is None else raw[-1][collection]
     require(len(last) < 100, "PAGINATION_BOUNDARY_UNKNOWN")
     return rows
 
 
+def same_positive_id(value, expected):
+    return type(value) is int and value > 0 and type(expected) is int and value == expected
+
+
 def pr_identity(data, repository, repository_id, pr, target, candidate):
     data = object_(data)
     base, head = object_(data.get("base")), object_(data.get("head"))
-    require(data.get("number") == pr and type(data.get("id")) is int
+    require(same_positive_id(data.get("number"), pr) and type(data.get("id")) is int
             and data["id"] > 0 and data.get("merged") is True
             and data.get("state") == "closed" and isinstance(data.get("merged_at"), str)
             and bool(data["merged_at"]),
             "PR_NOT_VERIFIED_MERGED")
     require(object_(base.get("repo")).get("full_name") == repository
             and object_(head.get("repo")).get("full_name") == repository
-            and object_(base.get("repo")).get("id") == repository_id
-            and object_(head.get("repo")).get("id") == repository_id
+            and same_positive_id(object_(base.get("repo")).get("id"), repository_id)
+            and same_positive_id(object_(head.get("repo")).get("id"), repository_id)
             and base.get("ref") == target and head.get("ref") == candidate,
             "PR_IDENTITY_MISMATCH")
     return (sha(head.get("sha")), sha(data.get("merge_commit_sha")), data["merged_at"], data["id"])
@@ -137,7 +168,8 @@ def open_prs(client, prefix, repository, repository_id, candidate):
     rows = pages(client, prefix + "/pulls?state=open&per_page=100")
     identity = []
     for row in rows:
-        require(row.get("state") == "open" and type(row.get("number")) is int,
+        require(row.get("state") == "open" and type(row.get("number")) is int
+                and row["number"] > 0,
                 "OPEN_PR_IDENTITY_UNKNOWN")
         sides = []
         for side in ("head", "base"):
@@ -155,6 +187,7 @@ def open_prs(client, prefix, repository, repository_id, candidate):
             sides.append((side_id, name.casefold(), ref, sha(obj.get("sha"))))
             require(not (same_id and ref == candidate), "OPEN_PR_DEPENDENCY")
         identity.append((row["id"], row["number"], tuple(sides)))
+    require(len({item[1] for item in identity}) == len(identity), "OPEN_PR_NUMBER_COLLISION")
     return sorted(identity)
 
 
@@ -162,21 +195,24 @@ def post_merge_ci(client, prefix, repository, repository_id, target, integration
     # This list is *declared*, not proof it covers all governing CI. No empty
     # list/N/A exemption can establish passing post-merge CI here.
     require(isinstance(requirements, dict) and bool(requirements), "CI_POLICY_MISSING")
+    require(len(requirements) <= MAX_WORKFLOWS, "CI_POLICY_LIMIT")
     results = []
     for workflow_id, job_names in sorted(requirements.items()):
         require(type(workflow_id) is int and workflow_id > 0
                 and isinstance(job_names, tuple) and bool(job_names)
                 and all(isinstance(n, str) and n for n in job_names)
                 and len(job_names) == len(set(job_names)), "CI_POLICY_MALFORMED")
+        require(len(job_names) <= MAX_REQUIRED_JOBS, "CI_POLICY_LIMIT")
         query = urlencode({"head_sha": integration, "event": "push", "per_page": 100})
         runs = pages(client, f"{prefix}/actions/workflows/{workflow_id}/runs?{query}",
                      collection="workflow_runs")
         matched = []
         for run in runs:
-            require(run.get("workflow_id") == workflow_id and run.get("event") == "push"
+            require(same_positive_id(run.get("workflow_id"), workflow_id)
+                    and run.get("event") == "push"
                     and run.get("head_sha") == integration
                     and object_(run.get("repository")).get("full_name") == repository
-                    and object_(run.get("repository")).get("id") == repository_id,
+                    and same_positive_id(object_(run.get("repository")).get("id"), repository_id),
                     "CI_RUN_IDENTITY_MISMATCH")
             require(branch_name(run.get("head_branch")),
                     "CI_RUN_BRANCH_UNKNOWN")
@@ -196,12 +232,17 @@ def post_merge_ci(client, prefix, repository, repository_id, target, integration
             found = [job for job in jobs if job.get("name") == name]
             require(len(found) == 1, "CI_JOB_MISSING_OR_AMBIGUOUS")
             job = found[0]
-            require(job.get("head_sha") == integration and job.get("run_id") == run["id"]
-                    and job.get("run_attempt") == attempt, "CI_JOB_IDENTITY_MISMATCH")
+            require(job.get("head_sha") == integration
+                    and same_positive_id(job.get("run_id"), run["id"])
+                    and same_positive_id(job.get("run_attempt"), attempt), "CI_JOB_IDENTITY_MISMATCH")
             require(job.get("status") == "completed" and job.get("conclusion") == "success",
                     "CI_JOB_NOT_SUCCESS")
             job_ids.append((name, job["id"]))
         results.append((workflow_id, run["id"], attempt, tuple(job_ids)))
+    run_ids = [item[1] for item in results]
+    all_job_ids = [job_id for item in results for _, job_id in item[3]]
+    require(len(run_ids) == len(set(run_ids))
+            and len(all_job_ids) == len(set(all_job_ids)), "CI_IDENTITY_COLLISION")
     return results
 
 
@@ -238,8 +279,11 @@ def collect(client, repository, pr, target, candidate, requirements):
         require(pr_identity(client.get(endpoint), repository, meta["id"], pr, target, candidate)
                 == (head, integration, merged_at, pr_id), "PR_CHANGED")
         current_meta = object_(client.get(prefix))
-        require(all(current_meta.get(key) == meta.get(key) for key in
-                    ("id", "full_name", "archived", "disabled", "default_branch")),
+        require(same_positive_id(current_meta.get("id"), meta["id"])
+                and current_meta.get("archived") is False
+                and current_meta.get("disabled") is False
+                and all(current_meta.get(key) == meta.get(key) for key in
+                        ("full_name", "default_branch")),
                 "REPOSITORY_SCOPE_CHANGED")
         require(branch_identity(client, prefix, target) == (target_tip, target_protected)
                 and branch_identity(client, prefix, candidate) == (candidate_tip, protected),

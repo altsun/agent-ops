@@ -128,10 +128,21 @@ CI requirements are not themselves authoritative; local ancestry, ownership,
 valuable data, session leases and all-writer exclusion are separate. The
 adapter cannot prove absence of cross-repository dependencies or atomic
 remote writer exclusion. No N/A or empty CI shortcut is supported.
-Pagination uses GH CLI Link traversal; duplicate IDs, inconsistent totals,
-an ambiguous full final page and over-bound results all fail closed.
+Pagination was initially GH CLI slurp/Link traversal; the guarded
+continuation now reconstructs explicit bounded sequential GETs and
+validates status, headers, Link identity and primitive IDs without
+following response URLs. See the continuation for transport limits.
+Duplicate IDs, inconsistent totals, an ambiguous full final page
+and over-bound results all fail closed.
 The two reads detect observed drift, not an atomic server snapshot.
 The bounded model is an eight-predicate observation abstraction; the
 known-answer transport fixtures and source mutations apply to the actual
 collector independently of the existing real Git suite. They are not live
 GitHub evidence. No tokens, response bodies or private paths are printed.
+
+## Guarded continuation
+
+See [the synthetic guarded coordinator, exact receipt limits, bounded
+remote transport and continuation evidence](GUARDED-CONTINUATION.md).
+This does not grant apply authority, establish operational writer
+coordination or resolve #290/#291. Existing acceptance remains HOLD.

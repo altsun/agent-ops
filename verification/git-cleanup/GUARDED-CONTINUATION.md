@@ -1,0 +1,241 @@
+# Guarded cleanup continuation — synthetic-only L4 reference
+
+Continues #288 / Draft #289; **not completion or live apply authorization**.
+The inherited source is exact PR HEAD
+`5c3ffe245cc8bdbad1923ac78494d64de1c06cbc`, tree
+`e27da55f3b9fef55fb1305ee80a5d5e3943ce959` on the previous PR base
+`1c92dbcb025986416bc31d7ef8d607403f10ea66`. The existing canonical
+merge-commit/cleanup rule, local decision, remote observation, fixtures
+and evidence are retained. Historical PR commits are not rewritten or
+re-signed. This continuation adds bounded read-only transport controls
+and an independent guarded synthetic executor, not an operational hook.
+
+## Trusted observation boundary
+
+A Git path/name, submitted JSON, branch label, declared CI configuration,
+bool saying "owned", or matching prior receipt is not authority. The
+original decision remains non-authorizing; even its ELIGIBLE verdict has
+apply_authorized=false. The collector still returns HOLD even when all
+its remote observations pass. Actual session/harness inventory, trusted
+owner authorization, all-writer exclusion, complete CI policy, dependency
+census and remote coordination must be established separately.
+
+The inherited fixture now registers its exact freshly-created resources
+in process: exclusive new case directory; repo, origin, linked worktree
+and common Git directory; directory device/inode identities with
+symlink/reparse/unknown identity refused; exact Observation object.
+Preexisting arbitrary paths and forged or copied equal prior receipts
+do not qualify. Fixture partial receipts are immutable and confirmed
+by identity of the same creation registry, not caller booleans.
+This is a test capability only, not authentication against arbitrary
+Python code, malicious local administrators or path substitution races.
+
+The new FixtureWorld has no arbitrary repo/path/ref/command/receipt
+parameter. Construction creates a new TemporaryDirectory and reuses
+the existing known synthetic Git graph. It issues an in-process
+authority/CI/session snapshot from its fixture only. The fixed
+synthetic CI policy binds exact repo ID, PR, target, integration,
+policy identifier, workflow, run, attempt, required job names, positive
+strict integer job IDs and every success conclusion; an equal-valued
+bool or float is not an ID. No applicability shortcut. Evidence changes
+invalidate an old issuance epoch even if a value is restored. A
+synthetic logical clock bounds issue/use, rejecting rollback or expiry;
+it is not a real monotonic provider time or durable session grant.
+
+## Read-only GitHub observation hardening
+
+The previous GH CLI slurp pagination could only bound pages after
+collection. The new bounded_remote.py explicitly reconstructs one GET
+at a time, with no --paginate or --slurp. Each page must provide one
+well-formed HTTP 200 header block. Duplicate/malformed Link, wrong
+host/path/query, duplicate relation/parameter, unexpected next index,
+unknown cursor or numeric repository alias, full terminal page,
+ambiguous total or stable ID collision all HOLD. Link URLs are never
+followed; the next request is reconstructed from the original
+repository endpoint and verified sequential integer page. A short
+terminal page and no next Link are necessary, not a claim of an atomic
+or globally complete census. Re-observation remains drift detection.
+
+Bounds: at most 20 subprocess invocations per page collection, at most
+1 MiB captured stdout per invocation (one bounded over-limit witness),
+4 MiB accepted response bytes per collection, 128 invocations and 16
+MiB accepted captured bytes per adapter observation, eight declared CI
+workflows and 32 required job names per workflow. Stdout is read through
+a bounded pipe; stderr/stdin are not collected. A 30-second read timeout
+and bounded direct-child termination return HOLD, with no retry and no
+raw error rendered. This does NOT bound GH CLI internal HTTP requests,
+redirects/retries, physical provider traffic or descendants that retain
+pipes. Actual live GH response representation, including numeric Link
+aliases, and complete provider/writer cooperation remain UNVERIFIED.
+No live request was made by this continuation.
+
+Merged PR number/repository IDs, dependency numbers, workflow repository/
+workflow IDs, run and attempt IDs and job binding check primitive types
+before equality. Duplicate PR numbers and run/job IDs across workflows
+HOLD. Re-observation checks exact booleans, not 0/1 coercion.
+
+## Guarded synthetic state machine
+
+A repository-level exclusive mkdir lease with an in-process marker and
+directory identity covers cooperating fixture writers. An existing or
+ambiguous lock is never taken over, including stale locks. A missing,
+changed or unconfirmed lock is HOLD; do not remove another marker.
+This does not exclude noncooperating writers, external user sessions,
+other processes or machine administrators; a live coordinator must
+prove complete exclusion, not infer it from a lock.
+
+Dry-run produces an immutable same-instance issued Plan, bound to exact
+target/head/phase, evidence epoch and logical expiry. Apply consumes a
+plan at most once; even a failed attempt needs fresh discovery.
+A copied equal-valued or stale plan is refused. Before each mutation:
+verify same minted fixture, journal, lease marker, clock, unchanged
+epoch, exact synthetic authorization/owner/session/dependency/CI, fresh
+real-Git ancestry/tips and worktree state via existing decision.
+
+* PENDING -> WORKTREE_REMOVED only after ordinary non-forced worktree
+  removal and verified absent path/census. The immutable internal
+  receipt binds this fixture capability, original head and worktree.
+* WORKTREE_REMOVED -> COMPLETE only after another fresh revalidation,
+  exactly `git update-ref -d <local-ref> <expected-old-tip>`, and actual
+  `git show-ref --exists` exit 2, absent worktree and exact unchanged
+  bare fixture origin refs. Compare-and-delete guards the local ref
+  update only; it is not atomic with worktree removal, other refs,
+  remote providers or noncooperative filesystems/writers. No remote
+  deletion path.
+* Any ambiguous action/lookup records verified prior steps only,
+  UNCERTAIN/HOLD, no automatic retry. Known verified worktree-only
+  interruption can be continued by a new plan after fresh evidence;
+  an unreceipted absence or fabricated phase lacks the minted step
+  and is HOLD. Verified terminal completion is re-read and idempotent
+  without new mutation; an unknown retained lock or drift is HOLD.
+  Neither receipts nor state are durable/authenticated across process
+  restart. A real recovery journal and secure storage/authority remain
+  required before live adoption.
+
+The fixture explicitly injects a late valuable file, a stale/newly
+invalid CI/session, lease loss, noncooperating local ref advance,
+ambiguous absence and interruptions. The non-forced worktree command
+must preserve the file, the Git CAS must preserve the new commit, and
+the journal must never upgrade ambiguous absence or permit blind
+replay. Selected actual source mutants that omit post-remove
+revalidation/lease or expected tip use an inert command interception
+to observe the prohibited deletion attempt and refuse it before any
+unsafe mutant deletion executes. No actual user branch/worktree or
+external remote is accessed.
+
+## Verification method and limits
+
+L4 invariants: every local mutation requires verified identity,
+integration, exact fresh candidate, authorized trusted evidence,
+applicable successful exact integrated CI, no dependencies/sessions,
+clean worktree, cooperative exclusion, and fresh revalidation;
+worktree-before-local ordering; atomic expected-old ref comparison;
+no blind retries or forged recovery; remote unchanged. Unknown
+evidence always HOLD. The independent literal authority oracle checks
+the complete six-predicate Boolean cross product (64 states); a
+512-state phase/necessary-set transition abstraction proves the
+specified finite admission model only. Actual real-Git fixture
+known answers and fault injections supplement the model. Source
+mutations use exact control selectors and concrete counterexamples,
+not unrelated crashes. All expected outcomes are literal or derived
+from independent full-set inclusion, not the implementation output.
+
+The prior decision model (2,048 states, 22,528 transitions), legacy
+ancestry cases, old 44 fixture controls and 57 remote controls remain
+distinct evidence, with additional same-fixture registry/prior refusal.
+The new remote and guarded suites run through the existing pytest
+wrapper. Their synthetic status is never a security clearance or
+proof of live GH, actual harness, session authority or external
+writer exclusion. Windows/Linux support differences must be reported
+per actual command; older Git without exact absence semantics is
+HOLD before mutation, not a successful apply test.
+
+#290 designated-review runtime observability and #291 private native
+protection entitlement remain separate unresolved scope. Actual
+repo settings, canonical merge, all consumer/harness adoption,
+live cleanup, remote CAS and durable recovery are not established
+by the present source. Preserve all real branches/worktrees; no
+force, hook bypass, scheduling, paid service, deployment or release.
+
+## Actual exact-source continuation receipts (prior PR HEAD)
+
+Source tree prior to continuation: exact PR HEAD
+5c3ffe245cc8bdbad1923ac78494d64de1c06cbc; no remote write.
+
+Source SHA-256 identities used by all following executions:
+
+- tests/test_git_cleanup.py: c9f5d4cbaa5fb31f4559e6be81580efa845f716960b0f0a5d33489a245cc051c
+- check.py: 11e2ddea399fb79b6b87c3fa26a548f693f92fb78a1aadc5b32532feea4311a4
+- decision.py (unchanged): 42a18536b1192dded1adc3b198f140fa6156e4ebd4cbd04eff9a9b7cd6634bd0
+- check_remote.py (unchanged): 6453c7264dcf30f6cd4d2763381c6fd0d566c94ccfe5ee92edd43225116f4d54
+- remote_snapshot.py: 254a084a0387bd35e1944cf8547d33a590e43d5a5b963b0a716384d40c912968
+- bounded_remote.py: 042aeba64addb2509616141de0e194268e56ec3eb451fce6164daf50ce3939f6
+- check_remote_bounds.py: 68ec464022b3ebeac4b35ef33df91cdfe1bb2d388ee95f4da9709cad72c8c4a9
+- guarded_cleanup.py: e55264086e6e542287b91a3db0e54cfa9e70a1c936b6c6afa86620d91f8e67c6
+- check_guarded.py: 8109dcf98b8023f68eee897a5b95ba0cf5d0adc3d986ecc067b9c97db1a035c5
+
+Windows native Git 2.45.2.windows.1 / Python 3.12.0; from root:
+
+    python -B verification/git-cleanup/check.py
+    python -B -O verification/git-cleanup/check.py
+    python -B verification/git-cleanup/check_remote.py
+    python -B -O verification/git-cleanup/check_remote.py
+    python -B verification/git-cleanup/check_remote_bounds.py
+    python -B -O verification/git-cleanup/check_remote_bounds.py
+    python -B verification/git-cleanup/check_guarded.py
+    python -B -O verification/git-cleanup/check_guarded.py
+
+All eight final executions exit 0. Existing real-Git suite normal
+237.89s, optimized 215.94s: 47 named controls (prior 44 plus
+registry and equal-but-unissued prior receipt refusals), 2,048 finite
+states, one eligible, 11 abstract omissions, 22,528 modeled transitions,
+7 actual source mutants killed, decision-table FP/FN=0/0. Guarded actual
+normal 167.97s, optimized 190.79s: 23 named real fixture controls, 3
+actual transition omission mutants detected before any unsafe mutant
+deletion, no selected survivors. Six actual authority omissions, 64
+bounded authority worlds (1 admitted), 512 reference transitions,
+6 reason-specific controls, 12 typed CI negatives, FP/FN=0/0 for
+the authority model. Every named fixture assertion passed; no live
+deletion or remote write. Initial disconnected Windows run lacked a
+receipt and is excluded; no inference from its partial execution.
+A shell-only preflight syntax error executed no test and is excluded.
+
+Remote original normal/-O: 57 controls, 9 actual source mutants, 256
+bounded worlds (1 complete observation), FP/FN=0/0. New remote bounds
+normal/-O: 12 strict identity/re-observation, 16 page/header/endpoint,
+4 actual inert-child bounded capture/fault, 5 collision/CI-policy-bound,
+2 global-budget controls (39 distinct); 1 numeric equality omission
+mutant with 8 specific equivalent-value witnesses, 4 page/response
+mutants, 2 global/collision mutants; FP/FN=0/0 in the bounded cases,
+no selected survivors. No actual GH, token, provider or remote write.
+
+Native pinned Ruff 0.17.8 focused exit 0:
+
+    ruff check --no-cache tests/test_git_cleanup.py verification/git-cleanup/bounded_remote.py verification/git-cleanup/check_remote_bounds.py verification/git-cleanup/guarded_cleanup.py verification/git-cleanup/check_guarded.py
+
+WSL Ubuntu 22.04 / Git 2.34.1 / Python 3.10.12 (portable standalone;
+not project Python 3.12) in separate unshare -Urn network namespace:
+
+    unshare -Urn python3 -B verification/git-cleanup/check_remote.py
+    unshare -Urn python3 -B -O verification/git-cleanup/check_remote.py
+    unshare -Urn python3 -B verification/git-cleanup/check_remote_bounds.py
+    unshare -Urn python3 -B -O verification/git-cleanup/check_remote_bounds.py
+    unshare -Urn python3 -B verification/git-cleanup/check_guarded.py --unsupported-witness
+    unshare -Urn python3 -B -O verification/git-cleanup/check_guarded.py --unsupported-witness
+
+All six exit 0. Same 57+39 remote and 64/512 authority model results,
+actual newly-created Linux fixture specifically returns
+REF_EXISTENCE_UNVERIFIED/HOLD before any destructive command; its
+worktree, local ref and bare fixture origin are preserved. Installed
+Git lacks show-ref --exists; full actual deletion on WSL and the
+inherited positive real-Git apply suite are NOT RUN, not a Linux
+apply PASS. No toolchain/dependency acquisition. A qualifying modern
+Linux actual fixture run remains required for parity. Native wrapper
+executes these exact normal check entry points; no full hosted CI
+was initiated by this author. Counts are unique fixtures/models,
+not summed across modes or platforms.
+
+The proof is tied to the above exact source, not arbitrary future HEAD.
+Fresh base integration and independent exact-HEAD review remain required.
+Actual live writer exclusion, trustworthy CI policy, session authority
+and durable recovery are not established; retain all actual resources.

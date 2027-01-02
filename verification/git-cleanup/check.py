@@ -1,8 +1,9 @@
 """Disposable real-Git acceptance and bounded model, no live cleanup."""
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from itertools import product
 from pathlib import Path
 import os
+import stat
 import sys
 import types
 import subprocess
@@ -13,6 +14,50 @@ from decision import Observation, ancestor, decide, git, git_env, output, settin
 
 def run(repo, *args):
     return output(repo, *args)
+
+
+@dataclass(frozen=True)
+class FixturePartial:
+    worktree: str
+    local_tip: str
+    local_ref: str
+
+
+@dataclass
+class FixtureRecord:
+    observation: Observation
+    identities: tuple
+    worktree_identity: tuple
+    partial: FixturePartial | None = None
+
+
+_FIXTURES = {}
+
+
+def directory_identity(path):
+    value = Path(path).stat(follow_symlinks=False)
+    if (not stat.S_ISDIR(value.st_mode) or Path(path).is_symlink()
+            or getattr(value, "st_file_attributes", 0) & 0x400
+            or not value.st_ino):
+        raise AssertionError("fixture directory identity unknown")
+    return value.st_dev, value.st_ino
+
+
+def registered_fixture(root, repo, wt, obs):
+    # Registry is minted only after exclusive creation of a new synthetic
+    # fixture. A caller-crafted path, Observation, or prior receipt is not
+    # evidence that this process owns an existing repository.
+    key = (root.resolve(), repo.resolve(), wt.resolve())
+    record = _FIXTURES.get(key)
+    check(record is not None and record.observation is obs,
+          "unregistered fixture capability")
+    current = tuple(directory_identity(path) for path in
+                    (root, repo.parent, repo, repo.parent / "origin.git", repo / ".git"))
+    check(current == record.identities, "fixture resource identity changed")
+    if os.path.lexists(wt):
+        check(directory_identity(wt) == record.worktree_identity,
+              "fixture worktree identity changed")
+    return record
 
 
 def fixture(root, method="merge"):
@@ -51,6 +96,13 @@ def fixture(root, method="merge"):
     obs = Observation("synthetic/fixture", run(repo, "remote", "get-url", "origin"),
                       "main", "topic", 1, True, "main", head, integration,
                       integration, "success", "", True, True, True, True, False, True, True)
+    key = (root.parent.resolve(), repo.resolve(), wt.resolve())
+    check(key not in _FIXTURES, "fixture capability collision")
+    _FIXTURES[key] = FixtureRecord(
+        obs, tuple(directory_identity(path) for path in
+                   (root.parent, root, repo, origin, repo / ".git")),
+        directory_identity(wt),
+    )
     return repo, wt, obs
 
 
@@ -72,6 +124,7 @@ def fixture_apply(root, repo, wt, obs, *, fault=None, prior=None):
     check(obs.candidate == "topic" and obs.target == "main", "unrecognized fixture ref")
     check(Path(obs.remote_url).resolve() == (case / "origin.git").resolve(),
           "unrecognized fixture origin")
+    record = registered_fixture(root, repo, wt, obs)
     local_ref = "refs/heads/" + obs.candidate
     verified_partial = None
 
@@ -92,10 +145,9 @@ def fixture_apply(root, repo, wt, obs, *, fault=None, prior=None):
             return outcome("HOLD", receipt["reason"])
         paths = [Path(path).resolve() for path in receipt["worktrees"]]
         if paths != [wt]:
-            if paths or wt.exists() or prior != {
-                "worktree": str(wt), "local_tip": obs.merged_head,
-                "local_ref": local_ref, "status": "PARTIAL_WORKTREE_REMOVED",
-            }:
+            if (paths or os.path.lexists(wt) or record.partial is None
+                    or prior is not record.partial
+                    or prior != FixturePartial(str(wt), obs.merged_head, local_ref)):
                 return outcome("HOLD", "NO_VERIFIED_WORKTREE_RECEIPT")
             verified_partial = prior
         if fault == "before_remove":
@@ -108,14 +160,13 @@ def fixture_apply(root, repo, wt, obs, *, fault=None, prior=None):
         if receipt["worktrees"]:
             if [Path(path).resolve() for path in receipt["worktrees"]] != [wt]:
                 return outcome("HOLD", "WORKTREE_IDENTITY_CHANGED")
+            registered_fixture(root, repo, wt, obs)
             if git(repo, "worktree", "remove", str(wt)).returncode:
                 return outcome("HOLD", "REMOVE_FAILED")
             if wt.exists() or any(Path(w["worktree"]) == wt for w in worktrees(repo)):
                 return outcome("HOLD", "REMOVE_UNVERIFIED")
-            verified_partial = {
-                "worktree": str(wt), "local_tip": obs.merged_head,
-                "local_ref": local_ref, "status": "PARTIAL_WORKTREE_REMOVED",
-            }
+            verified_partial = FixturePartial(str(wt), obs.merged_head, local_ref)
+            record.partial = verified_partial
         if fault == "partial":
             return outcome("HOLD", "PARTIAL_WORKTREE_REMOVED")
         if fault == "race":
@@ -131,6 +182,7 @@ def fixture_apply(root, repo, wt, obs, *, fault=None, prior=None):
             new = run(repo, "commit-tree", obs.merged_head + "^{tree}", "-p",
                       obs.merged_head, "-m", "concurrent")
             run(repo, "update-ref", local_ref, new, obs.merged_head)
+        registered_fixture(root, repo, wt, obs)
         removed = git(repo, "update-ref", "-d", local_ref, receipt["local_tip"])
         if removed.returncode:
             return outcome("HOLD", "CAS_REF_CHANGED_OR_FAILED")
@@ -323,6 +375,22 @@ def main():
             check(wt.exists() and run(repo, "rev-parse", "topic") == obs.merged_head,
                   label + " modified a fixture resource")
             cases += 1
+        # Correct fixture-shaped paths and booleans are insufficient without
+        # the exact in-process creation capability.
+        key = (root.resolve(), repo.resolve(), wt.resolve())
+        saved = _FIXTURES.pop(key)
+        try:
+            try:
+                fixture_apply(root, repo, wt, obs)
+            except AssertionError as error:
+                check(str(error) == "unregistered fixture capability", "registry reason")
+            else:
+                raise AssertionError("unregistered fixture accepted")
+            check(wt.exists() and run(repo, "rev-parse", "topic") == obs.merged_head,
+                  "unregistered fixture changed")
+            cases += 1
+        finally:
+            _FIXTURES[key] = saved
         for fault, expected in ((None, "LOCAL_REMOVED_REMOTE_RETAINED"),
                                 ("partial", "PARTIAL_WORKTREE_REMOVED"),
                                 ("ci_after_remove", "POST_MERGE_CI_UNVERIFIED"),
@@ -338,6 +406,9 @@ def main():
             if fault in ("partial", "ci_after_remove"):
                 check(fixture_apply(root, r, w, o)[1] == "NO_VERIFIED_WORKTREE_RECEIPT",
                       "unreceipted recovery must hold")
+                check(fixture_apply(root, r, w, o, prior=replace(partial))[1] ==
+                      "NO_VERIFIED_WORKTREE_RECEIPT", "forged equal prior")
+                cases += 1
                 check(fixture_apply(root, r, w, o, prior=partial)[1] ==
                       "LOCAL_REMOVED_REMOTE_RETAINED", "recovery")
             if fault in ("lookup_failure", "malformed_ref"):
