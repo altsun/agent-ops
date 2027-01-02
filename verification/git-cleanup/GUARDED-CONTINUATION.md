@@ -436,3 +436,97 @@ external writer exclusion and live cleanup/rollout remain HOLD. The
 broader #288 operational mission is **not** accepted solely by these
 results. This receipt-only commit leaves every tested behavior blob
 unchanged.
+
+## Content-bound post-merge CI evidence reference (inactive)
+
+This increment closes the *synthetic evidence validation* gap between the
+earlier declared-job collector and a content-bound post-merge profile. It does
+not establish a live owner-approved profile, complete provider inventory,
+authenticated integration-source readback or cleanup authority. It introduces
+no live GH adapter, workflow, registration, permission or setting.
+
+The expected context explicitly names synthetic repository/id, main ref,
+exact integrated commit, trusted-context policy revision / policy file Git
+blob and SHA-256, exact profile SHA-256 and complete expected workflow
+inventory. The profile must match those values and canonical, typed policy
+bytes, including each workflow's ID, path, source blob, SHA-256, disposition
+and required/excluded job names. The expected context/inputs remain an
+explicit unverified external trust boundary outside the fixture; a caller
+cannot grant cleanup by fabricating them. The fixture actually creates a
+policy commit and a two-parent Git integration in a new disposable repo,
+reads exact policy and workflow objects with Git, then advances main and
+confirms that newer workflow bytes/revision cannot substitute.
+
+The bounded supported YAML projection rejects duplicate keys, aliases/tags,
+unknown scalar types, unproven event/ref filters, dynamic job names, unknown
+matrix expressions, reusable/needs/continue-on-error semantics, and unknown
+job conditions. It admits only an explicit push branch, simple finite
+matrix include expansion, unconditional required jobs, and an exact
+recognized pull-request-only job exclusion (or whole PR-only workflow).
+An excluded job on a push may be absent or explicitly completed/skipped;
+unexpected execution, missing required matrix legs, unknown names or
+duplicate global job identities fail closed. Excluded is not an arbitrary
+N/A shortcut. Unsupported workflows or unclassified inventory stay HOLD.
+
+The inert fixture adapter executes the existing `post_merge_ci` collector
+against two bounded complete synthetic API page sets. It additionally checks
+workflow metadata ID/path/state, exact integrated push run/ref/path/attempt,
+the complete required/excluded job census, exact per-job integration and
+attempt and global job identities. Required jobs must be completed success;
+pending, skip, failure, conflicting reruns or stale/missing evidence HOLD.
+All decision-bearing identities must match on the second observation. This
+is drift detection, not a hosted atomic snapshot or exhaustive writer proof.
+The result is always HOLD with apply_authorized/live_authority false, even
+when synthetic evidence matches.
+
+### Evidence before current-base re-integration
+
+Exact changed behavior source hashes (SHA-256):
+
+- postmerge_profile.py: `a7b03cf42c5e808f26077a6f19e980dc557dec082edd43d5932e0539d6da5613`
+- check_postmerge_profile.py: `3137362862c7d180d6cc63fca220ca32d3a5c716d5a76c3e2d699ecb5a0f3ddc`
+- tests/test_git_cleanup.py: `a549e72c40e2ae66ad3706a989d6a2be78d52e1237d132905032d81a1efd0354`
+  (additive wrapper entry only; existing five inner checks unchanged).
+
+Actual native Windows Git 2.45.2.windows.1 / Python 3.12.0 / PyYAML 6.0.5:
+
+    python -B verification/git-cleanup/check_postmerge_profile.py
+    python -B -O verification/git-cleanup/check_postmerge_profile.py
+
+Both exit 0; pinned Ruff 0.17.8 focused check exit 0. Actual WSL Ubuntu
+22.04 Git 2.34.1 / Python 3.10.12 / PyYAML 5.4.1:
+
+    unshare -Urn python3 -B verification/git-cleanup/check_postmerge_profile.py
+    unshare -Urn python3 -B -O verification/git-cleanup/check_postmerge_profile.py
+
+Both exit 0; this exact-source Git object fixture does not require the
+modern show-ref absence command, so old-Git parity here is distinct from
+the existing cleanup apply HOLD. The project-pinned Python/PyYAML runtime
+is independently covered by native/modern Linux.
+
+Each run: independent seven-predicate finite oracle 128 typed worlds,
+one admitted (non-vacuity), FP/FN 0/0 within model; 45 actual inert
+collector projection controls with exact expected verdict/reason and no
+observed mismatch; 13 actual workflow classifier controls; all 10 selected
+source omission mutants exposed (no survivor). Real disposable Git source
+membership and later-revision mismatch exercised. No network/provider
+calls, actual remote writes, production data or live authority.
+
+A separate native static source projection read the existing public Agent
+Ops `.github/workflows/ci.yml` at exact SHA-256
+`1161528b252654d4755e9ae1cdc477eff0ffaff10ecd9df51b575ca360d5ccf3`.
+Its supported main-push projection exactly matched the independently
+named four jobs (api-database, client (ubuntu-latest), client
+(windows-latest), node-windows) plus PR-only osv-image-fixture.
+This is a source-only compatibility observation, **not** an exhaustive
+live main workflow inventory, owner-approved post-merge policy, or
+permission. Existing pre-merge profiles are not promoted to post-merge
+authority by this reference. Dynamic/advisory provider workflows, real
+required/excluded inventory and policy revision/entitlement require
+separate trusted observation and disposition before any live adapter.
+
+Whole-supervisor recovery, ownership/all-writer coordination, remote CAS,
+consumer distribution/settings, protected-branch entitlement and live
+deletion remain HOLD. The previous verified worker and Git fixtures are
+retained. The broader #288 operational mission is not accepted through
+this incremental preview.
