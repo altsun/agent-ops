@@ -1,8 +1,12 @@
 # Native Ruleset Activation Package
 
-Status: **PREPARED_NOT_APPLIED**. This mission does not change live GitHub
-settings. Activation needs one separate explicit owner approval for the whole
-public repository set after workflow evidence is verified.
+Package status at preparation: **PREPARED_NOT_APPLIED**. The historical
+planning inputs below describe that preparation, not current live settings.
+See the [2027-01-02 public ruleset observation](OBSERVED-20270102.md) for
+subsequently observed active installations. This document does not change live
+GitHub settings or certify complete native acceptance. Any further activation
+or configuration change requires separate explicit owner approval after its
+workflow evidence is verified.
 
 ## Package contents
 
