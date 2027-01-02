@@ -1,0 +1,199 @@
+{
+  "schema_version": 1,
+  "scope": "pure decision/findings eligibility model; not GitHub service or Actions execution",
+  "implementation": {
+    "decision.py": "39f6a990632e6b15388351621c71cda5d2fe20b579b821e05e6b1b8f4cf5cfa2",
+    "findings.py": "ec90bccbed17f170eb3e71f857dbb58af92c37ed3ac837b3d8e5e40f3656cfbf",
+    "oracle.py": "bebe4fe585046b8704c8d0a24bd6f1942832a16a8bc96b1d90740a3b735085ff"
+  },
+  "bounds": {
+    "states": 550,
+    "policies": [
+      "alt_p2_nonblocking",
+      "default"
+    ],
+    "severities": [
+      "P0",
+      "P1",
+      "P2",
+      "P3"
+    ],
+    "coverage_categories": [
+      "none",
+      "issue",
+      "pr",
+      "pr_merged",
+      "shared_issue",
+      "shared_partial",
+      "unrelated",
+      "wrong_source",
+      "missing_label",
+      "missing_acceptance",
+      "issue_closed",
+      "pr_closed",
+      "evidence_absent",
+      "marker_absent",
+      "untrusted_author",
+      "lower_severity"
+    ],
+    "max_findings": 64
+  },
+  "oracle": {
+    "status_mismatches": 0,
+    "false_allow": 0,
+    "false_not_eligible": 0
+  },
+  "named_controls": [
+    "no_findings_eligible",
+    "nonblocking_followup_issue",
+    "nonblocking_followup_pr",
+    "nonblocking_followup_pr_merged",
+    "multiple_findings_one_shared_followup",
+    "nonblocking_finding_no_followup",
+    "followup_unrelated",
+    "followup_partial_coverage",
+    "blocking_finding_followup_issue_only",
+    "followup_pr_new_untracked_finding",
+    "rejected_with_valid_rationale",
+    "rejected_without_rationale",
+    "duplicate_with_valid_target",
+    "duplicate_without_target",
+    "untrusted_followup_author",
+    "missing_followup_label",
+    "missing_acceptance_criteria",
+    "followup_evidence_absent",
+    "closed_issue_not_planned",
+    "closed_pr_unmerged",
+    "severity_downgrade_in_followup",
+    "missing_findings_declaration",
+    "untrusted_review_attestation"
+  ],
+  "non_vacuity_witnesses": {
+    "SUCCESS/ELIGIBLE": "[{\"rationale\": true, \"resolution\": \"fixed\", \"severity\": \"P0\"}]",
+    "INVALID_EVIDENCE/BLOCK": "[{\"rationale\": false, \"resolution\": \"fixed\", \"severity\": \"P0\"}]",
+    "FAILURE/BLOCK": "[{\"coverage\": \"none\", \"resolution\": \"follow_up\", \"severity\": \"P0\"}]",
+    "MISSING/HOLD": "[{\"coverage\": \"none\", \"resolution\": \"follow_up\", \"severity\": \"P3\"}]"
+  },
+  "mutations": [
+    {
+      "id": 1,
+      "target": "findings",
+      "description": "blocking severity classification removed",
+      "status": "KILLED",
+      "detail": "case default: observed MISSING, oracle FAILURE"
+    },
+    {
+      "id": 2,
+      "target": "findings",
+      "description": "blocking follow-up rejection removed",
+      "status": "KILLED",
+      "detail": "case default: observed MISSING, oracle FAILURE"
+    },
+    {
+      "id": 3,
+      "target": "findings",
+      "description": "closed-disposition rationale requirement removed",
+      "status": "KILLED",
+      "detail": "case default: observed SUCCESS, oracle INVALID_EVIDENCE"
+    },
+    {
+      "id": 4,
+      "target": "findings",
+      "description": "required follow-up label check removed",
+      "status": "KILLED",
+      "detail": "case default: observed SUCCESS, oracle INVALID_EVIDENCE"
+    },
+    {
+      "id": 5,
+      "target": "findings",
+      "description": "issue acceptance criteria requirement removed",
+      "status": "KILLED",
+      "detail": "case default: observed SUCCESS, oracle INVALID_EVIDENCE"
+    },
+    {
+      "id": 6,
+      "target": "findings",
+      "description": "follow-up source PR binding removed",
+      "status": "KILLED",
+      "detail": "case default: observed SUCCESS, oracle INVALID_EVIDENCE"
+    },
+    {
+      "id": 7,
+      "target": "findings",
+      "description": "finding id coverage check removed",
+      "status": "KILLED",
+      "detail": "case default: observed SUCCESS, oracle INVALID_EVIDENCE"
+    },
+    {
+      "id": 8,
+      "target": "findings",
+      "description": "duplicate target existence check removed",
+      "status": "KILLED",
+      "detail": "case default: observed SUCCESS, oracle INVALID_EVIDENCE"
+    },
+    {
+      "id": 9,
+      "target": "findings",
+      "description": "follow-up PR open/merged state check removed",
+      "status": "KILLED",
+      "detail": "case default: observed SUCCESS, oracle INVALID_EVIDENCE"
+    },
+    {
+      "id": 10,
+      "target": "findings",
+      "description": "missing follow-up becomes success",
+      "status": "KILLED",
+      "detail": "case default: observed SUCCESS, oracle MISSING"
+    },
+    {
+      "id": 11,
+      "target": "findings",
+      "description": "follow-up severity not-lower check removed",
+      "status": "KILLED",
+      "detail": "case alt_p2_nonblocking: observed SUCCESS, oracle INVALID_EVIDENCE"
+    },
+    {
+      "id": 12,
+      "target": "findings",
+      "description": "blocking failure aggregation removed",
+      "status": "KILLED",
+      "detail": "case default: observed SUCCESS, oracle FAILURE"
+    },
+    {
+      "id": 13,
+      "target": "findings",
+      "description": "follow-up author trust check removed",
+      "status": "KILLED",
+      "detail": "case default: observed SUCCESS, oracle INVALID_EVIDENCE"
+    },
+    {
+      "id": 14,
+      "target": "findings",
+      "description": "closed issue state check removed",
+      "status": "KILLED",
+      "detail": "case default: observed SUCCESS, oracle INVALID_EVIDENCE"
+    },
+    {
+      "id": 15,
+      "target": "findings",
+      "description": "review author association trust check removed",
+      "status": "KILLED",
+      "detail": "case untrusted_review_attestation: observed SUCCESS, oracle INVALID_EVIDENCE"
+    },
+    {
+      "id": 16,
+      "target": "decision",
+      "description": "findings requirement skipped",
+      "status": "KILLED",
+      "detail": "case default: observed ELIGIBLE, oracle BLOCK"
+    },
+    {
+      "id": 17,
+      "target": "decision",
+      "description": "findings requirement not added to report",
+      "status": "KILLED",
+      "detail": "case default: observed ELIGIBLE, oracle BLOCK"
+    }
+  ],
+  "result": "PASS"
+}

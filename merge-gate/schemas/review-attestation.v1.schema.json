@@ -3,17 +3,196 @@
   "type": "object",
   "additionalProperties": false,
   "required": [
-    "schema_version", "repository", "pr", "head_sha", "verdict",
-    "reviewer", "reviewer_login", "independence"
+    "schema_version",
+    "repository",
+    "pr",
+    "head_sha",
+    "verdict",
+    "reviewer",
+    "reviewer_login",
+    "independence"
   ],
   "properties": {
-    "schema_version": {"const": 1},
-    "repository": {"type": "string", "pattern": "^altsun/[A-Za-z0-9_.-]+$"},
-    "pr": {"type": "integer", "minimum": 1},
-    "head_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
-    "verdict": {"enum": ["APPROVE", "BLOCK"]},
-    "reviewer": {"type": "string", "minLength": 1, "maxLength": 256},
-    "reviewer_login": {"type": "string", "minLength": 1, "maxLength": 128},
-    "independence": {"enum": ["independent", "separate-run"]}
+    "schema_version": {
+      "const": 1
+    },
+    "repository": {
+      "type": "string",
+      "pattern": "^altsun/[A-Za-z0-9_.-]+$"
+    },
+    "pr": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "head_sha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "verdict": {
+      "enum": [
+        "APPROVE",
+        "BLOCK"
+      ]
+    },
+    "reviewer": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "reviewer_login": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "independence": {
+      "enum": [
+        "independent",
+        "separate-run"
+      ]
+    },
+    "findings": {
+      "type": "array",
+      "maxItems": 64,
+      "description": "Required (possibly empty) when the repository enables the findings policy; each finding must be fixed, tracked by a linked follow-up, or closed with a disposition and rationale.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "severity",
+          "summary",
+          "disposition"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_.-]+$"
+          },
+          "severity": {
+            "enum": [
+              "P0",
+              "P1",
+              "P2",
+              "P3"
+            ]
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "disposition": {
+            "enum": [
+              "follow_up",
+              "fixed",
+              "rejected",
+              "invalid",
+              "duplicate"
+            ]
+          },
+          "rationale": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "duplicate_of": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_.-]+$"
+          },
+          "follow_ups": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "repository",
+                "number",
+                "kind"
+              ],
+              "properties": {
+                "repository": {
+                  "type": "string",
+                  "pattern": "^altsun/[A-Za-z0-9_.-]+$"
+                },
+                "number": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "kind": {
+                  "enum": [
+                    "issue",
+                    "pr"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "disposition": {
+                  "const": "follow_up"
+                }
+              },
+              "required": [
+                "disposition"
+              ]
+            },
+            "then": {
+              "required": [
+                "follow_ups"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "disposition": {
+                  "enum": [
+                    "fixed",
+                    "rejected",
+                    "invalid",
+                    "duplicate"
+                  ]
+                }
+              },
+              "required": [
+                "disposition"
+              ]
+            },
+            "then": {
+              "required": [
+                "rationale"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "disposition": {
+                  "const": "duplicate"
+                }
+              },
+              "required": [
+                "disposition"
+              ]
+            },
+            "then": {
+              "required": [
+                "duplicate_of"
+              ]
+            }
+          }
+        ]
+      }
+    }
   }
 }

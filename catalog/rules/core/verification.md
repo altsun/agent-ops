@@ -169,6 +169,11 @@
   assumptions, exclusions, evidence results, and any NOT RUN or NOT APPLICABLE
   checks with reasons. Do not present scoped approval as an overall security
   PASS or infer production behavior from synthetic evidence.
+- Give every finding an explicit disposition under the non-blocking findings
+  policy below: resolved in this PR (`fixed`), tracked by a linked follow-up
+  issue or PR (`follow_up`), or closed as `rejected`, `invalid` or `duplicate`
+  with a rationale (and a duplicate target for `duplicate`). A blocking
+  finding is not made non-blocking by choosing a follow-up disposition.
 - The independent reviewer MUST record an exact-HEAD comment on the PR when
   authorized, with an explicit APPROVE or BLOCK verdict. If the comment cannot
   be posted, the required review is incomplete; report the blocker. APPROVE is
@@ -176,6 +181,13 @@
   required review or checks, stale evidence, or unresolved material findings
   keep merge on HOLD. Independent review never replaces required CI, scanners,
   protections or owner authority, and grants no new execution or write rights.
+- When the repository enables the Agent Ops merge-gate findings policy, the
+  structured exact-HEAD attestation MUST include a `findings` array (possibly
+  empty). Each finding uses the bounded schema in
+  `merge-gate/schemas/review-attestation.v1.schema.json`; follow-up references
+  point to real GitHub issues or PRs that carry the linked follow-up marker
+  described in `merge-gate/README.md`. Missing, malformed or stale tracking
+  evidence fails closed at the gate.
 
 Review comment template (English; use exact values; omit nothing required by
 scope). The responsible agent and the independent reviewer use the same format.
@@ -228,6 +240,9 @@ None in reviewed scope>
 
 #### Verdict and remaining gates
 - Verdict: <APPROVE (named scope) or BLOCK (reason)>
+- Findings tracking: <for each finding: fixed | follow_up with linked issue/PR |
+  rejected/invalid/duplicate with rationale; write "none" when there are no
+  findings>
 - Merge HOLD / remaining gates: <material findings, CI, owner, infrastructure
   or other applicable checks; explicitly distinguish missing from passed>
 ```
@@ -246,6 +261,53 @@ merge requirements above and below remain applicable.
 - Include verification evidence and any limitations in the PR description or
   linked versioned artifacts. Review/CI success alone is not proof. Do not merge,
   deploy, or change project configuration solely because verification passed.
+
+## Non-blocking findings and follow-up tracking
+
+- A pull request with non-blocking findings MAY merge only when every other
+  mandatory quality gate is satisfied and EVERY non-blocking finding is tracked
+  by at least one follow-up GitHub issue or follow-up pull request. One
+  follow-up may cover several related findings when it covers each one; an
+  issue and a PR are not both required for the same finding.
+- Create and link the follow-up before the original PR merges. An existing
+  issue or PR may be reused only when its actual scope covers the finding.
+  Recording a finding only in a ledger, review comment, TODO, report or PR
+  description is not tracking. A follow-up issue MUST carry the governing
+  follow-up label and describe the finding, source review, severity and
+  acceptance criteria. The reviewer and the merging agent MUST verify the link,
+  label and coverage, not merely that a reference number exists.
+- Severities are P0-P3 under this rule; P0-P2 findings are blocking unless an
+  applicable mandatory quality gate or governing project policy explicitly
+  classifies the finding otherwise. An agent or reviewer MUST NOT lower a
+  blocking finding's severity to legitimize a merge. Blocking findings remain
+  subject to the mandatory quality gates and a follow-up issue or PR does not
+  substitute for resolving them. A finding may be closed without a follow-up
+  only with an explicit `fixed`, `rejected`, `invalid` or `duplicate`
+  disposition and a rationale; `duplicate` also names its duplicate target.
+  Rejected, invalid and duplicate dispositions remain subject to the current
+  independent review policy; a disposition does not by itself downgrade a
+  blocking finding.
+- A follow-up PR is subject to this policy. If it produces new non-blocking
+  findings, evaluate validity and impact; for each valid finding create or
+  update a follow-up issue or PR. Do not require every P3 to be fixed before
+  merge. Merge remains allowed once every mandatory gate passes and every
+  finding is fully tracked. This bounds the review-fix loop without dropping
+  technical debt.
+- For repositories using the Agent Ops merge gate, the exact-HEAD review
+  attestation MUST declare a `findings` array (possibly empty) when the
+  findings policy is enabled, and every referenced follow-up object MUST be
+  readable from GitHub and bound to the same source repository and PR. A
+  follow-up issue must have the required label and record the finding, source
+  review, severity (not lower than the finding) and acceptance criteria in its
+  linked follow-up record; a follow-up PR must link the covered finding.
+  Missing, malformed, stale, unrelated or partial tracking evidence keeps the
+  PR on HOLD or BLOCK as specified in `merge-gate/README.md`; it is never a
+  pass. Enforcement reuses the existing trusted-attestation and
+  allowed-association model and grants no new write, merge or cleanup
+  authority.
+- This rule adds tracking obligations for findings. It does not weaken #288
+  merge-commit and cleanup governance or the #309 cleanup HOLD: a follow-up
+  issue or PR never authorizes branch, worktree, ref or remote cleanup.
 
 ## Contributor HOLD follow-up and maintainer handoff
 

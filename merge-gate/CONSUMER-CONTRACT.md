@@ -64,6 +64,18 @@ The commenter must have an allowed association (`OWNER`, `MEMBER` or
 explicit `APPROVE` or `BLOCK` verdict. A changed HEAD invalidates the old
 attestation. This is an attestation, not proof of reviewer intent.
 
+A profile that sets `required_review.findings_policy.enabled = true` activates
+the non-blocking findings policy. The pinned Agent Ops revision must then
+contain the canonical `findings_policy` configuration; otherwise the gate fails
+closed. The attestation must declare `findings` (possibly empty), and
+referenced follow-up issues/PRs must be readable by the bridge token and carry
+the linked follow-up marker described in [`README.md`](README.md). Follow-up
+issues must have the required label and required description fields. The bridge
+already needs `issues: read` and `pull-requests: read`; a follow-up in
+`altsun/agent-ops` must be public or readable by the consumer token. Enable the
+policy only after those prerequisites are verified on the consumer's pinned
+revision; a missing, malformed or stale attestation keeps merge on HOLD/BLOCK.
+
 If a required workflow or job changes, the canonical profile's digest and job
 list must be updated through the normal trusted review path before the new
 workflow can be accepted. A digest mismatch is `INVALID_EVIDENCE`, not a pass.

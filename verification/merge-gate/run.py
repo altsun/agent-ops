@@ -291,6 +291,7 @@ def main(argv: list[str] | None = None) -> int:
             pr,
             profile,
             expected_head_sha=args.expected_head_sha,
+            policy=policy,
         )
         report = evaluate(merged_profile, evidence, context, policy)
     except EvidenceUnavailable as error:

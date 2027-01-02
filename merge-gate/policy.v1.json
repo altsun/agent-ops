@@ -25,10 +25,44 @@
     "marker_begin": "<!-- agent-ops-review-verdict:v1:begin -->",
     "marker_end": "<!-- agent-ops-review-verdict:v1:end -->",
     "schema_version": 1,
-    "allowed_associations": ["OWNER", "MEMBER", "COLLABORATOR"]
+    "allowed_associations": [
+      "OWNER",
+      "MEMBER",
+      "COLLABORATOR"
+    ]
   },
   "native_enforcement": {
     "activation_allowed": false,
     "reason": "Changing live branch rules requires a separate explicit owner approval after the workflow evidence is verified."
+  },
+  "findings_policy": {
+    "schema_version": 1,
+    "severities": [
+      "P0",
+      "P1",
+      "P2",
+      "P3"
+    ],
+    "blocking_severities": [
+      "P0",
+      "P1",
+      "P2"
+    ],
+    "dispositions": [
+      "follow_up",
+      "fixed",
+      "rejected",
+      "invalid",
+      "duplicate"
+    ],
+    "required_issue_labels": [
+      "non-blocking-finding"
+    ],
+    "marker_begin": "<!-- agent-ops-followup:v1:begin -->",
+    "marker_end": "<!-- agent-ops-followup:v1:end -->",
+    "trusted_repository": "altsun/agent-ops",
+    "max_findings": 64,
+    "max_follow_ups_per_finding": 8,
+    "max_follow_up_evidence": 128
   }
 }
