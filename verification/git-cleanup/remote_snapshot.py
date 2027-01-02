@@ -153,7 +153,9 @@ def post_merge_ci(client, prefix, repository, target, integration, requirements)
                     and run.get("head_sha") == integration
                     and object_(run.get("repository")).get("full_name") == repository,
                     "CI_RUN_IDENTITY_MISMATCH")
-            if run.get("head_branch") == target:
+            require(isinstance(run.get("head_branch"), str) and bool(run["head_branch"]),
+                    "CI_RUN_BRANCH_UNKNOWN")
+            if run["head_branch"] == target:
                 matched.append(run)
         # Do not choose a favorable run from multiple conflicting executions.
         require(len(matched) == 1, "CI_RUN_MISSING_OR_AMBIGUOUS")

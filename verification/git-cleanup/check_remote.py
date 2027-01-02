@@ -123,6 +123,12 @@ def cases():
     d[RUNS][0]["workflow_runs"].append(second)
     d[RUNS][0]["total_count"] = 2
     yield "run-ambiguous", d, False, "CI_RUN_MISSING_OR_AMBIGUOUS"
+    d = fixture()
+    unidentified = deepcopy(d[RUNS][0]["workflow_runs"][0])
+    unidentified.update(id=72, head_branch=None, conclusion="failure")
+    d[RUNS][0]["workflow_runs"].append(unidentified)
+    d[RUNS][0]["total_count"] = 2
+    yield "run-branch-unknown", d, False, "CI_RUN_BRANCH_UNKNOWN"
     for field, value, reason in (
         ("head_sha", H, "CI_RUN_IDENTITY_MISMATCH"),
         ("event", "pull_request", "CI_RUN_IDENTITY_MISMATCH"),
@@ -168,6 +174,8 @@ def mutants():
         ('(name, ref) != (repository, candidate)', 'True', "dependent-base"),
         ('totals == {len(rows)}', 'True', "run-total"),
         ('run.get("conclusion") == "success"', 'True', "run-conclusion"),
+        ('isinstance(run.get("head_branch"), str) and bool(run["head_branch"])',
+         'True', "run-branch-unknown"),
         ('job.get("conclusion") == "success"', 'True', "job-skipped"),
     ]
     known = {name: (data, expected, reason) for name, data, expected, reason in cases()}
