@@ -8,7 +8,7 @@ import types
 import subprocess
 import tempfile
 
-from decision import Observation, ancestor, decide, git, output, settings_drift, worktrees
+from decision import Observation, ancestor, decide, git, git_env, output, settings_drift, worktrees
 
 
 def run(repo, *args):
@@ -19,8 +19,8 @@ def fixture(root, method="merge"):
     origin, repo, wt = root / "origin.git", root / "repo", root / "linked"
     root.mkdir()
     subprocess.run(["git", "init", "--bare", "--initial-branch=main", str(origin)],
-                   check=True, capture_output=True)
-    subprocess.run(["git", "clone", str(origin), str(repo)], check=True, capture_output=True)
+                   check=True, capture_output=True, env=git_env())
+    subprocess.run(["git", "clone", str(origin), str(repo)], check=True, capture_output=True, env=git_env())
     run(repo, "config", "user.name", "Synthetic Fixture")
     run(repo, "config", "user.email", "fixture@example.invalid")
     run(repo, "config", "commit.gpgsign", "false")
@@ -73,7 +73,11 @@ def fixture_apply(root, repo, wt, obs, *, fault=None, prior=None):
     check(Path(obs.remote_url).resolve() == (case / "origin.git").resolve(),
           "unrecognized fixture origin")
     local_ref = "refs/heads/" + obs.candidate
+    verified_partial = None
+
     def outcome(status, reason, partial=None):
+        if status == "HOLD" and partial is None:
+            partial = verified_partial
         return status, reason, partial
     common = Path(run(repo, "rev-parse", "--path-format=absolute", "--git-common-dir"))
     check(common.resolve().is_relative_to(repo), "git directory outside fixture")
@@ -93,6 +97,7 @@ def fixture_apply(root, repo, wt, obs, *, fault=None, prior=None):
                 "local_ref": local_ref, "status": "PARTIAL_WORKTREE_REMOVED",
             }:
                 return outcome("HOLD", "NO_VERIFIED_WORKTREE_RECEIPT")
+            verified_partial = prior
         if fault == "before_remove":
             (wt / "late.txt").write_text("preserve", encoding="utf-8")
         receipt = decide(repo, obs)
@@ -107,17 +112,19 @@ def fixture_apply(root, repo, wt, obs, *, fault=None, prior=None):
                 return outcome("HOLD", "REMOVE_FAILED")
             if wt.exists() or any(Path(w["worktree"]) == wt for w in worktrees(repo)):
                 return outcome("HOLD", "REMOVE_UNVERIFIED")
-        if fault == "partial":
-            return outcome("HOLD", "PARTIAL_WORKTREE_REMOVED", {
+            verified_partial = {
                 "worktree": str(wt), "local_tip": obs.merged_head,
                 "local_ref": local_ref, "status": "PARTIAL_WORKTREE_REMOVED",
-            })
+            }
+        if fault == "partial":
+            return outcome("HOLD", "PARTIAL_WORKTREE_REMOVED")
         if fault == "race":
             # A normal concurrent ref advance; no history rewrite.
             new = run(repo, "commit-tree", obs.merged_head + "^{tree}", "-p",
                       obs.merged_head, "-m", "concurrent")
             run(repo, "update-ref", local_ref, new, obs.merged_head)
-        receipt = decide(repo, obs)
+        post_obs = replace(obs, ci="pending") if fault == "ci_after_remove" else obs
+        receipt = decide(repo, post_obs)
         if receipt["decision"] != "ELIGIBLE":
             return outcome("HOLD", receipt["reason"])
         if fault == "cas_race":
@@ -127,8 +134,11 @@ def fixture_apply(root, repo, wt, obs, *, fault=None, prior=None):
         removed = git(repo, "update-ref", "-d", local_ref, receipt["local_tip"])
         if removed.returncode:
             return outcome("HOLD", "CAS_REF_CHANGED_OR_FAILED")
-        check(git(repo, "show-ref", "--verify", local_ref).returncode != 0,
-              "local ref still exists")
+        # Exercise a real command error separately from a missing ref.
+        lookup_repo = root / "missing-repo" if fault == "lookup_failure" else repo
+        absent = git(lookup_repo, "show-ref", "--verify", "--quiet", local_ref)
+        if absent.returncode != 1:
+            return outcome("HOLD", "LOCAL_ABSENCE_UNVERIFIED")
         return outcome("ELIGIBLE", "LOCAL_REMOVED_REMOTE_RETAINED")
     finally:
         lease.rmdir()
@@ -202,8 +212,6 @@ def source_mutations(repo, wt, obs):
 def main():
     # Isolate synthetic repositories from user Git configuration; no real hooks
     # or repository settings are modified.
-    os.environ["GIT_CONFIG_NOSYSTEM"] = "1"
-    os.environ["GIT_CONFIG_GLOBAL"] = os.devnull
     model()
     cases = 0
     fp = fn = 0
@@ -270,6 +278,31 @@ def main():
             check(not ancestor(r, o.merged_head, o.integration), "fixture topology")
             check(decide(r, o)["reason"] == "LEGACY_NON_ANCESTOR", method)
             cases += 1
+        # An inherited hook environment must not redirect fixture commands.
+        sentinel = run(repo, "rev-parse", "HEAD")
+        sentinel_refs = run(repo, "for-each-ref", "--format=%(refname) %(objectname)")
+        sentinel_index = (repo / ".git" / "index").read_bytes()
+        injected = {"GIT_DIR": str(repo / ".git"), "GIT_WORK_TREE": str(repo),
+                    "GIT_INDEX_FILE": str(repo / ".git" / "index"),
+                    "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.bare",
+                    "GIT_CONFIG_VALUE_0": "true"}
+        previous = {k: os.environ.get(k) for k in injected}
+        try:
+            os.environ.update(injected)
+            r, w, o = fixture(root / "case-env-isolation")
+            check(decide(r, o)["decision"] == "ELIGIBLE", "fixture redirection")
+            check(run(repo, "rev-parse", "HEAD") == sentinel
+                  and run(repo, "for-each-ref", "--format=%(refname) %(objectname)") == sentinel_refs
+                  and (repo / ".git" / "index").read_bytes() == sentinel_index
+                  and not run(repo, "status", "--porcelain"),
+                  "sentinel changed via inherited environment")
+            cases += 1
+        finally:
+            for k, value in previous.items():
+                if value is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = value
         # Wrong-resource and untrusted-root requests must fail before mutation.
         for label, args, evidence in (
             ("wrong-worktree", (root, repo, repo), obs),
@@ -287,6 +320,8 @@ def main():
             cases += 1
         for fault, expected in ((None, "LOCAL_REMOVED_REMOTE_RETAINED"),
                                 ("partial", "PARTIAL_WORKTREE_REMOVED"),
+                                ("ci_after_remove", "POST_MERGE_CI_UNVERIFIED"),
+                                ("lookup_failure", "LOCAL_ABSENCE_UNVERIFIED"),
                                 ("before_remove", "WORKTREE_DIRTY_OR_UNKNOWN"),
                                 ("remove_failure", "REMOVE_FAILED"),
                                 ("race", "CANDIDATE_TIP_CHANGED"),
@@ -294,14 +329,19 @@ def main():
             r, w, o = fixture(root / ("case-apply-" + str(fault)))
             state, reason, partial = fixture_apply(root, r, w, o, fault=fault)
             check(reason == expected, f"apply: {fault}: {state} {reason}")
-            if fault == "partial":
+            if fault in ("partial", "ci_after_remove"):
                 check(fixture_apply(root, r, w, o)[1] == "NO_VERIFIED_WORKTREE_RECEIPT",
                       "unreceipted recovery must hold")
                 check(fixture_apply(root, r, w, o, prior=partial)[1] ==
                       "LOCAL_REMOVED_REMOTE_RETAINED", "recovery")
+            if fault == "lookup_failure":
+                check(partial is not None, "unverified branch deletion lost receipt")
+                check(fixture_apply(root, r, w, o, prior=partial)[0] == "HOLD",
+                      "unverified absence must not authorize retry")
             if fault is None:
                 check(fixture_apply(root, r, w, o)[0] == "HOLD", "unknown absence must not authorize retry")
             if fault in ("race", "cas_race"):
+                check(partial is not None, "partial receipt missing after failed ref gate")
                 check(run(r, "rev-parse", "topic") != o.merged_head, "concurrent ref was lost")
             if fault == "remove_failure":
                 check(w.exists() and run(r, "rev-parse", "topic") == o.merged_head,

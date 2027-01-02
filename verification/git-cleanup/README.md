@@ -39,7 +39,9 @@ also injects a late file, partial worktree removal and concurrent ref advance;
 a compare-and-delete of the exact old SHA refuses a changed ref.
 Index assume-unchanged/skip-worktree flags and replaced commit graphs are
 explicitly refused. Wrong fixture roots/refs/worktree paths are rejected;
-partial recovery requires a prior matching fixture receipt. A cooperative
+partial recovery requires a prior matching fixture receipt. All Git subprocesses
+exclude inherited Git location/config overrides, tested against a sentinel
+repository. The absence postcondition distinguishes missing ref from errors. A cooperative
 directory lock is held during fixture application. No remote deletion occurs.
 Noncooperating worktree/session writers cannot be excluded with this lock alone:
 this is a hard HOLD for a live application until a trusted coordinator exists.

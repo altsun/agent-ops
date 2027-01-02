@@ -6,6 +6,7 @@ and writer exclusion before treating a receipt as actionable.
 """
 from __future__ import annotations
 
+import os
 import subprocess
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -34,9 +35,19 @@ class Observation:
     writer_exclusion: bool
 
 
+def git_env():
+    # Never trust process Git location/config overrides (hooks can export them).
+    env = {key: value for key, value in os.environ.items()
+           if not key.upper().startswith("GIT_")}
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
+               GIT_TERMINAL_PROMPT="0")
+    return env
+
+
 def git(repo, *args):
     return subprocess.run(
-        ["git", "-C", str(repo), *args], capture_output=True, timeout=30, check=False
+        ["git", "-C", str(repo), *args], capture_output=True, timeout=30,
+        check=False, env=git_env()
     )
 
 
