@@ -1,0 +1,291 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Fictional Go included evidence receipt v1; actual route HOLD and enrollment authority NONE",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "mode",
+    "policy_revision",
+    "decision",
+    "reason",
+    "funding_claim",
+    "scope_sha256",
+    "input_sha256",
+    "quota_scope_sha256",
+    "synthetic_observed_source",
+    "synthetic_observed_balance_debit",
+    "synthetic_observed_list_cost",
+    "synthetic_observed_allowance",
+    "settlement",
+    "actual_route",
+    "enrollment_authority"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "mode": {
+      "const": "SYNTHETIC_GO_INCLUDED_PREVIEW"
+    },
+    "policy_revision": {
+      "const": "syn-go-included-v1"
+    },
+    "decision": {
+      "enum": [
+        "HOLD",
+        "INCLUDED_PREVIEW"
+      ]
+    },
+    "reason": {
+      "enum": [
+        "MALFORMED_INPUT",
+        "ENTITLEMENT_MISSING",
+        "ENTITLEMENT_SCOPE_MISMATCH",
+        "ENTITLEMENT_UNTRUSTED",
+        "ENTITLEMENT_UNVERIFIED",
+        "ENTITLEMENT_STALE_OR_FUTURE",
+        "FUNDING_OUT_OF_SCOPE",
+        "ROUTE_OUT_OF_SCOPE",
+        "PLAN_OR_PRINCIPAL_UNSUPPORTED",
+        "OVERAGE_NOT_CONFIRMED_OFF",
+        "QUOTA_MISSING",
+        "QUOTA_SCOPE_MISMATCH",
+        "QUOTA_UNTRUSTED",
+        "QUOTA_STALE_OR_FUTURE",
+        "QUOTA_RESET_UNKNOWN",
+        "QUOTA_CONTRADICTORY",
+        "QUOTA_EXHAUSTED",
+        "ESTIMATE_UNKNOWN",
+        "NONZERO_ESTIMATED_DEBIT",
+        "ALLOWANCE_NOT_POSITIVE",
+        "OBSERVATION_SCOPE_MISMATCH",
+        "OBSERVATION_STALE_OR_FUTURE",
+        "OBSERVED_FUNDING_CONFLICT",
+        "OBSERVED_DEBIT_UNKNOWN",
+        "OBSERVED_NONZERO_DEBIT",
+        "OBSERVED_ALLOWANCE_UNKNOWN",
+        "FICTIONAL_INCLUDED_ONLY"
+      ]
+    },
+    "funding_claim": {
+      "enum": [
+        "SUBSCRIPTION_INCLUDED",
+        "FREE_TIER",
+        "PROMOTIONAL_CREDIT",
+        "PAID",
+        "UNKNOWN"
+      ]
+    },
+    "scope_sha256": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/digest"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "input_sha256": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/digest"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "quota_scope_sha256": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/digest"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "synthetic_observed_source": {
+      "enum": [
+        "go",
+        "go-plus",
+        "free",
+        "balance",
+        "byok",
+        "unknown"
+      ]
+    },
+    "synthetic_observed_balance_debit": {
+      "$ref": "#/definitions/amount"
+    },
+    "synthetic_observed_list_cost": {
+      "$ref": "#/definitions/amount"
+    },
+    "synthetic_observed_allowance": {
+      "$ref": "#/definitions/amount"
+    },
+    "settlement": {
+      "const": "UNKNOWN"
+    },
+    "actual_route": {
+      "const": "HOLD"
+    },
+    "enrollment_authority": {
+      "const": "NONE"
+    }
+  },
+  "definitions": {
+    "digest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}(?![\\s\\S])"
+    },
+    "amount": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "string",
+          "pattern": "^(?:(?:0|[1-9][0-9]{0,5})(?:\\.[0-9]{1,8})?|1000000(?:\\.0{1,8})?)(?![\\s\\S])"
+        }
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "decision": {
+            "const": "INCLUDED_PREVIEW"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "reason": {
+            "const": "FICTIONAL_INCLUDED_ONLY"
+          },
+          "funding_claim": {
+            "const": "SUBSCRIPTION_INCLUDED"
+          },
+          "scope_sha256": {
+            "$ref": "#/definitions/digest"
+          },
+          "input_sha256": {
+            "$ref": "#/definitions/digest"
+          },
+          "quota_scope_sha256": {
+            "$ref": "#/definitions/digest"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "reason": {
+            "not": {
+              "const": "FICTIONAL_INCLUDED_ONLY"
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "reason": {
+            "const": "MALFORMED_INPUT"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "funding_claim": {
+            "const": "UNKNOWN"
+          },
+          "scope_sha256": {
+            "type": "null"
+          },
+          "input_sha256": {
+            "type": "null"
+          },
+          "quota_scope_sha256": {
+            "type": "null"
+          },
+          "synthetic_observed_source": {
+            "const": "unknown"
+          },
+          "synthetic_observed_balance_debit": {
+            "type": "null"
+          },
+          "synthetic_observed_list_cost": {
+            "type": "null"
+          },
+          "synthetic_observed_allowance": {
+            "type": "null"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "scope_sha256": {
+            "$ref": "#/definitions/digest"
+          },
+          "input_sha256": {
+            "$ref": "#/definitions/digest"
+          },
+          "quota_scope_sha256": {
+            "$ref": "#/definitions/digest"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "decision": {
+            "const": "INCLUDED_PREVIEW"
+          }
+        }
+      },
+      "then": {
+        "oneOf": [
+          {
+            "properties": {
+              "synthetic_observed_source": {
+                "const": "unknown"
+              },
+              "synthetic_observed_balance_debit": {
+                "type": "null"
+              },
+              "synthetic_observed_list_cost": {
+                "type": "null"
+              },
+              "synthetic_observed_allowance": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "properties": {
+              "synthetic_observed_source": {
+                "enum": [
+                  "go",
+                  "go-plus"
+                ]
+              },
+              "synthetic_observed_balance_debit": {
+                "type": "string",
+                "pattern": "^0(?:\\.0{1,8})?(?![\\s\\S])"
+              },
+              "synthetic_observed_allowance": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

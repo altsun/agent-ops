@@ -1,0 +1,378 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Fictional Go included evidence snapshot v1; shape only, no request authority",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "mode",
+    "policy_revision",
+    "as_of",
+    "scope",
+    "entitlement",
+    "trusted_entitlement_sha256",
+    "quota",
+    "trusted_quota_sha256",
+    "estimate_balance_debit",
+    "estimate_allowance",
+    "observation"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "mode": {
+      "const": "SYNTHETIC_GO_INCLUDED_PREVIEW"
+    },
+    "policy_revision": {
+      "const": "syn-go-included-v1"
+    },
+    "as_of": {
+      "$ref": "#/definitions/utc"
+    },
+    "scope": {
+      "$ref": "#/definitions/scope"
+    },
+    "entitlement": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/entitlement"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "trusted_entitlement_sha256": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/digest"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "quota": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/quota"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "trusted_quota_sha256": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/digest"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "estimate_balance_debit": {
+      "$ref": "#/definitions/amount"
+    },
+    "estimate_allowance": {
+      "$ref": "#/definitions/amount"
+    },
+    "observation": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/observation"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "definitions": {
+    "ref": {
+      "type": "string",
+      "pattern": "^syn-[a-z0-9][a-z0-9._-]{0,47}(?![\\s\\S])"
+    },
+    "utc": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 253402300799
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}(?![\\s\\S])"
+    },
+    "amount": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "string",
+          "pattern": "^(?:(?:0|[1-9][0-9]{0,5})(?:\\.[0-9]{1,8})?|1000000(?:\\.0{1,8})?)(?![\\s\\S])"
+        }
+      ]
+    },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "workspace_ref",
+        "principal_ref",
+        "credential_ref",
+        "credential_generation",
+        "harness_ref",
+        "harness_revision",
+        "route",
+        "endpoint_ref",
+        "requested_model",
+        "canonical_model",
+        "alias_revision"
+      ],
+      "properties": {
+        "workspace_ref": {
+          "$ref": "#/definitions/ref"
+        },
+        "principal_ref": {
+          "$ref": "#/definitions/ref"
+        },
+        "credential_ref": {
+          "$ref": "#/definitions/ref"
+        },
+        "credential_generation": {
+          "$ref": "#/definitions/generation"
+        },
+        "harness_ref": {
+          "$ref": "#/definitions/ref"
+        },
+        "harness_revision": {
+          "$ref": "#/definitions/ref"
+        },
+        "route": {
+          "enum": [
+            "GO",
+            "CONSOLE",
+            "OTHER"
+          ]
+        },
+        "endpoint_ref": {
+          "$ref": "#/definitions/ref"
+        },
+        "requested_model": {
+          "$ref": "#/definitions/ref"
+        },
+        "canonical_model": {
+          "$ref": "#/definitions/ref"
+        },
+        "alias_revision": {
+          "$ref": "#/definitions/ref"
+        }
+      }
+    },
+    "quota_scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "workspace_ref",
+        "principal_ref",
+        "credential_ref",
+        "credential_generation",
+        "route"
+      ],
+      "properties": {
+        "workspace_ref": {
+          "$ref": "#/definitions/ref"
+        },
+        "principal_ref": {
+          "$ref": "#/definitions/ref"
+        },
+        "credential_ref": {
+          "$ref": "#/definitions/ref"
+        },
+        "credential_generation": {
+          "$ref": "#/definitions/generation"
+        },
+        "route": {
+          "enum": [
+            "GO",
+            "CONSOLE",
+            "OTHER"
+          ]
+        }
+      }
+    },
+    "entitlement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scope",
+        "funding_claim",
+        "plan",
+        "principal_kind",
+        "review_state",
+        "use_balance",
+        "reviewed_at",
+        "valid_from",
+        "expires_at",
+        "policy_revision"
+      ],
+      "properties": {
+        "scope": {
+          "$ref": "#/definitions/scope"
+        },
+        "funding_claim": {
+          "enum": [
+            "SUBSCRIPTION_INCLUDED",
+            "FREE_TIER",
+            "PROMOTIONAL_CREDIT",
+            "PAID",
+            "UNKNOWN"
+          ]
+        },
+        "plan": {
+          "enum": [
+            "GO",
+            "GO_PLUS",
+            "GO_TEAMS",
+            "NONE",
+            "UNKNOWN"
+          ]
+        },
+        "principal_kind": {
+          "enum": [
+            "MEMBER",
+            "SERVICE",
+            "UNKNOWN"
+          ]
+        },
+        "review_state": {
+          "enum": [
+            "VERIFIED",
+            "UNVERIFIED"
+          ]
+        },
+        "use_balance": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "reviewed_at": {
+          "$ref": "#/definitions/utc"
+        },
+        "valid_from": {
+          "$ref": "#/definitions/utc"
+        },
+        "expires_at": {
+          "$ref": "#/definitions/utc"
+        },
+        "policy_revision": {
+          "const": "syn-go-included-v1"
+        }
+      }
+    },
+    "meter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "percent",
+        "resets_at"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "ok",
+            "rate-limited"
+          ]
+        },
+        "percent": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "resets_at": {
+          "$ref": "#/definitions/utc"
+        }
+      }
+    },
+    "quota": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scope",
+        "observed_at",
+        "expires_at",
+        "rolling",
+        "weekly",
+        "monthly"
+      ],
+      "properties": {
+        "scope": {
+          "$ref": "#/definitions/quota_scope"
+        },
+        "observed_at": {
+          "$ref": "#/definitions/utc"
+        },
+        "expires_at": {
+          "$ref": "#/definitions/utc"
+        },
+        "rolling": {
+          "$ref": "#/definitions/meter"
+        },
+        "weekly": {
+          "$ref": "#/definitions/meter"
+        },
+        "monthly": {
+          "$ref": "#/definitions/meter"
+        }
+      }
+    },
+    "observation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scope",
+        "observed_at",
+        "billing_source",
+        "balance_debit",
+        "list_cost",
+        "allowance"
+      ],
+      "properties": {
+        "scope": {
+          "$ref": "#/definitions/scope"
+        },
+        "observed_at": {
+          "$ref": "#/definitions/utc"
+        },
+        "billing_source": {
+          "enum": [
+            "go",
+            "go-plus",
+            "free",
+            "balance",
+            "byok",
+            "unknown"
+          ]
+        },
+        "balance_debit": {
+          "$ref": "#/definitions/amount"
+        },
+        "list_cost": {
+          "$ref": "#/definitions/amount"
+        },
+        "allowance": {
+          "$ref": "#/definitions/amount"
+        }
+      }
+    }
+  }
+}
