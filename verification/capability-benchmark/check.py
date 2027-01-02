@@ -283,6 +283,33 @@ def control_cases(
         "document_not_serializable",
     )
 
+    colliding_nan = copy.deepcopy(corpus)
+    colliding_nan["tasks"][6]["expected"] = {1: float("nan"), "1": 2}
+    add_reject(
+        "mixed_key_collision_hides_nan",
+        colliding_nan,
+        responses,
+        "document_not_serializable",
+    )
+
+    corpus_nonstring_key = copy.deepcopy(mixed_expected_key)
+    corpus_nonstring_key[1] = "extra"
+    add_reject(
+        "mixed_key_with_corpus_nonstring_key",
+        corpus_nonstring_key,
+        responses,
+        "document_not_serializable",
+    )
+
+    response_nonstring_key = copy.deepcopy(responses)
+    response_nonstring_key["responses"][0]["tokens"] = {"input": 1, 1: 2}
+    add_reject(
+        "mixed_key_with_response_nonstring_key",
+        mixed_expected_key,
+        response_nonstring_key,
+        "document_not_serializable",
+    )
+
     nan_corpus = copy.deepcopy(corpus)
     nan_corpus["tasks"][0]["prompt"] = float("nan")
     add_reject("nan_in_corpus_document", nan_corpus, responses, "document_not_serializable")

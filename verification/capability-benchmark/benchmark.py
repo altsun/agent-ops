@@ -230,25 +230,72 @@ def _json_expected_has_non_string_key(corpus: Any) -> bool:
     return False
 
 
-def _stringify_keys(value: Any) -> Any:
-    """Probe copy that replaces non-string dict keys with their string form."""
-    if isinstance(value, dict):
-        return {
-            (key if isinstance(key, str) else str(key)): _stringify_keys(item)
-            for key, item in value.items()
-        }
-    if isinstance(value, list):
-        return [_stringify_keys(item) for item in value]
-    return value
+def _rekey_containers(value: Any) -> Any:
+    """Copy containers with fresh string keys, preserving every value.
+
+    Unique keys avoid collisions that would drop NaN or another non-serializable
+    value. Only key identity is removed.
+    """
+    if not isinstance(value, (dict, list)):
+        return value
+    counter = 0
+    root: dict[str, Any] | list[Any] = {} if isinstance(value, dict) else []
+    stack: list[tuple[Any, dict[str, Any] | list[Any]]] = [(value, root)]
+    while stack:
+        node, dest = stack.pop()
+        items = node.values() if isinstance(node, dict) else node
+        for item in items:
+            if isinstance(item, dict):
+                child: dict[str, Any] | list[Any] = {}
+            elif isinstance(item, list):
+                child = []
+            else:
+                child = item
+            if isinstance(dest, dict):
+                counter += 1
+                dest[f"k{counter}"] = child
+            else:
+                dest.append(child)
+            if isinstance(item, (dict, list)):
+                stack.append((item, child))
+    return root
+
+
+def _corpus_with_rekeyed_expected(corpus: Any) -> Any | None:
+    """Copy corpus, rekeying only json expected values that have non-string keys."""
+    if not isinstance(corpus, dict) or not isinstance(corpus.get("tasks"), list):
+        return None
+    tasks: list[Any] = []
+    replaced = False
+    for task in corpus["tasks"]:
+        expected = task.get("expected") if isinstance(task, dict) else None
+        if (
+            isinstance(task, dict)
+            and task.get("rubric") == "json"
+            and isinstance(expected, dict)
+            and _contains_non_string_key(expected)
+        ):
+            replacement = dict(task)
+            replacement["expected"] = _rekey_containers(expected)
+            tasks.append(replacement)
+            replaced = True
+        else:
+            tasks.append(task)
+    if not replaced:
+        return None
+    probed = dict(corpus)
+    probed["tasks"] = tasks
+    return probed
 
 
 def _mixed_key_only_failure(corpus: Any, responses: Any) -> bool:
     """Serialization fails solely because a json expected object has non-string keys."""
     if not _json_expected_has_non_string_key(corpus):
         return False
-    if document_rejection(_stringify_keys(corpus)) is not None:
+    probed = _corpus_with_rekeyed_expected(corpus)
+    if probed is None or document_rejection(probed) is not None:
         return False
-    return document_rejection(_stringify_keys(responses)) is None
+    return document_rejection(responses) is None
 
 
 def verify_corpus(corpus: Any) -> list[str]:

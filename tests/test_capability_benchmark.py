@@ -220,10 +220,19 @@ def test_mixed_key_with_other_failures_stays_document_not_serializable() -> None
     nan_value["tasks"][6]["expected"] = {"a": 1, 1: float("nan")}
     nan_token = copy.deepcopy(responses)
     nan_token["responses"][0]["tokens"]["input"] = float("nan")
+    colliding_nan = copy.deepcopy(base_corpus)
+    colliding_nan["tasks"][6]["expected"] = {1: float("nan"), "1": 2}
+    corpus_key = copy.deepcopy(base_corpus)
+    corpus_key[1] = "extra"
+    response_key = copy.deepcopy(responses)
+    response_key["responses"][0]["tokens"] = {"input": 1, 1: 2}
     for case_corpus, case_responses in (
         (nan_prompt, responses),
         (nan_value, responses),
         (base_corpus, nan_token),
+        (colliding_nan, responses),
+        (corpus_key, responses),
+        (base_corpus, response_key),
     ):
         receipt = module.score_run(case_corpus, case_responses, RUNNER)
         assert receipt["admitted"] is False

@@ -16,7 +16,10 @@ to dispatch a request.
   bytes each and to nesting depth 32 (iterative check, no interpreter stack dependence).
   Unknown keys in either document, a task or a response record are rejected
   (`unexpected_key`). Non-finite numbers in either document are rejected as
-  `document_not_serializable`, and JSON expected values must use strict JSON values.
+  `document_not_serializable`, including when a JSON expected value also has
+  non-string keys. JSON expected values must use strict JSON values. A
+  canonicalization failure is `invalid_expected` only when non-string keys in a
+  JSON expected value are the sole cause.
   Caller-supplied runner metadata must be exactly `{name, version, seed}` with
   `name: canned-fixtures`, a non-empty string `version` and a non-negative integer
   `seed`; any other shape is rejected with `invalid_runner`.
@@ -107,11 +110,12 @@ Both commands are offline and read only the repository.
 - Non-vacuity: every verdict code, availability state and correctness state must occur in
   the shipped fixture results.
 - Schema: both the admitted and a rejected receipt must validate against Draft-07.
-- Controls (55): tampered digest, duplicate fixture id, unknown category/rubric, invalid
+- Controls (58): tampered digest, duplicate fixture id, unknown category/rubric, invalid
   expected, non-string expected key, mixed string/non-string expected key
   (`invalid_expected`, not `document_not_serializable`), mixed-key combined with NaN prompt,
-  NaN/Infinity expected value or NaN response token (all stay `document_not_serializable`),
-  mixed-key plus a non-serializable prompt object (stays `document_not_serializable`),
+  NaN/Infinity expected value, NaN response token, a non-serializable prompt, a NaN hidden
+  by a stringified-key collision, or a non-string key outside that expected value
+  (all stay `document_not_serializable`),
   oversized document, deeply nested document
   (`document_nesting_exceeded`), unsupported schema, empty `corpus_version`, duplicate
   attempt id, second attempt for one fixture, unknown fixture, invalid status,
@@ -133,9 +137,9 @@ Both commands are offline and read only the repository.
 - `fixture-metadata.json` marks every fixture, checker and test file as synthetic
   (`"synthetic": true`), outside the production envelope.
 
-## Observed results (2027-01-01, Windows, Python 3.12.0, repository venv)
+## Observed results (2027-01-02, Windows, Python 3.12.0, repository venv)
 
-- `check.py`: PASS — 13 fixtures, 55 controls, 18/18 source mutants killed, deterministic
+- `check.py`: PASS — 13 fixtures, 58 controls, 18/18 source mutants killed, deterministic
   replay and schema verified.
 - `pytest tests/test_capability_benchmark.py`: 10 passed.
 - Linux replay: NOT RUN in this session (stdlib-only code; the GitHub workflows run it).
