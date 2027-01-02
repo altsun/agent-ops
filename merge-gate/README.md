@@ -1,9 +1,13 @@
 # Agent Ops Merge Gate
 
 This directory is the canonical, version-controlled source for the fail-closed
-GitHub merge gate. It is intentionally a **workflow-ready** implementation, not
-a claim that server-side branch rules have already been activated. Live
-administrative activation is a separate owner-approved step described in
+GitHub merge gate. The implementation is workflow-ready; installation and
+enforcement are separate, repository-specific claims. A dated read-only
+[public ruleset observation](native/OBSERVED-20270102.md) records the nine
+original public rollout repositories with active additive rulesets on their
+default branches. It is not a blanket claim of runtime acceptance, stronger
+producer provenance, or enforcement for other repositories. Administrative
+changes still require separate owner approval under
 [`native/ACTIVATION.md`](native/ACTIVATION.md).
 
 ## Decision contract
